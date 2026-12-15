@@ -1,0 +1,182 @@
+"""The study and the diagram in the Vale window, for scripts that run from there."""
+
+from __future__ import annotations
+
+import os
+from contextlib import contextmanager
+from typing import Any, Callable, Iterator, Literal
+
+from . import _core
+from ._base import CaseBase, Equipment, LinePoint
+from ._core import StudyError
+from ._study import Study
+from .results import FaultPoint, PowerFlow
+
+_KINDS = ("bus", "line", "transformer", "transformer3", "generator", "inverter", "load", "shunt")  # numbered as in C++
+
+Ask = Callable[..., "dict[str, Any]"]
+"""Ask the window to do something and wait for its answer."""
+
+
+class _Refused(StudyError):
+    """The window's study is not the one the script started from."""
+
+    def __init__(self, reply: dict[str, Any]) -> None:
+        super().__init__("The study was changed in the window while the script was changing it, so the script's change was not made. "
+                         "vale.study now matches the window. Run the script again.")
+        self.reply = reply
+
+
+class LiveStudy(Study):
+    """The study open in the window. An edit block becomes one undo step there; changes outside a block are sent together."""
+
+    def __init__(self, ask: Ask, text: str, path: str | None, revision: int) -> None:
+        super().__init__(_core.Study("text", text), path)
+        self._ask = ask
+        self._revision = revision
+        self._editing = False
+        self._unsent = False
+        self._step = "Script"
+        """Name of the undo step for changes made outside an edit block."""
+
+    def _changed(self) -> None:
+        super()._changed()
+        self._unsent = True
+
+    def _take(self, text: str, revision: int) -> None:
+        """Replace everything with the window's version."""
+        self._core.restore(_core.Study("text", text))
+        self._changed()
+        self._unsent = False
+        self._revision = revision
+
+    def _send(self, name: str | None = None) -> None:
+        """Pass changes to the window."""
+        if not self._unsent:
+            return
+        self._core.place_missing()
+        reply = self._ask("commit", name=name or self._step, study=self._core.to_text(), base=self._revision)
+        if reply.get("refused"):
+            raise _Refused(reply)
+        self._revision = reply["revision"]
+        self._unsent = False
+
+    def _send_loose(self) -> None:
+        """Pass on changes made outside an edit block. If they are refused, they are dropped."""
+        if self._editing:
+            return
+        try:
+            self._send()
+        except _Refused as e:
+            self._take(e.reply["study"], e.reply["revision"])
+            raise
+
+    @contextmanager
+    def edit(self, name: str = "Edit") -> Iterator[Study]:
+        if self._editing:  # part of the block around it
+            with super().edit(name):
+                yield self
+            return
+        self._send_loose()
+        self._editing = True
+        try:
+            with super().edit(name):
+                yield self
+                self._send(name)
+        except _Refused as e:
+            self._take(e.reply["study"], e.reply["revision"])
+            raise
+        except BaseException:
+            self._unsent = False  # the block was undone, so there is nothing to pass on
+            raise
+        finally:
+            self._editing = False
+
+    def save(self, path: str | os.PathLike[str] | None = None) -> None:
+        if self._editing:
+            raise StudyError("Save after the edit block, not inside it.")
+        self._send_loose()
+        # With no path, the window decides: it may have saved the study under another name since.
+        target = os.path.abspath(os.fspath(path)) if path is not None else None
+        self.path = self._ask("save", path=target, base=self._revision)["path"]
+
+
+class View:
+    """The diagram in the Vale window."""
+
+    def __init__(self) -> None:
+        self._ask: Ask | None = None
+        self._study: LiveStudy | None = None
+
+    def _connect(self, ask: Ask, study: LiveStudy) -> None:
+        self._ask = ask
+        self._study = study
+
+    def _request(self, do: str, *, same_study: bool = False, **values: Any) -> dict[str, Any]:
+        """With `same_study`, the window refuses if its study is no longer the one the script has."""
+        if self._ask is None or self._study is None:
+            raise StudyError("There is no diagram here. vale.view works in scripts run from the Vale window.")
+        if self._study._editing:
+            raise StudyError("Use vale.view after the edit block. The window does not have the changes until it ends.")
+        self._study._send_loose()
+        if same_study:
+            values["base"] = self._study._revision  # only now, because sending changes raises it
+        return self._ask(do, **values)
+
+    def _refs(self, items: tuple[Any, ...]) -> list[list[int]]:
+        refs = []
+        for item in items:
+            for one in item if isinstance(item, (list, tuple, set)) else (item,):
+                one = one.line if isinstance(one, LinePoint) else one
+                if not isinstance(one, Equipment) or one.study is not self._study:
+                    raise StudyError(f"{one!r} is not equipment in vale.study.")
+                if one.kind not in _KINDS:
+                    raise StudyError(f"{one} is not drawn on the diagram.")
+                if not one.exists:
+                    raise StudyError(f"{one!r} is not in the study any more.")
+                refs.append([_KINDS.index(one.kind), one.id])
+        return refs
+
+    def select(self, *items: Equipment | LinePoint | list[Any]) -> None:
+        """Select equipment on the diagram. With nothing given, select nothing."""
+        self._request("select", refs=self._refs(items))
+
+    @property
+    def selected(self) -> list[Equipment]:
+        """What is selected on the diagram."""
+        refs = self._request("selected")["refs"]
+        study = self._study
+        assert study is not None
+        return [study._item(_KINDS[k], id) for k, id in refs if study._core.has(_KINDS[k], id)]
+
+    def zoom_to(self, *items: Equipment | LinePoint | list[Any]) -> None:
+        """Zoom so that this equipment fills the view. With nothing given, show the whole diagram."""
+        self._request("zoom", refs=self._refs(items))
+
+    def split(self, how: Literal["beside", "below"] | None = "beside") -> None:
+        """Open a second view beside or below the first. None goes back to one view."""
+        if how not in ("beside", "below", None):
+            raise StudyError('how should be "beside", "below" or None.')
+        self._request("split", how=how or "")
+
+    def show(self, result: PowerFlow | FaultPoint | CaseBase) -> None:
+        """Show a power flow, a fault, one fault of a sweep, or a saved case on the diagram."""
+        if isinstance(result, CaseBase):
+            if self._study is None or result.study is not self._study:
+                raise StudyError("This case belongs to another study. The diagram shows vale.study.")
+            self._request("show case", same_study=True, kind=result.kind, case=result.id)
+            return
+        if not isinstance(result, (PowerFlow, FaultPoint)):
+            raise StudyError("show() takes a power flow, a fault or a saved case.")
+        if isinstance(result, PowerFlow) and not result.converged:
+            raise StudyError("This power flow has no solution to show.")
+        asked = result._asked
+        # The window solves it again, which gives the same answer only while the study is the same.
+        if asked is None or self._study is None or asked.study is not self._study:
+            raise StudyError("This result belongs to another study. The diagram shows vale.study.")
+        if asked.edits != self._study._edits:
+            raise StudyError("The study has changed since this was solved. Solve it again, then show it.")
+        self._request("show", same_study=True, case=asked.as_case())
+
+
+view = View()

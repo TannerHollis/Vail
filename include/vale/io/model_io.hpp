@@ -37,6 +37,9 @@ public:
         const std::vector<protection::RelayGroup>& relays = {},
         const study::Cases& cases = {});
 
+    /// Cases on their own, written as in a study file. Does not check that the equipment they name exists.
+    [[nodiscard]] static study::Cases cases_from_json_string(const std::string& json_text);
+
     [[nodiscard]] static SystemStudyBundle load_file(const std::string& filepath);
 };
 

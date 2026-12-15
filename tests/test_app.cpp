@@ -5,13 +5,22 @@
 #include "../src/app/main_window.hpp"
 #include "../src/app/one_line_scene.hpp"
 #include "../src/app/panels.hpp"
+#include "../src/app/script_host.hpp"
+#include "../src/app/scripts_panel.hpp"
 #include "../src/app/split_view.hpp"
+#include "../src/app/theme.hpp"
 
 #include <vale/core/benchmarks.hpp>
 #include <vale/edit/diagram.hpp>
 #include <vale/study/run.hpp>
 
+#include <QAction>
 #include <QComboBox>
+#include <QDialog>
+#include <QDockWidget>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
 #include <QDoubleSpinBox>
 #include <QLabel>
 #include <QLineEdit>
@@ -24,12 +33,57 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextBlock>
 
 #include <memory>
 
 using namespace vale;
 using namespace vale::app;
 using Tool = OneLineScene::Tool;
+
+/// A window that runs scripts and waits for them.
+struct Scripts {
+    MainWindow window;
+    ScriptHost::Status status{ScriptHost::Status::Died};
+    ScriptHost* host{window.findChild<ScriptHost*>()};
+
+    Scripts() { window.load_sample({benchmarks::create_aspen_benchmark_6bus(), {}, {}}); }
+
+    /// False if there is no Python, or the module was not built.
+    static bool python() {
+        return !ScriptHost::python().isEmpty() && QFile::exists(QDir(QCoreApplication::applicationDirPath()).filePath("python/vale/_host.py"));
+    }
+    void run(const QString& code, int stop_after = 0) {
+        auto* panel = window.findChild<ScriptsPanel*>();
+        if (!panel->current()) panel->new_script();
+        panel->current()->editor()->setPlainText(code);
+        window.findChild<OutputPanel*>()->clear();
+        wait([this] {
+            for (QAction* a : window.findChildren<QAction*>()) {
+                if (a->text() == "&Run Script") a->trigger();
+            }
+        }, stop_after);
+    }
+    void console(const QString& code) {
+        wait([&] { emit window.findChild<OutputPanel*>()->entered(code); }, 0);
+    }
+    QString output() { return window.findChild<OutputPanel*>()->text(); }
+
+private:
+    template <typename Start>
+    void wait(Start start, int stop_after) {
+        bool done = false;
+        const auto connection = QObject::connect(host, &ScriptHost::finished, &window, [&](ScriptHost::Status s, int) {
+            status = s;
+            done = true;
+        });
+        if (stop_after > 0) QTimer::singleShot(stop_after, host, &ScriptHost::stop);
+        start();
+        const bool in_time = QTest::qWaitFor([&done] { return done; }, 30000);
+        QObject::disconnect(connection);
+        QVERIFY2(in_time, qPrintable("The script did not end: " + output()));
+    }
+};
 
 class AppTest : public QObject {
     Q_OBJECT
@@ -623,6 +677,257 @@ private slots:
         const auto& x = s.network.transformers_2w()[0];
         QVERIFY(std::abs(x.x1_pu - 0.16) < 1e-12); // typed on 50 MVA, stored on 100
         QVERIFY(std::abs(x.x0_pu - 0.13) < 1e-12); // left alone, so its nameplate value now means twice as much
+    }
+
+    // --- Scripts ---
+
+    void editor_keys() {
+        ScriptEditor e;
+        const auto type = [&e](const char* keys) { QTest::keyClicks(&e, keys); };
+        type("for b in x");
+        type(":");
+        QTest::keyClick(&e, Qt::Key_Return);
+        type("print(b");
+        QCOMPARE(e.toPlainText(), QString("for b in x:\n    print(b)"));
+        type(")"); // steps over the one already there
+        QTest::keyClick(&e, Qt::Key_Return);
+        type("return");
+        QTest::keyClick(&e, Qt::Key_Return);
+        type("s[\"a");
+        QCOMPARE(e.toPlainText(), QString("for b in x:\n    print(b)\n    return\ns[\"a\"]"));
+        e.selectAll();
+        QTest::keyClick(&e, Qt::Key_Tab);
+        QVERIFY(e.toPlainText().startsWith("    for"));
+        QTest::keyClick(&e, Qt::Key_Backtab);
+        QVERIFY(e.toPlainText().startsWith("for"));
+        const QString before = e.toPlainText();
+        e.selectAll();
+        e.toggle_comment();
+        QCOMPARE(e.toPlainText(), QString("# for b in x:\n#     print(b)\n#     return\n# s[\"a\"]"));
+        e.selectAll();
+        e.toggle_comment();
+        QCOMPARE(e.toPlainText(), before);
+        e.undo();
+        e.undo(); // each of the two is one step
+        QCOMPARE(e.toPlainText(), before);
+
+        e.setPlainText("it"); // an apostrophe is not a pair
+        e.moveCursor(QTextCursor::End);
+        type("'");
+        QCOMPARE(e.toPlainText(), QString("it'"));
+        e.setPlainText("()");
+        e.moveCursor(QTextCursor::Right);
+        QTest::keyClick(&e, Qt::Key_Backspace);
+        QCOMPARE(e.toPlainText(), QString());
+
+        e.setPlainText("if x:\n    a = 1\n    b = 2\n");
+        QTextCursor c(e.document()->findBlockByNumber(1));
+        c.setPosition(e.document()->findBlockByNumber(3).position(), QTextCursor::KeepAnchor);
+        e.setTextCursor(c);
+        QCOMPARE(e.selected_code().first, QString("a = 1\nb = 2"));
+        QCOMPARE(e.selected_code().second, 2);
+    }
+
+    void find_and_replace() {
+        ScriptEditor e;
+        FindBar bar(&e);
+        e.setPlainText("bus = 1\nBus = bus_2\n");
+        bar.open(FindBar::Mode::Replace);
+        const auto edits = bar.findChildren<QLineEdit*>();
+        edits[0]->setText("bus");
+        edits[1]->setText("busbar"); // contains what is looked for, so it must not be found again
+        QCOMPARE(bar.replace_all(), 3);
+        QCOMPARE(e.toPlainText(), QString("busbar = 1\nbusbar = busbar_2\n"));
+        e.undo();
+        QCOMPARE(e.toPlainText(), QString("bus = 1\nBus = bus_2\n"));
+        edits[1]->clear();
+        QCOMPARE(bar.replace_all(), 3);
+    }
+
+    void script_files() {
+        QTemporaryDir folder;
+        const QString path = folder.filePath("a.py");
+        const auto write = [&path](const QByteArray& bytes) {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(bytes);
+        };
+        write("x = 1\r\n");
+        ScriptsPanel panel;
+        ScriptTab* tab = panel.open(path);
+        QVERIFY(tab);
+        QCOMPARE(panel.open(path), tab); // not a second tab
+        tab->editor()->setPlainText("x = 2");
+        QVERIFY(panel.save(tab));
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), QByteArray("x = 2\r\n")); // keeps its line endings
+        f.close();
+        QTest::qWait(20);
+        write("x = 3\n");
+        panel.reload_changed();
+        QCOMPARE(tab->editor()->toPlainText(), QString("x = 3\n"));
+        write(QByteArray("\xff\xfe\0x", 4));
+        QVERIFY(!ScriptsPanel().open(path, true));
+    }
+
+    void scripts_change_the_study() {
+        Scripts s;
+        if (!s.python()) QSKIP("No Python to run scripts with");
+        Document& doc = s.window.document();
+        s.run("import vale\n"
+              "with vale.study.edit('Uprate'):\n"
+              "    vale.study.lines[1].x1_pu = 0.5\n"
+              "    vale.study.loads[1].p_mw = 12\n"
+              "print('done', vale.study.lines[1].x1_pu)\n");
+        QCOMPARE(s.status, ScriptHost::Status::Finished);
+        QVERIFY2(s.output().contains("done 0.5\n"), qPrintable(s.output()));
+        QCOMPARE(doc.network().lines()[0].x1_pu, 0.5);
+        QCOMPARE(doc.undo_stack().count(), 1);
+        QCOMPARE(doc.undo_stack().undoText(), QString("Uprate"));
+        doc.undo_stack().undo();
+        QVERIFY(doc.network().lines()[0].x1_pu != 0.5);
+        // The console has the script's variables, and sees the undo.
+        s.console("print(vale.study.lines[1].x1_pu == 0.5)");
+        QVERIFY2(s.output().endsWith("False\n"), qPrintable(s.output()));
+
+        // A script that only reads makes no undo step, nor does one that puts everything back.
+        const int steps = doc.undo_stack().count();
+        s.run("import vale\nl = vale.study.loads[1]\np = l.p_mw\nl.p_mw = 1\nl.p_mw = p\n");
+        QCOMPARE(s.status, ScriptHost::Status::Finished);
+        QCOMPARE(doc.undo_stack().count(), steps);
+        s.run("import vale\nvale.study.power_flow_cases.add('Peak', load_scale=1.1)\nvale.study.buses.add(138)\n");
+        QCOMPARE(doc.study().cases.power_flow.size(), 1u);
+        QVERIFY(doc.network().buses().back().has_position);
+    }
+
+    void scripts_and_hand_edits() {
+        Scripts s;
+        if (!s.python()) QSKIP("No Python to run scripts with");
+        // The study changes in the window after the script has started.
+        QTimer::singleShot(0, &s.window, [&s] {
+            Study edited = s.window.document().study();
+            edited.network.loads_mut()[0].p_mw = 77;
+            s.window.document().commit("By hand", std::move(edited));
+        });
+        s.run("import vale, time\ntime.sleep(0.3)\nvale.study.loads[1].p_mw = 1\n");
+        QCOMPARE(s.status, ScriptHost::Status::Failed);
+        QVERIFY2(s.output().contains("changed in the window"), qPrintable(s.output()));
+        QCOMPARE(s.window.document().network().loads()[0].p_mw, 77.0);
+
+        // A request waits while a dialog is open, because the dialog holds a copy of the study.
+        QDialog dialog;
+        dialog.setModal(true);
+        dialog.show();
+        bool early = false;
+        QTimer::singleShot(1500, &s.window, [&] {
+            early = s.window.document().network().loads()[0].p_mw == 5.0;
+            dialog.close();
+        });
+        s.run("import vale\nvale.study.loads[1].p_mw = 5\n");
+        QVERIFY(!early);
+        QCOMPARE(s.window.document().network().loads()[0].p_mw, 5.0);
+    }
+
+    void scripts_control_the_diagram() {
+        Scripts s;
+        if (!s.python()) QSKIP("No Python to run scripts with");
+        auto* scene = s.window.findChild<OneLineScene*>();
+        s.run("import vale\n"
+              "s, v = vale.study, vale.view\n"
+              "v.select(s.lines[1], s.buses[2])\n"
+              "print(v.selected)\n"
+              "v.zoom_to(s.lines[1])\n"
+              "v.split('below')\n"
+              "f = s.fault(s.lines[1].point(50), '1LG', r_ohm=5, outages=[s.lines[2]])\n"
+              "v.show(f)\n"
+              "print(round(f.amps, 6))\n");
+        QVERIFY2(s.status == ScriptHost::Status::Finished, qPrintable(s.output()));
+        QCOMPARE(scene->selected().size(), 2u);
+        QCOMPARE(s.window.findChild<SplitView*>()->views().size(), 2u);
+        const auto fault = s.window.findChild<FaultPanel*>()->fault();
+        QCOMPARE(fault.percent, 50.0);
+        QCOMPARE(fault.r_ohm, 5.0);
+        QCOMPARE(fault.outages.size(), 1u);
+        // What the window shows is what the script worked out.
+        const double amps = s.output().section('\n', -2, -2).toDouble();
+        QVERIFY(amps > 0.0 && std::abs(scene->fault()->max_phase_fault_amps - amps) < 1e-5);
+
+        s.run("import vale\ns = vale.study\nvale.view.show(s.power_flow(load_scale=0.9))\n"
+              "vale.view.show(s.fault_cases.add('F', at=s.buses[3], type='3LG'))\n"
+              "f = s.fault(s.buses[2])\ns.loads[1].p_mw = 3\nvale.view.show(f)\n");
+        QCOMPARE(s.status, ScriptHost::Status::Failed);
+        QVERIFY2(s.output().contains("Solve it again"), qPrintable(s.output()));
+        QCOMPARE(s.window.findChild<FaultPanel*>()->fault().bus_id, 3);
+    }
+
+    void stopping_scripts() {
+        Scripts s;
+        if (!s.python()) QSKIP("No Python to run scripts with");
+        s.run("x = 5\nprint('going', flush=True)\nwhile True: pass\n", 1000);
+        QCOMPARE(s.status, ScriptHost::Status::Stopped);
+        s.console("x"); // a script that stops when asked keeps its variables
+        QVERIFY2(s.output().endsWith("5\n"), qPrintable(s.output()));
+        s.run("import time\nwhile True:\n    try:\n        while True: time.sleep(0.01)\n    except KeyboardInterrupt: pass\n", 1000);
+        QCOMPARE(s.status, ScriptHost::Status::Stopped);
+        QVERIFY2(s.output().contains("did not respond"), qPrintable(s.output()));
+        s.run("import os\nos._exit(3)\n");
+        QCOMPARE(s.status, ScriptHost::Status::Died);
+        s.run("n = 0\nwhile True:\n    print(n, 'x' * 100)\n    n += 1\n", 1500); // the window keeps up
+        QCOMPARE(s.status, ScriptHost::Status::Stopped);
+    }
+
+    void script_errors_are_marked() {
+        Scripts s;
+        if (!s.python()) QSKIP("No Python to run scripts with");
+        s.run("import vale\n\nvale.study.buses[99]\n");
+        QCOMPARE(s.status, ScriptHost::Status::Failed);
+        ScriptTab* tab = s.window.findChild<ScriptsPanel*>()->current();
+        QCOMPARE(tab->editor()->error_line(), 3);
+        QTest::keyClicks(tab->editor(), "x");
+        QCOMPARE(tab->editor()->error_line(), 0);
+        // Clicking the traceback goes to the line.
+        emit s.window.findChild<OutputPanel*>()->location_chosen(tab->python_name(), 2);
+        QCOMPARE(tab->editor()->textCursor().blockNumber(), 1);
+    }
+
+    void script_shortcuts() {
+        Scripts s;
+        if (!s.python()) QSKIP("No Python to run scripts with");
+        s.window.findChild<QDockWidget*>("scripts")->show();
+        s.window.show();
+        s.window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&s.window));
+        s.run("x = 3\nprint('whole')\n");
+        ScriptTab* tab = s.window.findChild<ScriptsPanel*>()->current();
+        tab->editor()->setFocus();
+        QSignalSpy ended(s.host, &ScriptHost::finished);
+        const auto press = [&](int key, Qt::KeyboardModifiers with) {
+            s.window.findChild<OutputPanel*>()->clear();
+            QTest::keyClick(tab->editor(), static_cast<Qt::Key>(key), with);
+        };
+        press(Qt::Key_Return, Qt::ControlModifier);
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 20000);
+        QVERIFY(s.output().contains("whole\n"));
+        tab->editor()->setPlainText("if True:\n    x * 2\n");
+        tab->editor()->go_to_line(2);
+        press(Qt::Key_Return, Qt::ShiftModifier);
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 2, 20000);
+        QVERIFY2(s.output().endsWith("6\n"), qPrintable(s.output()));
+        QCOMPARE(tab->editor()->toPlainText(), QString("if True:\n    x * 2\n"));
+        QVERIFY(!tab->find_bar()->isVisible());
+        press(Qt::Key_F, Qt::ControlModifier);
+        QVERIFY(tab->find_bar()->isVisible());
+
+        // Ctrl+S saves the script while it is being edited, and the study otherwise.
+        QTemporaryDir folder;
+        tab->store(folder.filePath("a.py"));
+        tab->editor()->setFocus();
+        tab->editor()->setPlainText("y = 1\n");
+        press(Qt::Key_S, Qt::ControlModifier);
+        QFile f(folder.filePath("a.py"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), QByteArray("y = 1\n"));
     }
 
     void renumbering_a_bus() {

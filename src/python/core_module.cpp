@@ -10,6 +10,7 @@
 #include <vale/edit/study_edit.hpp>
 #include <vale/powerflow/power_flow_solver.hpp>
 #include <vale/shortcircuit/short_circuit_solver.hpp>
+#include <vale/edit/diagram.hpp>
 #include <vale/study/run.hpp>
 
 #include <algorithm>
@@ -514,6 +515,14 @@ PyObject* study_restore(PyObject* self, PyObject* args) {
     });
 }
 
+/// Give a diagram position to anything without one.
+PyObject* study_place_missing(PyObject* self, PyObject*) {
+    return guarded([&] {
+        diagram::place_missing(model(self).study.network);
+        return none();
+    });
+}
+
 PyObject* study_to_text(PyObject* self, PyObject*) {
     return guarded([&] {
         const Study& s = model(self).study;
@@ -968,6 +977,7 @@ PyObject* module_schema(PyObject*, PyObject*) {
 PyMethodDef study_methods[] = {
     {"copy", study_copy, METH_NOARGS, nullptr},
     {"restore", study_restore, METH_VARARGS, nullptr},
+    {"place_missing", study_place_missing, METH_NOARGS, nullptr},
     {"to_text", study_to_text, METH_NOARGS, nullptr},
     {"save", study_save, METH_VARARGS, nullptr},
     {"warnings", study_warnings, METH_NOARGS, nullptr},

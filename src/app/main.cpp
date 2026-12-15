@@ -14,6 +14,7 @@ int main(int argc, char** argv) {
 
     vale::app::MainWindow window;
     window.show();
+    window.restore_scripts();
     const QStringList args = QApplication::arguments();
     if (args.size() > 1) window.open_file(args.at(1));
     return QApplication::exec();

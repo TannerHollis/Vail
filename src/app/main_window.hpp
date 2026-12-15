@@ -3,8 +3,11 @@
 #include "cases.hpp"
 #include "one_line_scene.hpp"
 #include "panels.hpp"
+#include "script_host.hpp"
+#include "scripts_panel.hpp"
 #include "split_view.hpp"
 
+#include <QElapsedTimer>
 #include <QMainWindow>
 
 class QActionGroup;
@@ -27,9 +30,12 @@ public:
     bool open_file(const QString& path);
     void load_sample(Study study);
     [[nodiscard]] Document& document() { return doc_; }
+    /// Open the scripts that were open when the program last closed. Never runs them.
+    void restore_scripts();
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    void changeEvent(QEvent* event) override;
 
 private:
     void build_panels();
@@ -51,8 +57,10 @@ private:
     /// List problems for the user. Returns false if any of them stops a solution.
     bool show_issues(const std::vector<edit::Issue>& found);
     void check_model();
-    void solve_power_flow(const study::PowerFlowCase& c = {});
-    void run_case(CaseRef ref);
+    /// Returns what went wrong, or nothing. The user is told too, unless `quiet`.
+    QString solve_power_flow(const study::PowerFlowCase& c = {}, bool quiet = false);
+    QString run_case(CaseRef ref, bool quiet = false);
+    QString show_fault_case(const study::FaultCase& c);
     void new_power_flow_case();
     /// Store the fault on screen: in the case it came from, or else in a new one.
     void save_fault_case();
@@ -62,7 +70,17 @@ private:
     /// After the study changed, drop or reload a case on screen that no longer matches the saved one.
     void follow_cases();
     void update_shown();
-    void run_fault();
+
+    void build_script_actions();
+    void show_script(const QString& file, int line);
+    void run_script();
+    void run_selection();
+    void update_script_actions();
+    void list_pythons();
+    /// Do what a running script asks. Exceptions become errors in the script.
+    QJsonObject answer_script(const QJsonObject& request);
+    /// Returns what went wrong, or nothing.
+    QString run_fault();
     void clear_fault();
     void show_fault_levels();
 
@@ -74,6 +92,11 @@ private:
     QLabel* showing_;
     EquipmentList* equipment_;
     CaseList* cases_;
+    ScriptHost* host_;
+    ScriptsPanel* scripts_;
+    OutputPanel* output_;
+    QDockWidget* scripts_dock_;
+    QDockWidget* output_dock_;
     PropertiesPanel* properties_panel_;
     FaultPanel* fault_panel_;
     FaultSummary* fault_levels_;
@@ -97,6 +120,13 @@ private:
     QAction* unbend_{nullptr};
     QAction* properties_{nullptr};
     QAction* save_fault_{nullptr};
+    QAction* run_script_{nullptr};
+    QAction* run_selection_{nullptr};
+    QAction* stop_script_{nullptr};
+    QAction* save_script_as_{nullptr};
+    QMenu* script_menu_{nullptr};
+    QMenu* python_menu_{nullptr};
+    QElapsedTimer script_time_;
 };
 
 } // namespace vale::app

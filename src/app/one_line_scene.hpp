@@ -143,6 +143,8 @@ public:
     explicit OneLineView(OneLineScene* scene, QWidget* parent = nullptr);
     void zoom_by(Real factor);
     void zoom_to_fit();
+    /// Fill the view with part of the diagram, without zooming in absurdly far.
+    void zoom_to(const QRectF& area);
 
 signals:
     void activated(); // the user is working in this view

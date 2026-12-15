@@ -7,12 +7,15 @@ from __future__ import annotations
 
 import cmath
 import math
-from dataclasses import dataclass
-from typing import Generic, Iterator, TypeVar
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Generic, Iterator, TypeVar
 
 from ._base import Equipment, LinePoint
 from ._core import StudyError
 from .table import Table
+
+if TYPE_CHECKING:
+    from ._study import Study
 
 R = TypeVar("R")
 _A = cmath.rect(1.0, math.radians(120.0))
@@ -181,6 +184,33 @@ class BranchFlow:
         return sum(self.ends_mva).real
 
 
+@dataclass(frozen=True)
+class Asked:
+    """What a result was solved for, so that the window can show it."""
+
+    study: Study
+    edits: int
+    """How many changes the study had seen."""
+    conditions: tuple[Any, ...]
+    fault: tuple[Any, ...] | None = None
+    from_power_flow: bool = False
+    inverters: bool = True
+
+    def as_case(self) -> dict[str, Any]:
+        """The same request as a case in a study file."""
+        load, generation, outages, (method, flat_start, iterations, tolerance, q_limits, taps) = self.conditions
+        kinds = ("bus", "line", "transformer", "transformer3", "generator", "inverter", "load", "shunt")
+        case = {"load_scale": load, "generation_scale": generation, "outages": [{"kind": kinds.index(k), "id": i} for k, i in outages]}
+        if self.fault is None:
+            case.update(method=method, flat_start=flat_start, max_iterations=iterations, tolerance_pu=tolerance, q_limits=q_limits,
+                        tap_changers=taps)
+            return {"power_flow_cases": [case]}
+        where, type, bus, line, percent, r_ohm, x_ohm = self.fault
+        case.update(where=where, type=type, bus_id=bus, line_id=line, percent=percent, r_ohm=r_ohm, x_ohm=x_ohm,
+                    from_power_flow=self.from_power_flow, inverters=self.inverters)
+        return {"fault_cases": [case]}
+
+
 @dataclass(frozen=True, repr=False)
 class PowerFlow:
     """A power flow solution."""
@@ -198,6 +228,7 @@ class PowerFlow:
     losses_mw: float
     buses: Results[BusFlow]
     branches: Results[BranchFlow]
+    _asked: Asked | None = field(default=None, compare=False, kw_only=True)
 
     def bus_table(self) -> Table:
         """One row per bus."""
@@ -242,6 +273,7 @@ class FaultPoint:
     """Negative-sequence impedance seen from the fault, per unit on the system MVA base."""
     x_over_r: float
     """X/R ratio at the fault."""
+    _asked: Asked | None = field(default=None, compare=False, kw_only=True)
 
     @property
     def amps(self) -> float:

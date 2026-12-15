@@ -11,7 +11,7 @@ from typing import Any, Iterable, Iterator, Literal
 from . import _core, equipment
 from ._base import USUAL_PHASES, CaseBase, Collection, Equipment, FaultType, LinePoint, Method
 from ._core import StudyError
-from .results import (BranchFault, BranchFlow, BusFault, BusFlow, Fault, FaultPoint, Phasors, PowerFlow, Results, SourceFault,
+from .results import (Asked, BranchFault, BranchFlow, BusFault, BusFlow, Fault, FaultPoint, Phasors, PowerFlow, Results, SourceFault,
                       Sweep)
 
 # The numbers are the C++ enum values.
@@ -42,6 +42,7 @@ class Study:
     def __init__(self, core: _core.Study, path: str | None = None) -> None:
         self._core = core
         self._cache: dict[str, Any] = {}
+        self._edits = 0
         self.path = path
         """The file it was opened from or last saved to."""
         self.warnings: list[str] = core.warnings()
@@ -66,6 +67,7 @@ class Study:
 
     def _changed(self) -> None:
         self._cache.clear()
+        self._edits += 1
 
     def _item(self, kind: str, id: int) -> Any:
         return self._collections[kind]._type(self, id)
@@ -204,8 +206,9 @@ class Study:
         flat_start begins from 1.0 per unit instead of the voltages stored in the study.
         Check .converged on the result before using its numbers.
         """
-        raw = self._core.power_flow(*self._conditions(load_scale, generation_scale, outages, method, flat_start, max_iterations,
-                                                      tolerance_pu, q_limits, tap_changers))
+        conditions = self._conditions(load_scale, generation_scale, outages, method, flat_start, max_iterations, tolerance_pu, q_limits,
+                                      tap_changers)
+        raw = self._core.power_flow(*conditions)
         names = {kind: self._names(kind) for kind in ("bus", *_BRANCH_ENDS)}
         rated = {kind: dict(zip(self._core.ids(kind), self._core.column(kind, "rate_a_mva"))) for kind in ("line", "transformer")}
         branches: dict[tuple[str, int], BranchFlow] = {}
@@ -215,7 +218,8 @@ class Study:
         for id, *ends in raw["transformers3"]:
             branches["transformer3", id] = BranchFlow("transformer3", id, names["transformer3"][id], tuple(ends), None)
         buses = {("bus", row[0]): BusFlow("bus", row[0], names["bus"][row[0]], *row[1:]) for row in raw["buses"]}
-        return PowerFlow(*raw["summary"], Results("bus", ("bus",), buses), Results("branch", tuple(_BRANCH_ENDS), branches))
+        return PowerFlow(*raw["summary"], Results("bus", ("bus",), buses), Results("branch", tuple(_BRANCH_ENDS), branches),
+                         _asked=Asked(self, self._edits, conditions))
 
     def _fault_request(self, at: Any, type: str, r_ohm: float, x_ohm: float) -> tuple[Any, ...]:
         if type not in _FAULT_TYPES:
@@ -243,8 +247,9 @@ class Study:
         inverters set to False leaves out inverter-based sources.
         """
         outages = [outages] if isinstance(outages, Equipment) else list(outages)
-        raw = self._core.faults(self._conditions(load_scale, generation_scale, outages), [self._fault_request(at, type, r_ohm, x_ohm)],
-                                from_power_flow, inverters, True)[0]
+        conditions = self._conditions(load_scale, generation_scale, outages)
+        request = self._fault_request(at, type, r_ohm, x_ohm)
+        raw = self._core.faults(conditions, [request], from_power_flow, inverters, True)[0]
         names = {kind: self._names(kind) for kind in ("bus", *_BRANCH_ENDS, "generator", "inverter")}
         branches: dict[tuple[str, int], BranchFault] = {}
         for is_transformer, id, start, end in raw["branches"]:
@@ -259,7 +264,8 @@ class Study:
         buses = {("bus", id): BusFault("bus", id, names["bus"][id], kv, Phasors(*v)) for id, kv, v in raw["buses"]}
         place = self._place(at)
         return Fault(place, str(place), type, ", ".join(map(str, outages)), *_point(raw["point"]), Results("bus", ("bus",), buses),
-                     Results("branch", tuple(_BRANCH_ENDS), branches), Results("source", ("generator", "inverter"), sources))
+                     Results("branch", tuple(_BRANCH_ENDS), branches), Results("source", ("generator", "inverter"), sources),
+                     _asked=Asked(self, self._edits, conditions, request, from_power_flow, inverters))
 
     def sweep(self, at: Iterable[equipment.Bus | LinePoint | int | str], types: Iterable[FaultType] = ("3LG",), *, r_ohm: float = 0.0,
               x_ohm: float = 0.0, outages: Iterable[Equipment | None] = (None,), from_power_flow: bool = False, load_scale: float = 1.0,
@@ -275,16 +281,18 @@ class Study:
         points: list[FaultPoint] = []
         for outage in [outages] if isinstance(outages, Equipment) else outages:
             wanted = [(p, t) for p in places for t in wanted_types if not (isinstance(p, LinePoint) and p.line == outage)]
+            conditions = self._conditions(load_scale, generation_scale, () if outage is None else (outage,))
+            requests = [self._fault_request(p, t, r_ohm, x_ohm) for p, t in wanted]
             try:
-                raw = self._core.faults(self._conditions(load_scale, generation_scale, () if outage is None else (outage,)),
-                                        [self._fault_request(p, t, r_ohm, x_ohm) for p, t in wanted], from_power_flow, inverters, False)
+                raw = self._core.faults(conditions, requests, from_power_flow, inverters, False)
             except StudyError as e:
                 if outage is None:
                     raise
                 raise StudyError(f"With {outage} out: {e}") from None
-            for (p, t), row in zip(wanted, raw):
+            for (p, t), request, row in zip(wanted, requests, raw):
                 place = self._place(p)
-                points.append(FaultPoint(place, str(place), t, "" if outage is None else str(outage), *_point(row["point"])))
+                points.append(FaultPoint(place, str(place), t, "" if outage is None else str(outage), *_point(row["point"]),
+                                         _asked=Asked(self, self._edits, conditions, request, from_power_flow, inverters)))
         return Sweep(points)
 
 

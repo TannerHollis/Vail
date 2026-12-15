@@ -28,6 +28,21 @@ struct DiagramColors {
     [[nodiscard]] static DiagramColors print();
 };
 
+/// Colors of the script editor.
+struct ScriptColors {
+    QColor background;
+    QColor current_line;
+    QColor line_number;
+    QColor bracket; // behind a matching pair
+    QColor keyword;
+    QColor builtin;
+    QColor string;
+    QColor number;
+    QColor comment;
+    QColor definition;
+    QColor error;
+};
+
 struct Theme {
     QString id;
     QString name;
@@ -41,6 +56,7 @@ struct Theme {
     QColor accent;
     QColor selection;
     DiagramColors diagram;
+    ScriptColors script{};
 };
 
 /// The active theme. Widgets that draw for themselves listen to changed().

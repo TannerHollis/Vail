@@ -1,6 +1,7 @@
 # Python scripting in Vale: plan
 
-**Built so far: stages 1 and 2, the Python module and saved cases.** The rest is still a plan. Goal: anything that can be done by hand in Vale can be done from a Python script, written and
+**Built so far: stages 1 to 3: the Python module, saved cases, and running scripts in the window.** The rest is still a
+plan. Goal: anything that can be done by hand in Vale can be done from a Python script, written and
 run inside the application, with completion, plots and data output.
 
 ## What it must do
@@ -54,14 +55,29 @@ case.at = study.buses[3]
 study.fault_cases["Mid-line"].remove()
 ```
 
+In a script run from the window (Script > New Script):
+
+```python
+import vale
+
+study = vale.study                                  # the study open in the window
+line = study.lines["LINE_2_3_CKT1"]
+
+with study.edit("Uprate the tie"):                  # one step in Undo
+    line.x1_pu *= 0.8
+
+vale.view.select(line)
+vale.view.zoom_to(line, study.buses[4])
+vale.view.split("beside")                           # or "below", or None for one view
+print(vale.view.selected)
+vale.view.show(study.fault(line.point(50), "1LG"))  # a fault, a power flow or a saved case
+study.save()
+```
+
 Still to come:
 
 ```python
-study = vale.study                                  # what is open in the editor
-
 sweep.plot(x="percent", y="amps")
-vale.view.zoom_to(line)
-vale.view.show(fault)
 ```
 
 Names carry their units (`p_mw`, `r_ohm`, `v_pu`) and match the study file. A misspelled property is an error, not a
@@ -73,7 +89,7 @@ silent new one. Phasors are ordinary Python complex numbers.
 the editor, and a crash in a script or a library cannot take an unsaved study with it.
 
 ```
-Vale window  <-- local connection -->  Python process
+Vale window  <------- pipes ------->  Python process
   diagram, undo, panels                  your script
   script editor, output, plots           vale module = the same C++ solver, compiled in
 ```
@@ -82,9 +98,16 @@ Vale window  <-- local connection -->  Python process
 - **An edit block sends back one whole study**, which becomes one undo step. That is how Vale's undo works already.
 - **If you changed the model by hand while a script was editing it**, the script's edit is refused with a clear message.
   Neither change is silently lost.
+- **Changes outside an edit block** are sent together, as one undo step, before anything that needs the window and when
+  the script ends. Changes made before an error are kept.
+- **A request waits while a dialog is open or something is being dragged**, since both work on a copy of the study.
+- **`vale.view.show` sends the conditions, not the numbers.** The window solves them again with the same solver, and
+  refuses if the study has changed since.
+- **Run starts a fresh Python.** Run Selection and the console carry on in it, with its variables. Stop asks first, then
+  ends Python if the script does not respond.
 - **The same module works without the window**, for scheduled runs and tests. Only `vale.view` needs the window.
-- **Python ships with Vale**, with numpy, pandas and matplotlib. Users can point Vale at their own Python environment
-  instead, version 3.10 or later.
+- **Python will ship with Vale**, with numpy, pandas and matplotlib. Until then Vale uses a Python that is installed,
+  version 3.10 or later. Script > Python lists them.
 - **Opening a study never runs a script.** Scripts are plain `.py` files that run only when the user runs them.
 
 ### One list of fields
@@ -118,7 +141,19 @@ Scripts open as tabs beside the diagram, so the two can be seen together.
 - Output panel for text, and a Plots panel where each figure can be zoomed, copied and saved
 - A debugger with breakpoints, after the rest is solid
 
-The editor is built on Qt's own text widget. QScintilla, the ready-made alternative, is GPL or paid.
+Working now: everything in the first item, Run, Run Selection, Stop, the console, the output panel and clickable
+tracebacks. The line where a script failed is marked. The other items belong to stages 4 to 6.
+
+| Keys | |
+| --- | --- |
+| Ctrl+Enter, Shift+Enter | Run the script, run the selected lines or the current one |
+| Ctrl+. | Stop |
+| Ctrl+F, Ctrl+H, Ctrl+G, F3 | Find, replace, go to line, find next |
+| Ctrl+/ | Comment or uncomment |
+| Ctrl+S | Save the script being edited, otherwise the study |
+| Ctrl+mouse wheel | Text size |
+
+The editor is adapted from the script editor in mgui Studio and built on Qt's own text widget. QScintilla, the ready-made alternative, is GPL or paid.
 
 ## The existing Python wrapper
 
@@ -136,7 +171,7 @@ Each stage is usable and tested before the next one starts.
 1. **Module. Done.** Model, search, editing, power flow, faults, sweeps and tables, as a Python module without the window.
    Not in it yet: relays (stage 6) and open-conductor faults.
 2. **Cases. Done.** Named power flow and fault cases in the core, in the study file, in the window, and in Python.
-3. **Run scripts in Vale.** Editor tabs, Run and Stop, output, the live connection, undo, selection and zoom.
+3. **Run scripts in Vale. Done.** Editor tabs, Run and Stop, output, the live connection, undo, selection and zoom.
 4. **Completion.** Type information, Jedi, parameter hints, hover help, live study names, error underlining.
 5. **Plots and data.** Plots panel, table viewer, CSV and Excel output, ready-made plots for profiles and sweeps.
 6. **Later.** Debugger, coordination curves and relay settings from Python, a script library, scripts as menu commands.

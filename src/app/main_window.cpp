@@ -6,11 +6,15 @@
 #include <vale/study/run.hpp>
 
 #include <QActionGroup>
+#include <QApplication>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QDir>
 #include <QDockWidget>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QLabel>
 #include <QListWidget>
 #include <QMenuBar>
@@ -18,9 +22,11 @@
 #include <QPageLayout>
 #include <QPainter>
 #include <QPdfWriter>
+#include <QPointer>
 #include <QSettings>
 #include <QStatusBar>
 #include <QTabWidget>
+#include <QTimer>
 #include <QToolBar>
 
 #include <algorithm>
@@ -31,6 +37,7 @@ namespace vale::app {
 namespace {
 
 constexpr int kMaxRecent = 8;
+constexpr int kLayoutVersion = 2; // raise when panels are added, so an older saved layout does not misplace them
 const char* kFilter = QT_TRANSLATE_NOOP("MainWindow", "Vale studies (*.json)");
 
 /// Call f with the list of one kind of case.
@@ -75,10 +82,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     refresh_icons();
 
     resize(1440, 900);
-    default_layout_ = saveState();
+    default_layout_ = saveState(kLayoutVersion);
     const QSettings settings;
     restoreGeometry(settings.value("window_geometry").toByteArray());
-    restoreState(settings.value("window_layout").toByteArray());
+    restoreState(settings.value("window_layout").toByteArray(), kLayoutVersion);
     issues_dock_->hide(); // nothing to show in these yet
     levels_dock_->hide();
 
@@ -138,6 +145,7 @@ MainWindow::~MainWindow() {
     // The views and scene refer to doc_, which is destroyed before child widgets would be.
     doc_.undo_stack().disconnect(this);
     doc_.disconnect(this);
+    delete host_; // ends any script first
     delete split_;
     delete scene_;
 }
@@ -160,20 +168,26 @@ void MainWindow::build_panels() {
 
     cases_ = new CaseList;
     cases_dock_ = dock(tr("Cases"), "cases", cases_, Qt::LeftDockWidgetArea);
-    connect(cases_, &CaseList::run_requested, this, &MainWindow::run_case);
+    connect(cases_, &CaseList::run_requested, this, [this](CaseRef ref) { run_case(ref); });
     connect(cases_, &CaseList::edit_requested, this, &MainWindow::edit_case);
     connect(cases_, &CaseList::duplicate_requested, this, &MainWindow::duplicate_case);
     connect(cases_, &CaseList::delete_requested, this, &MainWindow::delete_case);
 
+    host_ = new ScriptHost(doc_, [this](const QJsonObject& request) { return answer_script(request); }, this);
+    scripts_ = new ScriptsPanel;
+    output_ = new OutputPanel;
+    scripts_->setMinimumWidth(300);
+
     properties_panel_ = new PropertiesPanel;
     fault_panel_ = new FaultPanel;
     inspector_ = new QTabWidget;
+    inspector_->setMinimumWidth(290);
     inspector_->setDocumentMode(true);
     inspector_->addTab(properties_panel_, tr("Properties"));
     inspector_->addTab(fault_panel_, tr("Fault"));
     inspector_dock_ = dock(tr("Inspector"), "inspector", inspector_, Qt::RightDockWidgetArea);
     connect(properties_panel_, &PropertiesPanel::edit_requested, this, [this] { properties_->trigger(); });
-    connect(fault_panel_, &FaultPanel::changed, this, &MainWindow::run_fault);
+    connect(fault_panel_, &FaultPanel::changed, this, [this] { run_fault(); });
     connect(fault_panel_, &FaultPanel::clear_requested, this, &MainWindow::clear_fault);
     connect(fault_panel_, &FaultPanel::save_requested, this, &MainWindow::save_fault_case);
     connect(fault_panel_, &FaultPanel::summary_requested, this, &MainWindow::show_fault_levels);
@@ -188,6 +202,11 @@ void MainWindow::build_panels() {
         scene_->select(refs);
     });
 
+    scripts_dock_ = dock(tr("Scripts"), "scripts", scripts_, Qt::RightDockWidgetArea);
+    splitDockWidget(scripts_dock_, inspector_dock_, Qt::Horizontal);
+    output_dock_ = dock(tr("Output"), "output", output_, Qt::BottomDockWidgetArea);
+    tabifyDockWidget(issues_dock_, output_dock_);
+
     fault_levels_ = new FaultSummary;
     levels_dock_ = dock(tr("Fault Levels"), "fault_levels", fault_levels_, Qt::BottomDockWidgetArea);
     tabifyDockWidget(issues_dock_, levels_dock_);
@@ -199,9 +218,8 @@ void MainWindow::build_panels() {
         inspector_->setCurrentWidget(fault_panel_);
         run_fault();
     });
-    issues_dock_->hide();
-    levels_dock_->hide();
-    resizeDocks({equipment_dock_, inspector_dock_}, {230, 320}, Qt::Horizontal);
+    for (QDockWidget* d : {issues_dock_, levels_dock_, scripts_dock_, output_dock_}) d->hide();
+    resizeDocks({equipment_dock_, scripts_dock_, inspector_dock_}, {230, 520, 320}, Qt::Horizontal);
     resizeDocks({levels_dock_}, {230}, Qt::Vertical);
     resizeDocks({equipment_dock_, cases_dock_}, {540, 240}, Qt::Vertical);
 
@@ -224,7 +242,7 @@ QAction* MainWindow::with_icon(QAction* action, const QString& icon) {
 void MainWindow::refresh_icons() {
     const Theme& t = ThemeManager::instance().current();
     for (const auto& [action, icon] : icons_) {
-        const QColor color = icon == "solve" ? t.diagram.result : (icon == "fault" ? t.diagram.fault : t.text);
+        const QColor color = icon == "solve" || icon == "run_part" ? t.diagram.result : (icon == "fault" || icon == "stop" ? t.diagram.fault : t.text);
         action->setIcon(themed_icon(icon, color));
     }
 }
@@ -263,7 +281,14 @@ void MainWindow::build_actions() {
         if (ready_to_replace()) load_sample({benchmarks::create_ieee14_protection_benchmark(), {}, {}});
     });
     file->addSeparator();
-    bar->addAction(with_icon(add(file, tr("&Save"), QKeySequence::Save, [this] { save(); }), "save"));
+    bar->addAction(with_icon(add(file, tr("&Save"), QKeySequence::Save, [this] {
+        // Saves what is being worked on: a script, or else the study.
+        if (scripts_->current() && scripts_->isAncestorOf(QApplication::focusWidget())) {
+            if (scripts_->save(scripts_->current())) statusBar()->showMessage(tr("Saved %1.").arg(scripts_->current()->title()), 3000);
+        } else {
+            save();
+        }
+    }), "save"));
     add(file, tr("Save &As..."), QKeySequence("Ctrl+Shift+S"), [this] { save_as(); });
     with_icon(add(file, tr("&Export Diagram as PDF..."), {}, [this] { export_pdf(); }), "pdf");
     file->addSeparator();
@@ -312,6 +337,7 @@ void MainWindow::build_actions() {
     QMenu* draw = menuBar()->addMenu(tr("&Draw"));
     QMenu* view = menuBar()->addMenu(tr("&View"));
     QMenu* study = menuBar()->addMenu(tr("&Study"));
+    script_menu_ = menuBar()->addMenu(tr("S&cript"));
 
     bar->addSeparator();
     bar->addAction(with_icon(add(view, tr("Zoom &In"), QKeySequence::ZoomIn, [this] { split_->active()->zoom_by(1.25); }), "zoom_in"));
@@ -332,9 +358,9 @@ void MainWindow::build_actions() {
     connect(split_, &SplitView::split_changed, one, [this, one] { one->setEnabled(split_->is_split()); });
     view->addSeparator();
     QMenu* panels = view->addMenu(tr("&Panels"));
-    for (QDockWidget* d : {equipment_dock_, cases_dock_, inspector_dock_, issues_dock_, levels_dock_}) panels->addAction(d->toggleViewAction());
+    for (QDockWidget* d : {equipment_dock_, cases_dock_, inspector_dock_, scripts_dock_, output_dock_, issues_dock_, levels_dock_}) panels->addAction(d->toggleViewAction());
     panels->addSeparator();
-    add(panels, tr("&Reset Layout"), {}, [this] { restoreState(default_layout_); });
+    add(panels, tr("&Reset Layout"), {}, [this] { restoreState(default_layout_, kLayoutVersion); });
     QMenu* themes = view->addMenu(tr("T&heme"));
     auto* theme_group = new QActionGroup(this);
     for (const Theme& t : ThemeManager::instance().themes()) {
@@ -399,6 +425,14 @@ void MainWindow::build_actions() {
         shown_flow_.reset();
         update_shown();
     }), "clear");
+
+    build_script_actions();
+    bar->addSeparator();
+    QAction* toggle = scripts_dock_->toggleViewAction();
+    toggle->setToolTip(tr("Show or hide the script editor"));
+    icons_.emplace_back(toggle, "script");
+    bar->addAction(toggle);
+    bar->addSeparator();
 
     bar->addWidget(new QLabel(tr("Show")));
     auto* quantity = new QComboBox;
@@ -531,13 +565,23 @@ bool MainWindow::save_as() {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
-    if (!ready_to_replace()) {
+    if (!ready_to_replace() || !scripts_->ready_to_close()) {
         event->ignore();
         return;
     }
     QSettings().setValue("window_geometry", saveGeometry());
-    QSettings().setValue("window_layout", saveState());
+    QSettings().setValue("window_layout", saveState(kLayoutVersion));
+    QStringList open;
+    for (const ScriptTab* t : scripts_->tabs()) {
+        if (!t->path().isEmpty()) open << t->path();
+    }
+    QSettings().setValue("open_scripts", open);
     event->accept();
+}
+
+void MainWindow::changeEvent(QEvent* event) {
+    if (event->type() == QEvent::ActivationChange && isActiveWindow()) scripts_->reload_changed();
+    QMainWindow::changeEvent(event);
 }
 
 void MainWindow::export_pdf() {
@@ -608,13 +652,13 @@ void MainWindow::clear_fault() {
     update_shown();
 }
 
-void MainWindow::run_fault() {
-    if (!fault_panel_->has_location()) return;
+QString MainWindow::run_fault() {
+    if (!fault_panel_->has_location()) return {};
     const NetworkModel& net = doc_.network();
     const Ref at = fault_panel_->location();
     if (!edit::exists(net, at)) {
         clear_fault();
-        return;
+        return tr("The faulted equipment is not in the study.");
     }
     const auto fault = fault_panel_->fault();
     fault_panel_->set_location(net, at, fault.percent); // its name may have changed
@@ -633,6 +677,7 @@ void MainWindow::run_fault() {
         fault_panel_->show_result(net, nullptr, why);
     }
     update_shown();
+    return QString::fromStdString(solved.problem);
 }
 
 void MainWindow::show_fault_levels() {
@@ -645,7 +690,7 @@ void MainWindow::show_fault_levels() {
     levels_dock_->raise();
 }
 
-void MainWindow::solve_power_flow(const study::PowerFlowCase& c) {
+QString MainWindow::solve_power_flow(const study::PowerFlowCase& c, bool quiet) {
     auto solved = study::run(doc_.network(), c);
     show_issues(solved.issues);
     clear_fault();
@@ -655,15 +700,16 @@ void MainWindow::solve_power_flow(const study::PowerFlowCase& c) {
         update_shown();
         if (!solved.result) {
             statusBar()->showMessage(tr("Fix the problems listed below, then solve again."));
-            return;
+            return QString::fromStdString(solved.problem);
         }
+        if (quiet) return tr("The power flow has no solution.");
         QMessageBox::warning(this, tr("Power Flow"),
                              tr("No solution was found after %1 iterations. The largest mismatch was %2 MW and %3 Mvar.\n\n"
                                 "Check for loads that are too large for the network, or wrong impedances.")
                                  .arg(solved.result->iterations)
                                  .arg(solved.result->max_p_mismatch_mw, 0, 'g', 4)
                                  .arg(solved.result->max_q_mismatch_mvar, 0, 'g', 4));
-        return;
+        return tr("The power flow has no solution.");
     }
     statusBar()->showMessage(tr("Solved in %1 iterations. Load %2 MW, losses %3 MW. Flows show MW and Mvar leaving each bus.")
                                  .arg(solved.result->iterations)
@@ -672,21 +718,27 @@ void MainWindow::solve_power_flow(const study::PowerFlowCase& c) {
     scene_->set_results(std::move(solved.result), c.outages);
     shown_flow_ = c;
     update_shown();
+    return {};
 }
 
 // ---------------------------------------------------------------------------
 // Cases
 // ---------------------------------------------------------------------------
 
-void MainWindow::run_case(CaseRef ref) {
+QString MainWindow::run_case(CaseRef ref, bool quiet) {
     const auto& cases = doc_.study().cases;
     if (ref.type == CaseRef::Type::PowerFlow) {
-        if (const auto* c = find_case(cases.power_flow, ref.id)) solve_power_flow(*c);
+        if (const auto* c = find_case(cases.power_flow, ref.id)) return solve_power_flow(*c, quiet);
     } else if (const auto* c = find_case(cases.fault, ref.id)) {
-        fault_panel_->load(doc_.network(), *c);
-        inspector_->setCurrentWidget(fault_panel_);
-        run_fault();
+        return show_fault_case(*c);
     }
+    return tr("There is no such case.");
+}
+
+QString MainWindow::show_fault_case(const study::FaultCase& c) {
+    fault_panel_->load(doc_.network(), c);
+    inspector_->setCurrentWidget(fault_panel_);
+    return run_fault();
 }
 
 void MainWindow::new_power_flow_case() {
@@ -797,17 +849,251 @@ void MainWindow::update_shown() {
         if (c.id != 0) {
             shown = {CaseRef::Type::Fault, c.id};
             name = QString::fromStdString(c.name);
-            conditions = conditions_text(doc_.network(), fault_panel_->fault());
         }
-    } else if (shown_flow_ && shown_flow_->id != 0) {
-        shown = {CaseRef::Type::PowerFlow, shown_flow_->id};
+        conditions = conditions_text(doc_.network(), fault_panel_->fault());
+    } else if (shown_flow_) {
+        if (shown_flow_->id != 0) shown = {CaseRef::Type::PowerFlow, shown_flow_->id};
         name = QString::fromStdString(shown_flow_->name);
         conditions = conditions_text(doc_.network(), *shown_flow_);
     }
     cases_->set_shown(shown, changed);
     save_fault_->setEnabled(fault_panel_->has_location());
     if (changed) name += tr(" (changed)");
-    showing_->setText(name.isEmpty() ? QString() : conditions.isEmpty() ? tr("Case: %1").arg(name) : tr("Case: %1. %2").arg(name, conditions));
+    showing_->setText(name.isEmpty() ? conditions : conditions.isEmpty() ? tr("Case: %1").arg(name) : tr("Case: %1. %2").arg(name, conditions));
+}
+
+// ---------------------------------------------------------------------------
+// Scripts
+// ---------------------------------------------------------------------------
+
+void MainWindow::build_script_actions() {
+    const auto add = [this](const QString& text, const QString& key, const QString& icon, auto slot) {
+        QAction* a = script_menu_->addAction(text);
+        a->setShortcut(QKeySequence(key));
+        connect(a, &QAction::triggered, this, slot);
+        return icon.isEmpty() ? a : with_icon(a, icon);
+    };
+    QAction* new_script = add(tr("&New Script"), "Ctrl+Shift+N", "new", [this] {
+        scripts_dock_->show();
+        scripts_->new_script();
+    });
+    QAction* open_script = add(tr("&Open Script..."), "Ctrl+Shift+O", "open", [this] {
+        const QString near_by = scripts_->current() ? scripts_->current()->path() : doc_.path();
+        const QString path = QFileDialog::getOpenFileName(this, tr("Open Script"), QFileInfo(near_by).path(), tr("Python scripts (*.py)"));
+        if (path.isEmpty()) return;
+        scripts_dock_->show();
+        scripts_->open(path);
+    });
+    save_script_as_ = add(tr("Save Script &As..."), {}, {}, [this] {
+        if (scripts_->current()) scripts_->save_as(scripts_->current());
+    });
+    script_menu_->addSeparator();
+    run_script_ = add(tr("&Run Script"), "Ctrl+Return", "solve", [this] { run_script(); });
+    run_selection_ = add(tr("Run Se&lection"), "Shift+Return", "run_part", [this] { run_selection(); });
+    run_selection_->setToolTip(tr("Run the selected lines, or the current one, with the variables of the last run (Shift+Enter)"));
+    run_selection_->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    scripts_->addAction(run_selection_);
+    stop_script_ = add(tr("&Stop"), "Ctrl+.", "stop", [this] { host_->stop(); });
+    script_menu_->addSeparator();
+    python_menu_ = script_menu_->addMenu(tr("&Python"));
+    connect(python_menu_, &QMenu::aboutToShow, this, &MainWindow::list_pythons);
+    scripts_->set_actions({new_script, open_script, nullptr, run_script_, run_selection_, stop_script_});
+
+    connect(scripts_, &ScriptsPanel::current_changed, this, &MainWindow::update_script_actions);
+    connect(scripts_, &ScriptsPanel::run_requested, this, &MainWindow::run_script);
+    connect(scripts_, &ScriptsPanel::run_selection_requested, this, &MainWindow::run_selection);
+    connect(output_, &OutputPanel::entered, this, [this](const QString& code) { host_->run_more("<console>", code); });
+    connect(output_, &OutputPanel::location_chosen, this, &MainWindow::show_script);
+    connect(host_, &ScriptHost::started, this, [this] {
+        script_time_.start();
+        update_script_actions();
+        statusBar()->showMessage(tr("Running..."));
+    });
+    connect(host_, &ScriptHost::output, this, [this](const QString& text, bool error) {
+        output_->append(text, error ? OutputPanel::Style::Error : OutputPanel::Style::Normal);
+    });
+    connect(host_, &ScriptHost::finished, this, [this](ScriptHost::Status status, int) {
+        update_script_actions();
+        const QString time = tr("%1 s").arg(0.001 * static_cast<double>(script_time_.isValid() ? script_time_.elapsed() : 0), 0, 'f', 1);
+        if (status == ScriptHost::Status::Finished) {
+            statusBar()->showMessage(tr("Finished in %1.").arg(time), 5000);
+        } else if (status == ScriptHost::Status::Stopped) {
+            output_->append(tr("Stopped.\n"), OutputPanel::Style::Note);
+            statusBar()->showMessage(tr("Stopped after %1.").arg(time), 5000);
+        } else {
+            output_dock_->show();
+            output_dock_->raise();
+            statusBar()->showMessage(tr("The script ended with an error."), 5000);
+        }
+    });
+    // A panel that was hidden comes back as narrow as it can be. Give this one a useful width.
+    connect(scripts_dock_, &QDockWidget::visibilityChanged, this, [this](bool visible) {
+        if (!visible || scripts_dock_->isFloating()) return;
+        QTimer::singleShot(0, this, [this] {
+            if (scripts_dock_->isFloating() || scripts_dock_->width() > scripts_->minimumWidth() + 20) return;
+            resizeDocks({scripts_dock_, inspector_dock_}, {std::clamp(width() * 32 / 100, 360, 640), 300}, Qt::Horizontal);
+        });
+    });
+    update_script_actions();
+}
+
+void MainWindow::update_script_actions() {
+    const bool tab = scripts_->current() != nullptr;
+    const bool running = host_->running();
+    run_script_->setEnabled(tab && !running);
+    run_selection_->setEnabled(tab && !running);
+    save_script_as_->setEnabled(tab);
+    stop_script_->setEnabled(running);
+    output_->set_running(running);
+}
+
+void MainWindow::list_pythons() {
+    python_menu_->clear();
+    const QString current = ScriptHost::python();
+    bool listed = false;
+    const auto add = [&](const QString& text, const QString& path) {
+        QAction* a = python_menu_->addAction(text);
+        a->setCheckable(true);
+        a->setChecked(path.compare(current, Qt::CaseInsensitive) == 0);
+        a->setToolTip(path);
+        listed = listed || a->isChecked();
+        connect(a, &QAction::triggered, this, [path] { ScriptHost::choose(path); });
+    };
+    for (const auto& p : ScriptHost::installed()) add(p.name, p.path);
+    if (!listed && !current.isEmpty()) add(QDir::toNativeSeparators(current), current);
+    python_menu_->addSeparator();
+    connect(python_menu_->addAction(tr("&Browse...")), &QAction::triggered, this, [this] {
+#ifdef Q_OS_WIN
+        const QString path = QFileDialog::getOpenFileName(this, tr("Choose Python"), {}, tr("Python (python.exe)"));
+#else
+        const QString path = QFileDialog::getOpenFileName(this, tr("Choose Python"));
+#endif
+        if (!path.isEmpty()) ScriptHost::choose(QDir::toNativeSeparators(path));
+    });
+}
+
+void MainWindow::restore_scripts() {
+    for (const QString& path : QSettings().value("open_scripts").toStringList()) scripts_->open(path, true);
+}
+
+void MainWindow::run_script() {
+    ScriptTab* tab = scripts_->current();
+    if (!tab || host_->running()) return;
+    if (!tab->path().isEmpty() && tab->modified() && !scripts_->save(tab)) return;
+    tab->editor()->set_error_line(0);
+    output_dock_->show();
+    output_dock_->raise();
+    output_->append(tr("Run %1\n").arg(tab->title()), OutputPanel::Style::Note);
+    const QPointer<ScriptTab> ran = tab;
+    connect(host_, &ScriptHost::finished, this, [ran](ScriptHost::Status, int line) {
+        if (ran && line > 0) ran->editor()->set_error_line(line);
+    }, Qt::SingleShotConnection);
+    host_->run(tab->python_name(), tab->path(), tab->editor()->toPlainText());
+}
+
+void MainWindow::run_selection() {
+    ScriptTab* tab = scripts_->current();
+    if (!tab || host_->running()) return;
+    const auto [code, line] = tab->editor()->selected_code();
+    if (code.trimmed().isEmpty()) return;
+    output_dock_->show();
+    output_dock_->raise();
+    output_->append(">>> " + QString(code).replace("\n", "\n... ") + "\n", OutputPanel::Style::Note);
+    host_->run_more(tab->python_name(), code, line);
+}
+
+void MainWindow::show_script(const QString& file, int line) {
+    ScriptTab* tab = scripts_->find(file);
+    if (!tab && QFileInfo(file).isFile()) tab = scripts_->open(file);
+    if (!tab) return;
+    scripts_dock_->show();
+    for (QWidget* w = tab->parentWidget(); w; w = w->parentWidget()) {
+        if (auto* tabs = qobject_cast<QTabWidget*>(w)) {
+            tabs->setCurrentWidget(tab);
+            break;
+        }
+    }
+    tab->editor()->go_to_line(line);
+    tab->editor()->setFocus();
+}
+
+QJsonObject MainWindow::answer_script(const QJsonObject& request) {
+    const QString what = request["what"].toString();
+    const auto refs = [&request] {
+        std::vector<Ref> all;
+        for (const QJsonValue& v : request["refs"].toArray()) all.push_back({static_cast<Kind>(v[0].toInt()), v[1].toInt()});
+        return all;
+    };
+    const auto require = [](const QString& problem) {
+        if (!problem.isEmpty()) throw std::runtime_error(problem.toStdString());
+    };
+
+    if (what == "commit") {
+        if (request["base"].toInt() != doc_.revision()) {
+            const QJsonObject mine = host_->study_message();
+            return {{"refused", true}, {"study", mine["text"]}, {"revision", mine["revision"]}};
+        }
+        const Study& now = doc_.study();
+        Study edited = io::JsonModelIO::from_json_string(request["study"].toString().toStdString());
+        edited.warnings = now.warnings;
+        const bool same_cases = edited.cases.power_flow == now.cases.power_flow && edited.cases.fault == now.cases.fault;
+        const bool same_model = io::JsonModelIO::to_json_string(edited.network, edited.relay_groups) ==
+                                io::JsonModelIO::to_json_string(now.network, now.relay_groups);
+        if (!same_model || !same_cases) {
+            doc_.commit(request["name"].toString(), std::move(edited), same_model ? Document::Change::Cases : Document::Change::Network);
+        }
+        return {{"revision", doc_.revision()}};
+    }
+    if (request.contains("base") && request["base"].toInt() != doc_.revision()) {
+        throw std::runtime_error("The study was changed in the window while the script was running. Run the script again.");
+    }
+    if (what == "save") {
+        const QString path = request["path"].isString() ? request["path"].toString() : doc_.path();
+        if (path.isEmpty()) throw std::runtime_error("This study has no file yet. Give save() a path.");
+        doc_.save(path);
+        update_recent(QFileInfo(doc_.path()).absoluteFilePath());
+        return {{"path", doc_.path()}};
+    }
+    if (what == "selected") {
+        QJsonArray all;
+        for (const Ref& r : scene_->selected()) all.append(QJsonArray{static_cast<int>(r.kind), r.id});
+        return {{"refs", all}};
+    }
+    if (what == "select") {
+        scene_->set_tool(OneLineScene::Tool::Select);
+        scene_->select(refs());
+        return {};
+    }
+    if (what == "zoom") {
+        QRectF area;
+        for (const Ref& r : refs()) {
+            if (const auto* item = scene_->item(r)) area = area.united(item->sceneBoundingRect());
+        }
+        if (area.isEmpty()) split_->active()->zoom_to_fit();
+        else split_->active()->zoom_to(area);
+        return {};
+    }
+    if (what == "split") {
+        const QString how = request["how"].toString();
+        if (how.isEmpty()) split_->unsplit();
+        else split_->split(how == "below" ? Qt::Vertical : Qt::Horizontal);
+        return {};
+    }
+    // Showing a result can bring the list of warnings to the front. Put the output back.
+    const bool output_was_shown = output_dock_->isVisible();
+    if (what == "show case") {
+        const auto type = request["kind"].toString() == "fault_case" ? CaseRef::Type::Fault : CaseRef::Type::PowerFlow;
+        require(run_case({type, request["case"].toInt()}, true));
+    } else if (what == "show") {
+        const auto cases = io::JsonModelIO::cases_from_json_string(
+            QJsonDocument(request["case"].toObject()).toJson(QJsonDocument::Compact).toStdString());
+        if (!cases.fault.empty()) require(show_fault_case(cases.fault.front()));
+        else if (!cases.power_flow.empty()) require(solve_power_flow(cases.power_flow.front(), true));
+    } else {
+        throw std::runtime_error("This version of the window does not know \"" + what.toStdString() + "\".");
+    }
+    if (output_was_shown) output_dock_->raise();
+    return {};
 }
 
 } // namespace vale::app

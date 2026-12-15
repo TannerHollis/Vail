@@ -3,6 +3,8 @@
 import importlib.util
 import json
 import math
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -218,6 +220,192 @@ class Cases(unittest.TestCase):
             with self.subTest(i), self.assertRaises(vale.StudyError):
                 change()
         self.assertEqual(study._core.to_text(), before)
+
+
+class Window:
+    """Stands in for the Vale window at the other end of the pipes."""
+
+    def __init__(self, study):
+        self.text, self.revision = study._core.to_text(), 1
+        self.steps, self.asked, self.selection = [], [], []
+        self.on_ask = None
+        root = str(Path(vale.__file__).parents[1])
+        self.process = subprocess.Popen([sys.executable, "-X", "utf8", "-c", START, root], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.process.stdin.close()
+        self.process.stdout.close()
+        self.process.wait(10)
+
+    def send(self, **message):
+        body = json.dumps(message).encode()
+        self.process.stdin.write(len(body).to_bytes(4, "little") + body)
+        self.process.stdin.flush()
+
+    def receive(self):
+        return json.loads(self.process.stdout.read(int.from_bytes(self.process.stdout.read(4), "little")))
+
+    def run(self, code, do="run", study=True, while_running=None):
+        """(status, output, errors, line)"""
+        study = {"text": self.text, "path": None, "revision": self.revision} if study else None
+        self.send(do=do, code=code, name="test.py", study=study)
+        if while_running:
+            while_running()
+        text = {False: "", True: ""}
+        while True:
+            m = self.receive()
+            if m["do"] == "output":
+                text[m["error"]] += m["text"]
+            elif m["do"] == "done":
+                return m["status"], text[False], text[True], m["line"]
+            else:
+                self.send(do="answer", id=m["id"], **self.answer(m))
+
+    def answer(self, m):
+        self.asked.append(m)
+        if self.on_ask:
+            self.on_ask(m)
+        if m["what"] == "commit":
+            if m["base"] != self.revision:
+                return {"refused": True, "study": self.text, "revision": self.revision}
+            self.text = m["study"]
+            self.revision += 1
+            self.steps.append(m["name"])
+            return {"revision": self.revision}
+        if m.get("base", self.revision) != self.revision:
+            return {"error": "The study was changed in the window."}
+        if m["what"] == "save":
+            return {"path": m["path"] or "renamed.json"}
+        return {"refs": self.selection} if m["what"] == "selected" else {}
+
+
+START = "import sys; sys.path[0] = sys.argv.pop(1); from vale._host import main; main()"
+
+
+class Scripts(unittest.TestCase):
+    """Scripts run by the window."""
+
+    def setUp(self):
+        self.window = Window(vale.sample("6-bus"))
+        self.addCleanup(self.window.__exit__)
+
+    def run_ok(self, code, **options):
+        status, output, errors, _ = self.window.run(code, **options)
+        self.assertEqual((status, errors), ("ok", ""))
+        return output
+
+    def test_output_and_errors(self):
+        self.assertEqual(self.run_ok("print('déjà', 1)\nprint(__name__)"), "déjà 1\n__main__\n")
+        status, output, errors, line = self.window.run("print(1)\ndef f():\n    vale.study.buses[99]\nf()")
+        self.assertEqual((status, output, line), ("error", "1\n", 3))
+        self.assertIn("f()", errors)
+        self.assertIn("StudyError", errors)
+        self.assertNotIn("_host.py", errors)
+        self.assertNotIn("_base.py", errors)
+        self.assertEqual(self.window.run("x = (\n")[0], "error")
+        self.assertEqual(self.window.run("import sys; sys.exit()")[0], "ok")
+        # Writing straight to the standard output does not break the messages.
+        self.assertEqual(self.run_ok("import os; os.write(1, b'raw'); print(2)"), "2\n")
+
+    def test_edits_become_undo_steps(self):
+        self.run_ok("""
+with vale.study.edit("Uprate"):
+    vale.study.lines[1].x1_pu = 0.5
+    with vale.study.edit("Inner"):
+        vale.study.lines[1].r1_pu = 0.1
+vale.study.loads[1].p_mw = 1
+vale.study.loads[1].q_mvar = 2
+""")
+        self.assertEqual(self.window.steps, ["Uprate", "Run test.py"])
+        study = vale.from_text(self.window.text)
+        self.assertEqual((study.lines[1].x1_pu, study.lines[1].r1_pu, study.loads[1].q_mvar), (0.5, 0.1, 2))
+        # A failed block leaves nothing; what came before it stays.
+        status, *_ = self.window.run("""
+vale.study.loads[1].p_mw = 7
+with vale.study.edit("Bad"):
+    vale.study.loads[1].p_mw = 8
+    1 / 0
+""")
+        self.assertEqual(status, "error")
+        self.assertEqual(self.window.steps[2:], ["Run test.py"])
+        self.assertEqual(vale.from_text(self.window.text).loads[1].p_mw, 7)
+        self.run_ok("vale.study.buses.add(138)")
+        self.assertTrue(vale.from_text(self.window.text).buses[7]._get("has_pos"))
+
+    def test_a_change_by_hand_wins(self):
+        by_hand = vale.sample("6-bus")
+        by_hand.loads[1].p_mw = 55
+
+        def change(m):
+            if m["what"] == "selected":
+                self.window.text, self.window.revision = by_hand._core.to_text(), 9
+        self.window.on_ask = change
+        output = self.run_ok("""
+vale.view.selected
+try:
+    with vale.study.edit("Clash"):
+        vale.study.loads[1].p_mw = 1
+except vale.StudyError as e:
+    print("refused" if "changed in the window" in str(e) else e)
+print(vale.study.loads[1].p_mw)
+vale.study.loads[1].p_mw += 1
+""")
+        self.assertEqual(output, "refused\n55.0\n")
+        self.assertEqual(vale.from_text(self.window.text).loads[1].p_mw, 56)
+
+    def test_console_keeps_variables(self):
+        self.run_ok("x = 20")
+        self.assertEqual(self.run_ok("x += 1\nx * 2", do="console", study=False), "42\n")
+        self.assertEqual(self.run_ok("_", do="console", study=False), "42\n")
+        self.assertEqual(self.run_ok("x = None\nx", do="console", study=False), "")
+
+    def test_stop(self):
+        for code in ("while True: pass", "import time; time.sleep(60)", "while True: print('x' * 50)"):
+            with self.subTest(code):
+                stop = threading.Timer(0.5, lambda: self.window.send(do="stop"))
+                status, *_ = self.window.run(code, while_running=stop.start)
+                self.assertEqual(status, "stopped")
+        self.assertEqual(self.run_ok("print(1)"), "1\n")
+
+    def test_view(self):
+        self.window.selection = [[1, 2], [0, 3]]
+        output = self.run_ok("""
+s, v = vale.study, vale.view
+print(v.selected)
+v.zoom_to(s.lines[1].point(20), [s.buses[2]])
+f = s.fault(s.lines[1].point(20), "1LG", r_ohm=5, outages=[s.lines[2]])
+v.show(f)
+v.show(s.power_flow(load_scale=0.9))
+v.show(s.sweep(s.buses, outages=[s.lines[2]]).highest)
+v.show(s.fault_cases.add("Bus 3", at=s.buses[3], type="3LG"))
+s.loads[1].p_mw = 3
+for bad in (lambda: v.show(f), lambda: v.select(s.mutuals[1]), lambda: v.select(vale.sample().buses[1])):
+    try: bad()
+    except vale.StudyError: print("refused")
+""")
+        self.assertEqual(output.count("refused"), 3)
+        self.assertIn("<Line 2", output)
+        zoom, fault, flow = self.window.asked[1:4]
+        self.assertEqual(zoom["refs"], [[1, 1], [0, 2]])
+        case = fault["case"]["fault_cases"][0]
+        self.assertEqual((case["where"], case["type"], case["percent"], case["r_ohm"], case["outages"]), (1, 2, 20, 5, [{"kind": 1, "id": 2}]))
+        self.assertEqual(flow["case"]["power_flow_cases"][0]["load_scale"], 0.9)
+        saved = next(m for m in self.window.asked if m["what"] == "show case")
+        self.assertEqual((saved["kind"], saved["case"]), ("fault_case", 1))
+
+    def test_save_leaves_the_file_name_to_the_window(self):
+        self.assertEqual(self.run_ok("vale.study.loads[1].p_mw = 5\nvale.study.save()\nprint(vale.study.path)"), "renamed.json\n")
+        self.assertEqual([m["what"] for m in self.window.asked], ["commit", "save"])
+        self.assertEqual((self.window.asked[1]["path"], self.window.asked[1]["base"]), (None, 2))
+
+    def test_without_the_window(self):
+        with self.assertRaisesRegex(AttributeError, "vale.open"):
+            vale.study
+        with self.assertRaises(vale.StudyError):
+            vale.view.zoom_to()
 
 
 class Solving(unittest.TestCase):

@@ -32,6 +32,8 @@ public:
     [[nodiscard]] const NetworkModel& network() const { return study_->network; }
     [[nodiscard]] QUndoStack& undo_stack() { return undo_; }
     [[nodiscard]] const QString& path() const { return path_; }
+    /// Goes up with every change, undo and redo included.
+    [[nodiscard]] int revision() const { return revision_; }
     [[nodiscard]] bool modified() const { return !undo_.isClean(); }
 
     /// Replace the current study with an edited copy of it, as one undo step.
@@ -55,6 +57,7 @@ private:
     std::shared_ptr<const Study> study_;
     QUndoStack undo_;
     QString path_;
+    int revision_{0};
 };
 
 } // namespace vale::app

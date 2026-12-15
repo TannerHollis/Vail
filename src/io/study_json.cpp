@@ -300,6 +300,16 @@ std::string JsonModelIO::to_json_string(
     return out;
 }
 
+study::Cases JsonModelIO::cases_from_json_string(const std::string& json_text) {
+    const Value doc = json::parse(json_text);
+    if (!doc.object()) throw std::runtime_error("These are not cases.");
+    Reader r{*doc.object(), ""};
+    study::Cases cases;
+    r("power_flow_cases", cases.power_flow);
+    r("fault_cases", cases.fault);
+    return cases;
+}
+
 SystemStudyBundle JsonModelIO::from_json_string(const std::string& json_text) {
     const Value doc = json::parse(json_text);
     if (!doc.object()) throw std::runtime_error("This is not a Vale study file.");

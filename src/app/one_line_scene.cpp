@@ -1178,11 +1178,16 @@ void OneLineView::zoom_to_fit() {
         centerOn(0, 0);
         return;
     }
-    fitInView(bounds.adjusted(-40, -40, 40, 40), Qt::KeepAspectRatio);
-    if (transform().m11() > 1.5) {
+    zoom_to(bounds);
+}
+
+void OneLineView::zoom_to(const QRectF& area) {
+    constexpr Real kClosest = 1.5;
+    fitInView(area.adjusted(-40, -40, 40, 40), Qt::KeepAspectRatio);
+    if (transform().m11() > kClosest) {
         resetTransform();
-        scale(1.5, 1.5);
-        centerOn(bounds.center());
+        scale(kClosest, kClosest);
+        centerOn(area.center());
     }
 }
 

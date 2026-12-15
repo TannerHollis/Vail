@@ -110,6 +110,9 @@ if(VALE_BUILD_APP)
             src/app/equipment_dialog.cpp src/app/equipment_dialog.hpp
             src/app/main_window.cpp src/app/main_window.hpp
             src/app/panels.cpp src/app/panels.hpp
+            src/app/script_editor.cpp src/app/script_editor.hpp
+            src/app/script_host.cpp src/app/script_host.hpp
+            src/app/scripts_panel.cpp src/app/scripts_panel.hpp
             src/app/split_view.cpp src/app/split_view.hpp
             src/app/theme.cpp src/app/theme.hpp
             src/app/resources/vale.qrc
@@ -171,7 +174,7 @@ if(VALE_BUILD_TESTS)
         get_target_property(_qt_core_location Qt6::Core LOCATION)
         get_filename_component(_qt_runtime_dir "${_qt_core_location}" DIRECTORY)
         set_tests_properties(vale_app_tests PROPERTIES
-            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=${_qt_runtime_dir}/../plugins"
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=${_qt_runtime_dir}/../plugins;VALE_PYTHON=${Python3_EXECUTABLE}"
             ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_runtime_dir}"
         )
     endif()

@@ -13,7 +13,7 @@ Names carry their units, and phasors are ordinary complex numbers.
 from __future__ import annotations
 
 import os
-from typing import Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from . import _core
 from ._base import Collection, Equipment, LinePoint
@@ -21,13 +21,25 @@ from ._core import StudyError
 from .equipment import (Bus, FaultCase, Generator, Inverter, Line, Load, MutualCoupling, PowerFlowCase, Shunt, Substation,
                         Transformer, Transformer3)
 from .results import Fault, FaultPoint, Phasors, PowerFlow, Sweep, angle, polar
-from .study import Problem, Study
+from ._live import View, view
+from ._study import Problem, Study
 from .table import Table
 
 __all__ = ["open", "new", "sample", "from_text", "Study", "StudyError", "Problem", "Table", "PowerFlow", "Fault", "FaultPoint", "Sweep",
            "Phasors", "angle", "polar", "LinePoint", "Equipment", "Collection", "Bus", "Line", "Transformer", "Transformer3",
            "Generator", "Inverter", "Load", "Shunt", "MutualCoupling", "Substation",
-           "PowerFlowCase", "FaultCase"]
+           "PowerFlowCase", "FaultCase", "View", "view"]
+
+if TYPE_CHECKING:
+    study: Study
+    """The study open in the Vale window. Only there in scripts run from the window."""
+
+
+def __getattr__(name: str) -> Any:
+    if name == "study":
+        raise AttributeError("vale.study is the study open in the Vale window, so it only works in scripts run from there. "
+                             "Elsewhere, use vale.open().")
+    raise AttributeError(f"module 'vale' has no attribute {name!r}")
 
 
 def open(path: str | os.PathLike[str]) -> Study:

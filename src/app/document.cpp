@@ -32,6 +32,7 @@ Document::Document(QObject* parent) : QObject(parent), study_(std::make_shared<S
 
 void Document::show(std::shared_ptr<const Study> study, Change change) {
     study_ = std::move(study);
+    ++revision_;
     emit changed(change);
 }
 

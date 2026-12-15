@@ -27,6 +27,16 @@ std::vector<QColor> light_voltages() {
     return {QColor("#b01e2d"), QColor("#b35c00"), QColor("#1f4e9e"), QColor("#1b7a43"), QColor("#6a3d9a"), QColor("#374151")};
 }
 
+ScriptColors script_colors(const Theme& t) {
+    const QColor background = t.dark ? t.window.darker(112) : t.surface;
+    if (t.dark) {
+        return {background, t.window.lighter(116), QColor("#7d8590"), QColor("#4b5666"), QColor("#569cd6"), QColor("#dcdcaa"), QColor("#ce9178"),
+                QColor("#b5cea8"), QColor("#6a9955"), QColor("#4ec9b0"), QColor("#f14c4c")};
+    }
+    return {background, QColor("#f1f4f9"), QColor("#6e7681"), QColor("#c8d6ea"), QColor("#0000ff"), QColor("#795e26"), QColor("#a31515"),
+            QColor("#098658"), QColor("#008000"), QColor("#267f99"), QColor("#c72e2e")};
+}
+
 DiagramColors dark_diagram(const char* canvas, const char* grid, const char* text, const char* accent) {
     return {QColor(canvas), QColor(grid), QColor(text), QColor("#56c8b0"), QColor("#ff5f57"), QColor("#6b7280"), QColor(accent), dark_voltages()};
 }
@@ -61,6 +71,10 @@ QTabBar { background: transparent; qproperty-drawBase: 0; }
 QTabBar::tab { padding: 7px 14px; color: @muted; background: transparent; border-bottom: 2px solid transparent; }
 QTabBar::tab:hover { color: @text; }
 QTabBar::tab:selected { color: @text; border-bottom-color: @accent; }
+QTabBar::close-button { image: url(:/icons/close.svg); margin: 2px; }
+QTabBar::close-button:hover { background: @hover; border-radius: 3px; }
+QPlainTextEdit#code { background: @field; border: none; selection-background-color: @selection; selection-color: @text; }
+QFrame#rule { background: @border; border: none; }
 
 QStatusBar { background: @surface; border-top: 1px solid @border; color: @muted; }
 QStatusBar::item { border: none; }
@@ -151,6 +165,7 @@ ThemeManager::ThemeManager() {
         {"light", tr("Light"), false, QColor("#f5f6f8"), QColor("#ffffff"), QColor("#eceef1"), QColor("#d1d5db"), QColor("#1f2328"),
          QColor("#57606a"), QColor("#0066cc"), QColor("#cfe4fb"), light},
     };
+    for (Theme& t : themes_) t.script = script_colors(t);
 }
 
 void ThemeManager::apply(const QString& id) {

@@ -3,6 +3,7 @@
     <file>icons/bus.svg</file>
     <file>icons/check.svg</file>
     <file>icons/clear.svg</file>
+    <file>icons/close.svg</file>
     <file>icons/copy.svg</file>
     <file>icons/delete.svg</file>
     <file>icons/fault.svg</file>
@@ -18,11 +19,14 @@
     <file>icons/properties.svg</file>
     <file>icons/redo.svg</file>
     <file>icons/rotate.svg</file>
+    <file>icons/run_part.svg</file>
     <file>icons/save.svg</file>
+    <file>icons/script.svg</file>
     <file>icons/search.svg</file>
     <file>icons/select.svg</file>
     <file>icons/shunt.svg</file>
     <file>icons/solve.svg</file>
+    <file>icons/stop.svg</file>
     <file>icons/split_side.svg</file>
     <file>icons/split_stack.svg</file>
     <file>icons/summary.svg</file>

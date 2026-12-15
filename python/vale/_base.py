@@ -14,7 +14,7 @@ from .table import Table
 if TYPE_CHECKING:
     from .equipment import Bus, Line
     from .results import Fault, PowerFlow
-    from .study import Study
+    from ._study import Study
 
 T = TypeVar("T", bound="Equipment")
 

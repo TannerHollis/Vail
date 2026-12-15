@@ -520,6 +520,7 @@ void FaultPanel::update_phases() {
 void FaultPanel::set_bolted(FaultType type) {
     quiet_ = true;
     base_ = {};
+    conditions_.clear();
     show_type(type);
     resistance_.set(0.0);
     reactance_.set(0.0);
@@ -547,6 +548,7 @@ void FaultPanel::load(const NetworkModel& net, const study::FaultCase& saved) {
 
 void FaultPanel::leave_case() {
     base_ = {};
+    conditions_.clear();
     update_case();
 }
 
@@ -556,10 +558,10 @@ void FaultPanel::update_case() {
     QString text;
     if (saved) {
         text = (changed ? tr("Case %1, changed") : tr("Case %1")).arg(QString::fromStdString(base_.name));
-        if (!conditions_.isEmpty()) text += "\n" + conditions_;
     }
+    if (!conditions_.isEmpty()) text += (saved ? "\n" : "") + conditions_;
     case_label_->setText(text);
-    case_label_->setVisible(saved);
+    case_label_->setVisible(!text.isEmpty());
     save_->setText(saved ? tr("Update Case") : tr("Save Case..."));
     save_->setToolTip(saved ? tr("Store these settings in the case") : tr("Keep this fault so you can run it again"));
     save_->setEnabled(location_ && (!saved || changed));
@@ -606,6 +608,7 @@ void FaultPanel::set_location(const NetworkModel& net, Ref ref, Real percent) {
 void FaultPanel::clear_location() {
     location_.reset();
     base_ = {};
+    conditions_.clear();
     location_label_->setText(tr("No fault placed"));
     quiet_ = true;
     where_->clear();
