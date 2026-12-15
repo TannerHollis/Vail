@@ -26,6 +26,8 @@
     <file>icons/split_side.svg</file>
     <file>icons/split_stack.svg</file>
     <file>icons/summary.svg</file>
+    <file>icons/tick_dark.svg</file>
+    <file>icons/tick_light.svg</file>
     <file>icons/transformer.svg</file>
     <file>icons/transformer3.svg</file>
     <file>icons/undo.svg</file>

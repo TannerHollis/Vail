@@ -1,5 +1,6 @@
 // Drives the one-line editor with real mouse and key events, without showing a window.
 
+#include "../src/app/cases.hpp"
 #include "../src/app/equipment_dialog.hpp"
 #include "../src/app/main_window.hpp"
 #include "../src/app/one_line_scene.hpp"
@@ -8,11 +9,15 @@
 
 #include <vale/core/benchmarks.hpp>
 #include <vale/edit/diagram.hpp>
+#include <vale/study/run.hpp>
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
+#include <QTimer>
+#include <QTreeWidget>
 #include <QFormLayout>
 #include <QSettings>
 #include <QSignalSpy>
@@ -400,6 +405,136 @@ private slots:
             for (int q = 0; q < 6; ++q) scene->set_quantity(static_cast<FaultQuantity>(q));
         }
         QVERIFY(!window.grab().isNull());
+    }
+
+    static Study study_with_cases() {
+        Study s{benchmarks::create_aspen_benchmark_6bus(), {}, {}};
+        study::PowerFlowCase peak;
+        peak.id = 1;
+        peak.name = "Peak";
+        peak.load_scale = 1.1;
+        peak.outages = {{Kind::Line, 2}};
+        s.cases.power_flow.push_back(peak);
+        study::FaultCase mid;
+        mid.id = 1;
+        mid.name = "Mid-line";
+        mid.where = shortcircuit::FaultLocationKind::SlidingLine;
+        mid.line_id = 1;
+        mid.percent = 100.0 / 3.0; // finer than the panel shows
+        mid.type = shortcircuit::FaultType::LG_B;
+        mid.r_ohm = 1.23456;
+        mid.outages = {{Kind::Line, 2}};
+        s.cases.fault.push_back(mid);
+        return s;
+    }
+
+    void cases_run_from_the_list() {
+        MainWindow window;
+        window.load_sample(study_with_cases());
+        auto* scene = window.findChild<OneLineScene*>();
+        auto* panel = window.findChild<FaultPanel*>();
+        auto* list = window.findChild<CaseList*>();
+        const Study& s = window.document().study();
+
+        emit list->run_requested({CaseRef::Type::PowerFlow, 1});
+        QVERIFY(scene->results());
+        QCOMPARE(scene->results()->total_loss_mw, study::run(s.network, s.cases.power_flow[0]).result->total_loss_mw);
+
+        emit list->run_requested({CaseRef::Type::Fault, 1});
+        QVERIFY(scene->fault() && !scene->results());
+        QCOMPARE(scene->fault()->max_phase_fault_amps, study::run(s.network, s.cases.fault[0]).result->max_phase_fault_amps);
+        QVERIFY(!panel->case_changed()); // showing a case rounds nothing
+
+        // Changing the panel leaves the saved case alone until it is stored.
+        const auto before = s.cases.fault[0];
+        for (auto* box : panel->findChildren<QDoubleSpinBox*>()) {
+            if (box->suffix().contains("ohm")) { box->setValue(20.0); break; }
+        }
+        QVERIFY(panel->case_changed());
+        QVERIFY(window.document().study().cases.fault[0] == before);
+        emit panel->save_requested();
+        QCOMPARE(window.document().study().cases.fault[0].r_ohm, 20.0);
+        QVERIFY(!panel->case_changed());
+        window.document().undo_stack().undo();
+        QCOMPARE(panel->fault().r_ohm, 1.23456); // and the fault on screen follows
+        QCOMPARE(scene->fault()->max_phase_fault_amps, study::run(s.network, before).result->max_phase_fault_amps);
+
+        // A fault placed by hand starts without the outages of the case shown before it.
+        emit scene->fault_requested({Kind::Bus, 2}, 0.0);
+        QCOMPARE(panel->fault().id, 0);
+        QVERIFY(panel->fault().outages.empty());
+    }
+
+    void cases_follow_the_study() {
+        MainWindow window;
+        window.load_sample(study_with_cases());
+        auto* scene = window.findChild<OneLineScene*>();
+        auto* panel = window.findChild<FaultPanel*>();
+        auto* list = window.findChild<CaseList*>();
+        emit list->run_requested({CaseRef::Type::Fault, 1});
+
+        emit list->duplicate_requested({CaseRef::Type::Fault, 1});
+        QCOMPARE(window.document().study().cases.fault.back().name, std::string("Mid-line copy"));
+        QCOMPARE(list->selected()->id, 2);
+        QVERIFY(scene->fault()); // results survive changes to other cases
+
+        scene->select({{Kind::Line, 2}});
+        scene->delete_selected();
+        QVERIFY(window.document().study().cases.fault[0].outages.empty());
+        QVERIFY(panel->fault().outages.empty() && !panel->case_changed());
+        scene->select({{Kind::Line, 1}});
+        scene->delete_selected();
+        QVERIFY(window.document().study().cases.fault.empty() && !scene->fault());
+        window.document().undo_stack().undo();
+        QCOMPARE(window.document().study().cases.fault.size(), std::size_t{2});
+
+        emit list->run_requested({CaseRef::Type::PowerFlow, 1});
+        QVERIFY(scene->results());
+        emit list->delete_requested({CaseRef::Type::PowerFlow, 1});
+        QVERIFY(window.document().study().cases.power_flow.empty() && !scene->results());
+    }
+
+    void delete_key_in_the_case_list_spares_the_diagram() {
+        MainWindow window;
+        window.load_sample(study_with_cases());
+        window.show();
+        window.findChild<OneLineScene*>()->select({{Kind::Line, 1}});
+        auto* list = window.findChild<CaseList*>();
+        list->select({CaseRef::Type::PowerFlow, 1});
+        auto* tree = list->findChild<QTreeWidget*>();
+        tree->setFocus();
+        QTest::keyClick(tree, Qt::Key_Delete);
+        QVERIFY(window.document().study().cases.power_flow.empty());
+        QCOMPARE(window.document().network().lines().size(), study_with_cases().network.lines().size());
+    }
+
+    void case_dialog() {
+        const Study s = study_with_cases();
+        auto flow = s.cases.power_flow[0];
+        auto fault = s.cases.fault[0];
+        CaseDialog(s, flow).accept();
+        CaseDialog(s, fault).accept();
+        QVERIFY(flow == s.cases.power_flow[0] && fault == s.cases.fault[0]); // accepting an untouched dialog changes nothing
+
+        CaseDialog dialog(s, flow);
+        dialog.findChildren<QLineEdit*>().first()->setText("Light");
+        auto* outages = dialog.findChild<QListWidget*>();
+        QCOMPARE(outages->item(0)->checkState(), Qt::Checked);
+        outages->item(0)->setCheckState(Qt::Unchecked);
+        outages->item(1)->setCheckState(Qt::Checked);
+        dialog.accept();
+        QCOMPARE(dialog.result(), static_cast<int>(QDialog::Accepted));
+        QCOMPARE(flow.name, std::string("Light"));
+        QCOMPARE(flow.outages, (std::vector<Ref>{{Kind::Line, 1}}));
+
+        // A name already in use is refused.
+        Study two = s;
+        flow.id = 2;
+        flow.name = "Peak";
+        CaseDialog refused(two, flow);
+        QTimer::singleShot(0, [] { if (auto* box = QApplication::activeModalWidget()) box->close(); });
+        refused.accept();
+        QVERIFY(refused.result() != static_cast<int>(QDialog::Accepted));
     }
 
     void saves_and_reopens() {

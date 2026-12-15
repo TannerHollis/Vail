@@ -54,7 +54,7 @@ void Document::open(const QString& path) {
 }
 
 void Document::save(const QString& path) {
-    const std::string text = io::JsonModelIO::to_json_string(study_->network, study_->relay_groups);
+    const std::string text = io::JsonModelIO::to_json_string(*study_);
     // QSaveFile swaps the finished file into place, so a failed save keeps the previous version.
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly) || file.write(text.data(), static_cast<qint64>(text.size())) < 0 || !file.commit()) {

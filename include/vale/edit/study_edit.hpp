@@ -1,8 +1,8 @@
 #pragma once
 
+#include <vale/core/equipment_ref.hpp>
 #include <vale/io/model_io.hpp>
 
-#include <compare>
 #include <set>
 #include <string>
 #include <vector>
@@ -12,19 +12,17 @@ namespace vale::edit {
 
 using Study = io::SystemStudyBundle;
 
-enum class Kind { Bus, Line, Transformer2W, Transformer3W, Generator, Inverter, Load, Shunt };
-
-struct Ref {
-    Kind kind{Kind::Bus};
-    int id{0};
-    auto operator<=>(const Ref&) const = default;
-};
+using vale::Kind;
+using vale::Ref;
 
 [[nodiscard]] bool exists(const NetworkModel& net, Ref ref);
 
 /// Delete equipment, plus everything that cannot exist without it: branches and equipment on a deleted bus,
-/// and mutual couplings and relay groups on a deleted branch.
+/// mutual couplings and relay groups on a deleted branch, and fault cases on a deleted bus or line.
 void remove(Study& study, const std::vector<Ref>& refs);
+
+/// Give a bus another number, in the network and in the cases. False if the number is taken or not valid.
+bool renumber_bus(Study& study, int old_id, int new_id);
 
 /// Copy the given buses with the equipment on them and the branches that run entirely between them.
 [[nodiscard]] Study extract(const Study& study, const std::vector<Ref>& refs);

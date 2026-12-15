@@ -25,6 +25,7 @@
 struct ValeSession_t {
     vale::NetworkModel net;
     std::vector<vale::protection::RelayGroup> relays;
+    vale::study::Cases cases; // only carried from load to save
     vale::compute::GpuComputeBackend gpu_backend;
     vale::powerflow::PowerFlowResult last_pf;
     vale::shortcircuit::FaultResult last_fault;
@@ -241,7 +242,7 @@ VALE_API int32_t vale_get_line_count(ValeSessionHandle session) {
 VALE_API int32_t vale_save_json(ValeSessionHandle session, const char* filepath) {
     if (!session || !filepath) return 0;
     try {
-        return vale::io::JsonModelIO::save_file(filepath, session->net, session->relays) ? 1 : 0;
+        return vale::io::JsonModelIO::save_file(filepath, session->net, session->relays, session->cases) ? 1 : 0;
     } catch (...) {
         return 0;
     }
@@ -253,6 +254,7 @@ VALE_API int32_t vale_load_json(ValeSessionHandle session, const char* filepath)
         auto bundle = vale::io::JsonModelIO::load_file(filepath);
         session->net = std::move(bundle.network);
         session->relays = std::move(bundle.relay_groups);
+        session->cases = std::move(bundle.cases);
         return 1;
     } catch (...) {
         return 0;

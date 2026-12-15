@@ -206,6 +206,7 @@ OneLineScene::OneLineScene(Document& doc, Editor editor, QObject* parent)
         if (change == Document::Change::Network) {
             results_.reset();
             fault_.reset();
+            ctx_.outages.clear();
         }
         rebuild();
     });
@@ -377,17 +378,19 @@ void OneLineScene::update_handles() {
     }
 }
 
-void OneLineScene::set_results(std::optional<powerflow::PowerFlowResult> results) {
+void OneLineScene::set_results(std::optional<powerflow::PowerFlowResult> results, const std::vector<Ref>& outages) {
     results_ = std::move(results);
     if (results_) fault_.reset();
+    if (!fault_) ctx_.outages = {outages.begin(), outages.end()};
     ctx_.results = results_ ? &*results_ : nullptr;
     ctx_.fault = fault_ ? &*fault_ : nullptr;
     refresh_all();
 }
 
-void OneLineScene::set_fault(std::optional<shortcircuit::FaultResult> fault) {
+void OneLineScene::set_fault(std::optional<shortcircuit::FaultResult> fault, const std::vector<Ref>& outages) {
     fault_ = std::move(fault);
     if (fault_) results_.reset();
+    if (!results_) ctx_.outages = {outages.begin(), outages.end()};
     ctx_.results = results_ ? &*results_ : nullptr;
     ctx_.fault = fault_ ? &*fault_ : nullptr;
     refresh_all();

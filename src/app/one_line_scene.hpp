@@ -43,9 +43,10 @@ public:
     void rotate_selected();
     void remove_bends();
 
-    /// Power flow and fault results replace each other.
-    void set_results(std::optional<powerflow::PowerFlowResult> results);
-    void set_fault(std::optional<shortcircuit::FaultResult> fault);
+    /// Power flow and fault results replace each other. Outages are what the result was solved without.
+    void set_results(std::optional<powerflow::PowerFlowResult> results, const std::vector<Ref>& outages = {});
+    void set_fault(std::optional<shortcircuit::FaultResult> fault, const std::vector<Ref>& outages = {});
+    [[nodiscard]] const powerflow::PowerFlowResult* results() const { return ctx_.results; }
     [[nodiscard]] const shortcircuit::FaultResult* fault() const { return ctx_.fault; }
     void set_quantity(FaultQuantity quantity);
 

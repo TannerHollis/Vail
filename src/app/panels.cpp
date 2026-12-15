@@ -1,5 +1,6 @@
 #include "panels.hpp"
 
+#include "cases.hpp"
 #include "theme.hpp"
 
 #include <QApplication>
@@ -164,11 +165,6 @@ QString kind_text(Kind kind) {
     return {};
 }
 
-QString kind_icon(Kind kind) {
-    const char* names[] = {"bus", "line", "transformer", "transformer3", "generator", "inverter", "load", "shunt"};
-    return names[static_cast<int>(kind)];
-}
-
 QLabel* label(const QString& text, const char* role) {
     auto* l = new QLabel(text);
     l->setProperty("role", role);
@@ -211,6 +207,11 @@ private:
 };
 
 } // namespace
+
+QString kind_icon(Kind kind) {
+    const char* names[] = {"bus", "line", "transformer", "transformer3", "generator", "inverter", "load", "shunt"};
+    return names[static_cast<int>(kind)];
+}
 
 QString equipment_name(const NetworkModel& net, Ref ref) {
     const auto named = [&ref](const auto& items) {
@@ -386,9 +387,18 @@ void PropertiesPanel::show_selection(const NetworkModel& net, const std::vector<
 
 // ---------------------------------------------------------------------------
 
+void ExactBox::set(Real value) {
+    box->setValue(value);
+    exact = value;
+    shown = box->value();
+}
+
+Real ExactBox::value() const { return box->value() == shown ? exact : box->value(); }
+
 FaultPanel::FaultPanel(QWidget* parent)
-    : QWidget(parent), form_(new QFormLayout), location_label_(label({}, "big")), where_(new QComboBox), percent_(new QDoubleSpinBox),
-      shapes_(new QButtonGroup(this)), phases_(new QComboBox), resistance_(new QDoubleSpinBox), reactance_(new QDoubleSpinBox),
+    : QWidget(parent), form_(new QFormLayout), location_label_(label({}, "big")), case_label_(label({}, "muted")),
+      save_(new QPushButton), where_(new QComboBox), percent_{new QDoubleSpinBox},
+      shapes_(new QButtonGroup(this)), phases_(new QComboBox), resistance_{new QDoubleSpinBox}, reactance_{new QDoubleSpinBox},
       pre_fault_(new QComboBox), headline_(label({}, "big")), detail_(label({}, "muted")),
       table_(plain_table({QString(), tr("Current"), tr("Voltage")})) {
     const auto plain = [](QDoubleSpinBox* box, Real low, Real high, int decimals, const QString& suffix) {
@@ -398,10 +408,10 @@ FaultPanel::FaultPanel(QWidget* parent)
         box->setSuffix(suffix);
         box->setKeyboardTracking(false);
     };
-    plain(percent_, 0.1, 99.9, 1, " %");
-    percent_->setValue(50.0);
-    plain(resistance_, 0.0, 1e5, 3, tr(" ohm"));
-    plain(reactance_, -1e5, 1e5, 3, tr(" ohm"));
+    plain(percent_.box, 0.1, 99.9, 1, " %");
+    percent_.set(50.0);
+    plain(resistance_.box, 0.0, 1e5, 3, tr(" ohm"));
+    plain(reactance_.box, -1e5, 1e5, 3, tr(" ohm"));
     pre_fault_->addItems({tr("1.0 pu everywhere"), tr("From power flow")});
 
     auto* body = new QWidget;
@@ -409,6 +419,7 @@ FaultPanel::FaultPanel(QWidget* parent)
     layout->setContentsMargins(12, 12, 12, 12);
     layout->setSpacing(8);
     layout->addWidget(location_label_);
+    layout->addWidget(case_label_);
 
     auto* type_row = new QHBoxLayout;
     type_row->setSpacing(4);
@@ -433,9 +444,9 @@ FaultPanel::FaultPanel(QWidget* parent)
     form->setHorizontalSpacing(14);
     form->addRow(tr("Phases"), phases_);
     form->addRow(tr("On the line"), where_);
-    form->addRow(tr("Distance"), percent_);
-    form->addRow(tr("Fault R"), resistance_);
-    form->addRow(tr("Fault X"), reactance_);
+    form->addRow(tr("Distance"), percent_.box);
+    form->addRow(tr("Fault R"), resistance_.box);
+    form->addRow(tr("Fault X"), reactance_.box);
     form->addRow(tr("Pre-fault"), pre_fault_);
     layout->addLayout(form);
 
@@ -454,6 +465,7 @@ FaultPanel::FaultPanel(QWidget* parent)
     auto* clear = new QPushButton(tr("Clear"));
     buttons->addWidget(summary);
     buttons->addStretch();
+    buttons->addWidget(save_);
     buttons->addWidget(clear);
     layout->addLayout(buttons);
     layout->addStretch();
@@ -469,24 +481,27 @@ FaultPanel::FaultPanel(QWidget* parent)
     connect(shapes_, &QButtonGroup::idClicked, this, [this] { update_phases(); touched(); });
     connect(phases_, &QComboBox::currentIndexChanged, this, &FaultPanel::touched);
     connect(where_, &QComboBox::currentIndexChanged, this, [this] {
-        percent_->setEnabled(where_->currentIndex() == 0);
+        percent_.box->setEnabled(where_->currentIndex() == 0);
         touched();
     });
-    for (auto* box : {percent_, resistance_, reactance_}) connect(box, &QDoubleSpinBox::valueChanged, this, &FaultPanel::touched);
+    for (auto* box : {percent_.box, resistance_.box, reactance_.box}) connect(box, &QDoubleSpinBox::valueChanged, this, &FaultPanel::touched);
     connect(pre_fault_, &QComboBox::currentIndexChanged, this, &FaultPanel::touched);
     connect(summary, &QPushButton::clicked, this, &FaultPanel::summary_requested);
     connect(clear, &QPushButton::clicked, this, &FaultPanel::clear_requested);
+    connect(save_, &QPushButton::clicked, this, &FaultPanel::save_requested);
     update_phases();
     clear_location();
 }
 
 void FaultPanel::show_line_fields(bool line) {
     form_->setRowVisible(where_, line);
-    form_->setRowVisible(percent_, line);
+    form_->setRowVisible(percent_.box, line);
 }
 
 void FaultPanel::touched() {
-    if (!quiet_ && location_) emit changed();
+    if (quiet_) return;
+    update_case();
+    if (location_) emit changed();
 }
 
 void FaultPanel::update_phases() {
@@ -503,20 +518,63 @@ void FaultPanel::update_phases() {
 }
 
 void FaultPanel::set_bolted(FaultType type) {
+    quiet_ = true;
+    base_ = {};
+    show_type(type);
+    resistance_.set(0.0);
+    reactance_.set(0.0);
+    pre_fault_->setCurrentIndex(0);
+    quiet_ = false;
+    update_case();
+}
+
+void FaultPanel::load(const NetworkModel& net, const study::FaultCase& saved) {
+    base_ = saved;
+    quiet_ = true;
+    show_type(saved.type);
+    resistance_.set(saved.r_ohm);
+    reactance_.set(saved.x_ohm);
+    pre_fault_->setCurrentIndex(saved.from_power_flow ? 1 : 0);
+    set_location(net, saved.at(), saved.percent);
+    quiet_ = true;
+    if (saved.where == FaultLocationKind::LineEndFrom) where_->setCurrentIndex(1);
+    else if (saved.where == FaultLocationKind::LineEndTo) where_->setCurrentIndex(2);
+    else if (saved.where == FaultLocationKind::SlidingLine) where_->setCurrentIndex(0);
+    percent_.box->setEnabled(where_->currentIndex() == 0);
+    quiet_ = false;
+    update_case();
+}
+
+void FaultPanel::leave_case() {
+    base_ = {};
+    update_case();
+}
+
+void FaultPanel::update_case() {
+    const bool saved = base_.id != 0;
+    const bool changed = case_changed();
+    QString text;
+    if (saved) {
+        text = (changed ? tr("Case %1, changed") : tr("Case %1")).arg(QString::fromStdString(base_.name));
+        if (!conditions_.isEmpty()) text += "\n" + conditions_;
+    }
+    case_label_->setText(text);
+    case_label_->setVisible(saved);
+    save_->setText(saved ? tr("Update Case") : tr("Save Case..."));
+    save_->setToolTip(saved ? tr("Store these settings in the case") : tr("Keep this fault so you can run it again"));
+    save_->setEnabled(location_ && (!saved || changed));
+}
+
+void FaultPanel::show_type(FaultType type) {
     const int code = static_cast<int>(type);
     Shape shape = Shape::ThreePhase;
     int phase = 0;
     if (type >= FaultType::LG_A && type <= FaultType::LG_C) { shape = Shape::OnePhaseGround; phase = code - static_cast<int>(FaultType::LG_A); }
     else if (type >= FaultType::LL_BC && type <= FaultType::LL_AB) { shape = Shape::TwoPhase; phase = code - static_cast<int>(FaultType::LL_BC); }
     else if (type >= FaultType::LLG_BC && type <= FaultType::LLG_AB) { shape = Shape::TwoPhaseGround; phase = code - static_cast<int>(FaultType::LLG_BC); }
-    quiet_ = true;
     shapes_->button(static_cast<int>(shape))->setChecked(true);
     update_phases();
     phases_->setCurrentIndex(phase);
-    resistance_->setValue(0.0);
-    reactance_->setValue(0.0);
-    pre_fault_->setCurrentIndex(0);
-    quiet_ = false;
 }
 
 void FaultPanel::set_location(const NetworkModel& net, Ref ref, Real percent) {
@@ -533,47 +591,52 @@ void FaultPanel::set_location(const NetworkModel& net, Ref ref, Real percent) {
         where_->addItem(tr("At %1, breaker there open").arg(bus_text(net, l.bus_from)));
         where_->addItem(tr("At %1, breaker there open").arg(bus_text(net, l.bus_to)));
         where_->setCurrentIndex(keep);
-        percent_->setToolTip(tr("Measured from bus %1").arg(bus_text(net, l.bus_from)));
-        percent_->setValue(percent);
+        percent_.box->setToolTip(tr("Measured from bus %1").arg(bus_text(net, l.bus_from)));
+        percent_.set(percent);
     } else {
         where_->clear();
     }
     show_line_fields(line);
-    percent_->setEnabled(where_->currentIndex() == 0);
+    percent_.box->setEnabled(where_->currentIndex() == 0);
     quiet_ = false;
+    conditions_ = conditions_text(net, fault());
+    update_case();
 }
 
 void FaultPanel::clear_location() {
     location_.reset();
+    base_ = {};
     location_label_->setText(tr("No fault placed"));
     quiet_ = true;
     where_->clear();
     show_line_fields(false);
     quiet_ = false;
+    update_case();
     show_result({}, nullptr);
 }
 
-shortcircuit::FaultSpec FaultPanel::spec() const {
-    shortcircuit::FaultSpec s{};
+study::FaultCase FaultPanel::fault() const {
+    study::FaultCase c = base_;
     const FaultType first[] = {FaultType::LLLG, FaultType::LLG_BC, FaultType::LG_A, FaultType::LL_BC};
     const int shape = shapes_->checkedId();
-    s.fault_type = static_cast<FaultType>(static_cast<int>(first[shape]) + (shape == 0 ? 0 : std::max(0, phases_->currentIndex())));
-    s.use_physical_ohms = true;
-    s.r_fault_ohms = resistance_->value();
-    s.x_fault_ohms = reactance_->value();
-    if (!location_) return s;
+    if (shape != 0) c.type = static_cast<FaultType>(static_cast<int>(first[shape]) + std::max(0, phases_->currentIndex()));
+    else if (c.type != FaultType::LLL) c.type = FaultType::LLLG; // the panel does not tell these two apart
+    c.r_ohm = resistance_.value();
+    c.x_ohm = reactance_.value();
+    c.from_power_flow = pre_fault_->currentIndex() == 1;
+    if (!location_) return c;
     if (location_->kind == Kind::Bus) {
-        s.target_bus_id = location_->id;
-        return s;
+        c.where = FaultLocationKind::Bus;
+        c.bus_id = location_->id;
+        return c;
     }
-    s.target_line_id = location_->id;
-    s.line_location_pct = percent_->value();
     const FaultLocationKind kinds[] = {FaultLocationKind::SlidingLine, FaultLocationKind::LineEndFrom, FaultLocationKind::LineEndTo};
-    s.location_kind = kinds[std::clamp(where_->currentIndex(), 0, 2)];
-    return s;
+    c.where = kinds[std::clamp(where_->currentIndex(), 0, 2)];
+    c.line_id = location_->id;
+    if (c.where == FaultLocationKind::SlidingLine) c.percent = percent_.value();
+    else if (c.where != base_.where) c.percent = c.where == FaultLocationKind::LineEndFrom ? 0.0 : 100.0;
+    return c;
 }
-
-bool FaultPanel::from_power_flow() const { return pre_fault_->currentIndex() == 1; }
 
 void FaultPanel::show_result(const NetworkModel& net, const shortcircuit::FaultResult* r, const QString& problem) {
     table_->setVisible(r != nullptr);

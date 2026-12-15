@@ -1,6 +1,6 @@
 # Python scripting in Vale: plan
 
-**Built so far: stage 1, the Python module.** The rest is still a plan. Goal: anything that can be done by hand in Vale can be done from a Python script, written and
+**Built so far: stages 1 and 2, the Python module and saved cases.** The rest is still a plan. Goal: anything that can be done by hand in Vale can be done from a Python script, written and
 run inside the application, with completion, plots and data output.
 
 ## What it must do
@@ -45,16 +45,19 @@ print(fault.amps, fault.branches[line].start.zero)
 sweep = study.sweep(line.points(range(5, 100, 5)), ["3LG", "1LG"], outages=[None, *study.lines])
 print(sweep.highest)
 sweep.table().to_csv("line_sweep.csv")
+
+# Cases, saved with the study and listed in the window
+peak = study.power_flow_cases.add("Peak", load_scale=1.15, outages=[line])
+case = study.fault_cases.add("Mid-line", at=line.point(50), type="1LG", r_ohm=5)
+print(case.run().amps)
+case.at = study.buses[3]
+study.fault_cases["Mid-line"].remove()
 ```
 
 Still to come:
 
 ```python
 study = vale.study                                  # what is open in the editor
-
-peak = study.power_flow_cases.add("Peak", load_scale=1.15, outages=[line])
-case = study.fault_cases.add("Mid-line", at=line.point(50), type="1LG", r_ohm=5)
-case.run()
 
 sweep.plot(x="percent", y="amps")
 vale.view.zoom_to(line)
@@ -97,7 +100,10 @@ A power flow or fault case is a named set of conditions stored in the study file
 cases: one made in a script appears in the Cases list, and one made by hand can be run from a script. A case stores
 conditions, not results.
 
-This is new work in the core, and useful without Python. Today the fault panel and the power flow settings are not saved.
+Running a case goes through one function, `study::run`, for the window, and the same conditions code for Python, so both
+give the same answer. Cases follow the model: deleting equipment takes it out of every outage list and removes fault
+cases placed on it, and renumbering a bus updates the cases that use it. Study files are now version 3; version 2 files
+still open, but older builds of Vale refuse version 3 files instead of dropping the cases.
 
 ## The script editor
 
@@ -129,7 +135,7 @@ Each stage is usable and tested before the next one starts.
 
 1. **Module. Done.** Model, search, editing, power flow, faults, sweeps and tables, as a Python module without the window.
    Not in it yet: relays (stage 6) and open-conductor faults.
-2. **Cases.** Named power flow and fault cases in the core, in the study file, in the window, and in Python.
+2. **Cases. Done.** Named power flow and fault cases in the core, in the study file, in the window, and in Python.
 3. **Run scripts in Vale.** Editor tabs, Run and Stop, output, the live connection, undo, selection and zoom.
 4. **Completion.** Type information, Jedi, parameter hints, hover help, live study names, error underlining.
 5. **Plots and data.** Plots panel, table viewer, CSV and Excel output, ready-made plots for profiles and sweeps.

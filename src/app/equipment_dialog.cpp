@@ -118,7 +118,7 @@ EquipmentDialog::EquipmentDialog(Study& draft, Ref& ref, bool is_new, QWidget* p
 }
 
 bool EquipmentDialog::edit(Study& draft, Ref& ref, bool is_new, QWidget* parent) {
-    const auto snapshot = [&draft] { return io::JsonModelIO::to_json_string(draft.network, draft.relay_groups); };
+    const auto snapshot = [&draft] { return io::JsonModelIO::to_json_string(draft); };
     const std::string before = is_new ? std::string() : snapshot();
     EquipmentDialog dialog(draft, ref, is_new, parent);
     if (dialog.exec() != QDialog::Accepted) return false;
@@ -329,7 +329,7 @@ void EquipmentDialog::build_bus(Bus& bus) {
         const int id = number_edit->text().trimmed().toInt(&ok);
         if (!ok || id < 1) return tr("The bus number must be a whole number, 1 or higher.");
         if (id == bus.id) return {};
-        if (!draft_.network.renumber_bus(bus.id, id)) return tr("Bus number %1 is already in use.").arg(id);
+        if (!edit::renumber_bus(draft_, bus.id, id)) return tr("Bus number %1 is already in use.").arg(id);
         ref_.id = id;
         return {};
     });

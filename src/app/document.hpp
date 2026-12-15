@@ -21,7 +21,8 @@ class Document : public QObject {
 public:
     enum class Change {
         Network, // equipment or its data changed; earlier results no longer apply
-        Drawing  // only positions changed
+        Drawing, // only positions changed
+        Cases    // only saved cases changed
     };
     Q_ENUM(Change)
 

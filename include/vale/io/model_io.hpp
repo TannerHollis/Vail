@@ -3,6 +3,7 @@
 #include <vale/core/network.hpp>
 #include <vale/protection/stepped_event.hpp>
 #include <vale/shortcircuit/short_circuit_solver.hpp>
+#include <vale/study/cases.hpp>
 
 #include <string>
 #include <vector>
@@ -13,6 +14,7 @@ struct SystemStudyBundle {
     NetworkModel network;
     std::vector<protection::RelayGroup> relay_groups;
     std::vector<std::string> warnings; // anything the reader could not recover; not saved
+    study::Cases cases;
 };
 
 /// Lossless, human-readable JSON study files (one piece of equipment per line).
@@ -20,16 +22,20 @@ struct SystemStudyBundle {
 /// File paths are UTF-8.
 class JsonModelIO {
 public:
+    [[nodiscard]] static std::string to_json_string(const SystemStudyBundle& study);
+    /// Parts of a study.
     [[nodiscard]] static std::string to_json_string(
         const NetworkModel& net,
-        const std::vector<protection::RelayGroup>& relays = {});
+        const std::vector<protection::RelayGroup>& relays = {},
+        const study::Cases& cases = {});
 
     [[nodiscard]] static SystemStudyBundle from_json_string(const std::string& json_text);
 
     static bool save_file(
         const std::string& filepath,
         const NetworkModel& net,
-        const std::vector<protection::RelayGroup>& relays = {});
+        const std::vector<protection::RelayGroup>& relays = {},
+        const study::Cases& cases = {});
 
     [[nodiscard]] static SystemStudyBundle load_file(const std::string& filepath);
 };

@@ -70,6 +70,10 @@ QLineEdit, QAbstractSpinBox { background: @field; border: 1px solid @border; bor
 QLineEdit:focus, QAbstractSpinBox:focus { border-color: @accent; }
 QLineEdit:disabled, QAbstractSpinBox:disabled { color: @muted; background: @window; }
 
+QCheckBox::indicator, QAbstractItemView::indicator { width: 14px; height: 14px; border: 1px solid @muted; border-radius: 3px; background: @field; }
+QCheckBox::indicator:checked, QAbstractItemView::indicator:checked { background: @accent; border-color: @accent; image: url(:/icons/@tick.svg); }
+QCheckBox::indicator:disabled { border-color: @border; }
+
 QPushButton { background: @raised; border: 1px solid @border; border-radius: 4px; padding: 5px 14px; }
 QPushButton:hover { background: @hover; }
 QPushButton:default { border-color: @accent; }
@@ -102,6 +106,7 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QAbstractScrollArea::corner { background: @window; }
 QToolTip { background: @raised; color: @text; border: 1px solid @border; padding: 4px; }
 )";
+    css.replace("@tick", t.accent.lightnessF() > 0.6 ? "tick_dark" : "tick_light");
     const QColor hover = t.dark ? t.raised.lighter(125) : t.raised.darker(106);
     const QColor thumb = t.dark ? t.border.lighter(125) : t.border.darker(112);
     const std::pair<const char*, QColor> values[] = {

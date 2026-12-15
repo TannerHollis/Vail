@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Iterable, Literal
 
-from ._base import BusBase, Collection, Equipment, LineBase
+from ._base import BusBase, Collection, Equipment, FaultCaseBase, FaultType, LineBase, LinePoint, Method, PowerFlowCaseBase
 
 BusType = Literal["PQ", "PV", "Slack", "Isolated"]
 Connection = Literal["wye-grounded", "wye", "delta-lagging", "delta-leading", "auto"]
@@ -1754,3 +1754,206 @@ class Substations(Collection[Substation]):
             longitude: float | None = None) -> Substation:
         """Add a Substation and return it. Anything left out keeps its usual starting value."""
         return self._add({"id": id, "name": name, "latitude": latitude, "longitude": longitude})
+
+
+class PowerFlowCase(PowerFlowCaseBase):
+    """A power flow case: named conditions, saved with the study."""
+
+    __slots__ = ()
+    kind = "power_flow_case"
+    _fields = ('name', 'load_scale', 'generation_scale', 'outages', 'method', 'flat_start', 'max_iterations', 'tolerance_pu', 'q_limits', 'tap_changers')
+
+    @property
+    def name(self) -> str:
+        """Name of the case."""
+        return self._get("name")
+
+    @name.setter
+    def name(self, value: str) -> None:
+        self._set("name", value)
+
+    @property
+    def load_scale(self) -> float:
+        """Multiplies every load."""
+        return self._get("load_scale")
+
+    @load_scale.setter
+    def load_scale(self, value: float) -> None:
+        self._set("load_scale", value)
+
+    @property
+    def generation_scale(self) -> float:
+        """Multiplies the real power of every generator and inverter."""
+        return self._get("generation_scale")
+
+    @generation_scale.setter
+    def generation_scale(self, value: float) -> None:
+        self._set("generation_scale", value)
+
+    @property
+    def method(self) -> Method:
+        """How it is solved."""
+        return self._get("method")
+
+    @method.setter
+    def method(self, value: Method) -> None:
+        self._set("method", value)
+
+    @property
+    def flat_start(self) -> bool:
+        """True starts from 1.0 per unit instead of the voltages stored in the study."""
+        return self._get("flat_start")
+
+    @flat_start.setter
+    def flat_start(self, value: bool) -> None:
+        self._set("flat_start", value)
+
+    @property
+    def max_iterations(self) -> int:
+        """Steps to try before giving up."""
+        return self._get("max_iterations")
+
+    @max_iterations.setter
+    def max_iterations(self, value: int) -> None:
+        self._set("max_iterations", value)
+
+    @property
+    def tolerance_pu(self) -> float:
+        """Largest power mismatch accepted, per unit."""
+        return self._get("tolerance_pu")
+
+    @tolerance_pu.setter
+    def tolerance_pu(self, value: float) -> None:
+        self._set("tolerance_pu", value)
+
+    @property
+    def q_limits(self) -> bool:
+        """True keeps generators within their reactive limits."""
+        return self._get("q_limits")
+
+    @q_limits.setter
+    def q_limits(self, value: bool) -> None:
+        self._set("q_limits", value)
+
+    @property
+    def tap_changers(self) -> bool:
+        """True lets transformers with tap control change taps."""
+        return self._get("tap_changers")
+
+    @tap_changers.setter
+    def tap_changers(self, value: bool) -> None:
+        self._set("tap_changers", value)
+
+
+class PowerFlowCases(Collection[PowerFlowCase]):
+    """Every power flow case in a study."""
+
+    __slots__ = ()
+    _type = PowerFlowCase
+    _links = {}
+
+    def add(self, name: str, *,
+            id: int | None = None,
+            load_scale: float | None = None,
+            generation_scale: float | None = None,
+            outages: Iterable[Equipment] | None = None,
+            method: Method | None = None,
+            flat_start: bool | None = None,
+            max_iterations: int | None = None,
+            tolerance_pu: float | None = None,
+            q_limits: bool | None = None,
+            tap_changers: bool | None = None) -> PowerFlowCase:
+        """Add a PowerFlowCase and return it. Anything left out keeps its usual starting value."""
+        return self._add({"id": id, "name": name, "load_scale": load_scale, "generation_scale": generation_scale, "outages": outages, "method": method, "flat_start": flat_start, "max_iterations": max_iterations, "tolerance_pu": tolerance_pu, "q_limits": q_limits, "tap_changers": tap_changers})
+
+
+class FaultCase(FaultCaseBase):
+    """A fault case: named conditions, saved with the study."""
+
+    __slots__ = ()
+    kind = "fault_case"
+    _fields = ('name', 'at', 'type', 'r_ohm', 'x_ohm', 'outages', 'from_power_flow', 'load_scale', 'generation_scale', 'inverters')
+
+    @property
+    def name(self) -> str:
+        """Name of the case."""
+        return self._get("name")
+
+    @name.setter
+    def name(self, value: str) -> None:
+        self._set("name", value)
+
+    @property
+    def r_ohm(self) -> float:
+        """Fault resistance, ohms."""
+        return self._get("r_ohm")
+
+    @r_ohm.setter
+    def r_ohm(self, value: float) -> None:
+        self._set("r_ohm", value)
+
+    @property
+    def x_ohm(self) -> float:
+        """Fault reactance, ohms."""
+        return self._get("x_ohm")
+
+    @x_ohm.setter
+    def x_ohm(self, value: float) -> None:
+        self._set("x_ohm", value)
+
+    @property
+    def from_power_flow(self) -> bool:
+        """True starts from solved voltages instead of 1.0 per unit everywhere. The scales only matter then."""
+        return self._get("from_power_flow")
+
+    @from_power_flow.setter
+    def from_power_flow(self, value: bool) -> None:
+        self._set("from_power_flow", value)
+
+    @property
+    def load_scale(self) -> float:
+        """Multiplies every load."""
+        return self._get("load_scale")
+
+    @load_scale.setter
+    def load_scale(self, value: float) -> None:
+        self._set("load_scale", value)
+
+    @property
+    def generation_scale(self) -> float:
+        """Multiplies the real power of every generator and inverter."""
+        return self._get("generation_scale")
+
+    @generation_scale.setter
+    def generation_scale(self, value: float) -> None:
+        self._set("generation_scale", value)
+
+    @property
+    def inverters(self) -> bool:
+        """False leaves out inverter-based sources."""
+        return self._get("inverters")
+
+    @inverters.setter
+    def inverters(self, value: bool) -> None:
+        self._set("inverters", value)
+
+
+class FaultCases(Collection[FaultCase]):
+    """Every fault case in a study."""
+
+    __slots__ = ()
+    _type = FaultCase
+    _links = {}
+
+    def add(self, name: str, at: Bus | LinePoint | int | str, *,
+            id: int | None = None,
+            type: FaultType | None = None,
+            r_ohm: float | None = None,
+            x_ohm: float | None = None,
+            outages: Iterable[Equipment] | None = None,
+            from_power_flow: bool | None = None,
+            load_scale: float | None = None,
+            generation_scale: float | None = None,
+            inverters: bool | None = None) -> FaultCase:
+        """Add a FaultCase and return it. Anything left out keeps its usual starting value."""
+        return self._add({"id": id, "name": name, "at": at, "type": type, "r_ohm": r_ohm, "x_ohm": x_ohm, "outages": outages, "from_power_flow": from_power_flow, "load_scale": load_scale, "generation_scale": generation_scale, "inverters": inverters})

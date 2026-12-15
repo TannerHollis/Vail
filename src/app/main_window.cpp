@@ -3,6 +3,7 @@
 #include "equipment_dialog.hpp"
 
 #include <vale/core/benchmarks.hpp>
+#include <vale/study/run.hpp>
 
 #include <QActionGroup>
 #include <QCloseEvent>
@@ -23,6 +24,7 @@
 #include <QToolBar>
 
 #include <algorithm>
+#include <cmath>
 
 namespace vale::app {
 
@@ -30,6 +32,35 @@ namespace {
 
 constexpr int kMaxRecent = 8;
 const char* kFilter = QT_TRANSLATE_NOOP("MainWindow", "Vale studies (*.json)");
+
+/// Call f with the list of one kind of case.
+template <class Cases, class F>
+auto with_cases(Cases& cases, CaseRef::Type type, F f) {
+    return type == CaseRef::Type::PowerFlow ? f(cases.power_flow) : f(cases.fault);
+}
+
+template <class List>
+auto* find_case(List& all, int id) {
+    const auto it = std::find_if(all.begin(), all.end(), [id](const auto& c) { return c.id == id; });
+    return it == all.end() ? nullptr : &*it;
+}
+
+template <class List>
+int next_id(const List& all) {
+    int id = 1;
+    for (const auto& c : all) id = std::max(id, c.id + 1);
+    return id;
+}
+
+/// The wanted name, with a number after it if it is taken.
+template <class List>
+std::string free_name(const List& all, const std::string& wanted) {
+    std::string name = wanted;
+    for (int n = 2; std::any_of(all.begin(), all.end(), [&name](const auto& c) { return c.name == name; }); ++n) {
+        name = wanted + " " + std::to_string(n);
+    }
+    return name;
+}
 
 } // namespace
 
@@ -67,14 +98,19 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(scene_, &OneLineScene::hint, this, [this](const QString& text) { statusBar()->showMessage(text); });
     connect(scene_, &QGraphicsScene::selectionChanged, this, &MainWindow::update_actions);
     connect(scene_, &OneLineScene::fault_requested, this, [this](Ref at, double percent) {
-        fault_panel_->set_location(doc_.network(), at, percent);
+        fault_panel_->leave_case();
+        fault_panel_->set_location(doc_.network(), at, std::clamp(std::round(10.0 * percent) / 10.0, 0.1, 99.9));
         inspector_->setCurrentWidget(fault_panel_);
         run_fault();
     });
     connect(&doc_, &Document::path_changed, this, &MainWindow::update_title);
     connect(&doc_.undo_stack(), &QUndoStack::cleanChanged, this, &MainWindow::update_title);
     connect(&doc_, &Document::changed, this, [this](Document::Change change) {
+        if (change != Document::Change::Drawing) cases_->show_cases(doc_.study());
+        if (change == Document::Change::Cases) follow_cases();
         if (change == Document::Change::Network) {
+            shown_flow_.reset(); // the diagram has dropped it too
+            follow_cases();
             issues_dock_->hide(); // the findings may no longer be true
             issue_refs_.clear();
             issues_->clear();
@@ -82,16 +118,20 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             fault_levels_->clear();
             equipment_->show_network(doc_.network());
             run_fault(); // keep the fault on screen up to date with the model
+            update_shown();
         }
         update_actions();
     });
     connect(&ThemeManager::instance(), &ThemeManager::changed, this, [this] {
         refresh_icons();
         equipment_->show_network(doc_.network());
+        cases_->show_cases(doc_.study());
         update_actions();
     });
+    cases_->show_cases(doc_.study());
     update_title();
     update_actions();
+    update_shown();
 }
 
 MainWindow::~MainWindow() {
@@ -118,6 +158,13 @@ void MainWindow::build_panels() {
     connect(equipment_, &EquipmentList::chosen, this, &MainWindow::show_equipment);
     connect(equipment_, &EquipmentList::opened, this, [this](Ref ref) { scene_->edit_properties(ref); });
 
+    cases_ = new CaseList;
+    cases_dock_ = dock(tr("Cases"), "cases", cases_, Qt::LeftDockWidgetArea);
+    connect(cases_, &CaseList::run_requested, this, &MainWindow::run_case);
+    connect(cases_, &CaseList::edit_requested, this, &MainWindow::edit_case);
+    connect(cases_, &CaseList::duplicate_requested, this, &MainWindow::duplicate_case);
+    connect(cases_, &CaseList::delete_requested, this, &MainWindow::delete_case);
+
     properties_panel_ = new PropertiesPanel;
     fault_panel_ = new FaultPanel;
     inspector_ = new QTabWidget;
@@ -128,6 +175,7 @@ void MainWindow::build_panels() {
     connect(properties_panel_, &PropertiesPanel::edit_requested, this, [this] { properties_->trigger(); });
     connect(fault_panel_, &FaultPanel::changed, this, &MainWindow::run_fault);
     connect(fault_panel_, &FaultPanel::clear_requested, this, &MainWindow::clear_fault);
+    connect(fault_panel_, &FaultPanel::save_requested, this, &MainWindow::save_fault_case);
     connect(fault_panel_, &FaultPanel::summary_requested, this, &MainWindow::show_fault_levels);
 
     issues_ = new QListWidget;
@@ -155,7 +203,10 @@ void MainWindow::build_panels() {
     levels_dock_->hide();
     resizeDocks({equipment_dock_, inspector_dock_}, {230, 320}, Qt::Horizontal);
     resizeDocks({levels_dock_}, {230}, Qt::Vertical);
+    resizeDocks({equipment_dock_, cases_dock_}, {540, 240}, Qt::Vertical);
 
+    showing_ = new QLabel;
+    statusBar()->addPermanentWidget(showing_);
     position_ = new QLabel;
     counts_ = new QLabel;
     statusBar()->addPermanentWidget(position_);
@@ -281,7 +332,7 @@ void MainWindow::build_actions() {
     connect(split_, &SplitView::split_changed, one, [this, one] { one->setEnabled(split_->is_split()); });
     view->addSeparator();
     QMenu* panels = view->addMenu(tr("&Panels"));
-    for (QDockWidget* d : {equipment_dock_, inspector_dock_, issues_dock_, levels_dock_}) panels->addAction(d->toggleViewAction());
+    for (QDockWidget* d : {equipment_dock_, cases_dock_, inspector_dock_, issues_dock_, levels_dock_}) panels->addAction(d->toggleViewAction());
     panels->addSeparator();
     add(panels, tr("&Reset Layout"), {}, [this] { restoreState(default_layout_); });
     QMenu* themes = view->addMenu(tr("T&heme"));
@@ -337,9 +388,16 @@ void MainWindow::build_actions() {
     add_tool(study, Tool::Fault, tr("Place &Fault"), "F", "fault");
     bar->addAction(with_icon(add(study, tr("Fault &Levels at All Buses"), QKeySequence("F6"), [this] { show_fault_levels(); }), "summary"));
     study->addSeparator();
+    QAction* new_flow = with_icon(add(study, tr("&New Power Flow Case..."), {}, [this] { new_power_flow_case(); }), "solve");
+    save_fault_ = with_icon(add(study, tr("Save Fault as &Case..."), {}, [this] { save_fault_case(); }), "fault");
+    save_fault_->setToolTip(tr("Place a fault first, then save it as a case"));
+    cases_->set_new_actions({new_flow, save_fault_});
+    study->addSeparator();
     with_icon(add(study, tr("Clear &Results"), {}, [this] {
         clear_fault();
         scene_->set_results(std::nullopt);
+        shown_flow_.reset();
+        update_shown();
     }), "clear");
 
     bar->addWidget(new QLabel(tr("Show")));
@@ -546,7 +604,8 @@ void MainWindow::check_model() {
 
 void MainWindow::clear_fault() {
     fault_panel_->clear_location();
-    scene_->set_fault(std::nullopt);
+    if (scene_->fault() || !scene_->results()) scene_->set_fault(std::nullopt);
+    update_shown();
 }
 
 void MainWindow::run_fault() {
@@ -557,33 +616,23 @@ void MainWindow::run_fault() {
         clear_fault();
         return;
     }
-    const auto spec = fault_panel_->spec();
-    fault_panel_->set_location(net, at, spec.line_location_pct); // its name may have changed
-    const auto fail = [&](const QString& why) {
-        scene_->set_fault(std::nullopt);
+    const auto fault = fault_panel_->fault();
+    fault_panel_->set_location(net, at, fault.percent); // its name may have changed
+    auto solved = study::run(net, fault);
+    show_issues(solved.issues);
+    shown_flow_.reset();
+    if (solved.result) {
+        fault_panel_->show_result(net, &*solved.result);
+        scene_->set_fault(std::move(solved.result), fault.outages);
+        statusBar()->showMessage(tr("Currents are those leaving each bus."));
+    } else {
+        QString why = QString::fromStdString(solved.problem);
+        if (!solved.issues.empty()) why += tr(" See the list below the diagram.");
+        scene_->set_results(std::nullopt);
+        scene_->set_fault(std::nullopt, fault.outages);
         fault_panel_->show_result(net, nullptr, why);
-    };
-    if (at.kind == Kind::Line) {
-        const auto& lines = net.lines();
-        const auto it = std::find_if(lines.begin(), lines.end(), [&](const auto& l) { return l.id == at.id; });
-        if (!it->in_service) return fail(tr("This line is out of service."));
     }
-    const bool ground = spec.fault_type != shortcircuit::FaultType::LLLG && spec.fault_type != shortcircuit::FaultType::LL_BC &&
-                        spec.fault_type != shortcircuit::FaultType::LL_CA && spec.fault_type != shortcircuit::FaultType::LL_AB;
-    if (!show_issues(edit::check_fault_data(net, ground))) return fail(tr("Some data is missing. See the list below the diagram."));
-
-    NetworkModel copy = net;
-    shortcircuit::ShortCircuitOptions options;
-    if (fault_panel_->from_power_flow()) {
-        if (!show_issues(edit::check(net))) return fail(tr("The power flow cannot be solved. See the list below the diagram."));
-        if (!powerflow::PowerFlowSolver::solve(copy).converged) return fail(tr("The power flow has no solution, so there are no pre-fault voltages."));
-        options.pre_fault = shortcircuit::PreFaultCondition::PowerFlow;
-    }
-    auto result = shortcircuit::ShortCircuitSolver::simulate_fault(copy, spec, options);
-    if (!result.success) return fail(tr("This fault could not be solved."));
-    fault_panel_->show_result(net, &result);
-    scene_->set_fault(std::move(result));
-    statusBar()->showMessage(tr("Currents are those leaving each bus."));
+    update_shown();
 }
 
 void MainWindow::show_fault_levels() {
@@ -596,30 +645,169 @@ void MainWindow::show_fault_levels() {
     levels_dock_->raise();
 }
 
-void MainWindow::solve_power_flow() {
-    if (!show_issues(edit::check(doc_.network()))) {
+void MainWindow::solve_power_flow(const study::PowerFlowCase& c) {
+    auto solved = study::run(doc_.network(), c);
+    show_issues(solved.issues);
+    clear_fault();
+    shown_flow_.reset();
+    if (!solved.result || !solved.result->converged) {
         scene_->set_results(std::nullopt);
-        statusBar()->showMessage(tr("Fix the problems listed below, then solve again."));
-        return;
-    }
-    NetworkModel copy = doc_.network();
-    auto result = powerflow::PowerFlowSolver::solve(copy);
-    if (!result.converged) {
-        scene_->set_results(std::nullopt);
+        update_shown();
+        if (!solved.result) {
+            statusBar()->showMessage(tr("Fix the problems listed below, then solve again."));
+            return;
+        }
         QMessageBox::warning(this, tr("Power Flow"),
                              tr("No solution was found after %1 iterations. The largest mismatch was %2 MW and %3 Mvar.\n\n"
                                 "Check for loads that are too large for the network, or wrong impedances.")
-                                 .arg(result.iterations)
-                                 .arg(result.max_p_mismatch_mw, 0, 'g', 4)
-                                 .arg(result.max_q_mismatch_mvar, 0, 'g', 4));
+                                 .arg(solved.result->iterations)
+                                 .arg(solved.result->max_p_mismatch_mw, 0, 'g', 4)
+                                 .arg(solved.result->max_q_mismatch_mvar, 0, 'g', 4));
         return;
     }
     statusBar()->showMessage(tr("Solved in %1 iterations. Load %2 MW, losses %3 MW. Flows show MW and Mvar leaving each bus.")
-                                 .arg(result.iterations)
-                                 .arg(result.total_load_mw, 0, 'f', 1)
-                                 .arg(result.total_loss_mw, 0, 'f', 2));
-    clear_fault();
-    scene_->set_results(std::move(result));
+                                 .arg(solved.result->iterations)
+                                 .arg(solved.result->total_load_mw, 0, 'f', 1)
+                                 .arg(solved.result->total_loss_mw, 0, 'f', 2));
+    scene_->set_results(std::move(solved.result), c.outages);
+    shown_flow_ = c;
+    update_shown();
+}
+
+// ---------------------------------------------------------------------------
+// Cases
+// ---------------------------------------------------------------------------
+
+void MainWindow::run_case(CaseRef ref) {
+    const auto& cases = doc_.study().cases;
+    if (ref.type == CaseRef::Type::PowerFlow) {
+        if (const auto* c = find_case(cases.power_flow, ref.id)) solve_power_flow(*c);
+    } else if (const auto* c = find_case(cases.fault, ref.id)) {
+        fault_panel_->load(doc_.network(), *c);
+        inspector_->setCurrentWidget(fault_panel_);
+        run_fault();
+    }
+}
+
+void MainWindow::new_power_flow_case() {
+    Study edited = doc_.study();
+    study::PowerFlowCase c;
+    c.id = next_id(edited.cases.power_flow);
+    c.name = free_name(edited.cases.power_flow, tr("Power flow").toStdString());
+    if (CaseDialog(edited, c, this).exec() != QDialog::Accepted) return;
+    edited.cases.power_flow.push_back(c);
+    doc_.commit(tr("Add Case"), std::move(edited), Document::Change::Cases);
+    cases_dock_->show();
+    cases_->select({CaseRef::Type::PowerFlow, c.id});
+    statusBar()->showMessage(tr("Double-click a case to run it."));
+}
+
+void MainWindow::save_fault_case() {
+    if (!fault_panel_->has_location()) return;
+    Study edited = doc_.study();
+    auto c = fault_panel_->fault();
+    if (auto* saved = find_case(edited.cases.fault, c.id)) {
+        if (*saved == c) return;
+        *saved = c;
+        doc_.commit(tr("Change Case"), std::move(edited), Document::Change::Cases);
+        return;
+    }
+    c.id = next_id(edited.cases.fault);
+    c.name = free_name(edited.cases.fault, fault_text(edited.network, c).toStdString());
+    if (CaseDialog(edited, c, this).exec() != QDialog::Accepted) return;
+    edited.cases.fault.push_back(c);
+    doc_.commit(tr("Add Case"), std::move(edited), Document::Change::Cases);
+    cases_dock_->show();
+    const CaseRef ref{CaseRef::Type::Fault, c.id};
+    cases_->select(ref);
+    run_case(ref);
+}
+
+void MainWindow::edit_case(CaseRef ref) {
+    Study edited = doc_.study();
+    const bool changed = with_cases(edited.cases, ref.type, [&](auto& all) {
+        auto* saved = find_case(all, ref.id);
+        if (!saved) return false;
+        auto draft = *saved;
+        if (CaseDialog(edited, draft, this).exec() != QDialog::Accepted || draft == *saved) return false;
+        *saved = draft;
+        return true;
+    });
+    if (!changed) return;
+    const bool on_screen = ref.type == CaseRef::Type::PowerFlow && shown_flow_ && shown_flow_->id == ref.id;
+    doc_.commit(tr("Change Case"), std::move(edited), Document::Change::Cases);
+    if (on_screen && !shown_flow_) run_case(ref); // its result was dropped
+}
+
+void MainWindow::duplicate_case(CaseRef ref) {
+    Study edited = doc_.study();
+    const int id = with_cases(edited.cases, ref.type, [&](auto& all) {
+        const auto* saved = find_case(all, ref.id);
+        if (!saved) return 0;
+        auto copy = *saved;
+        copy.id = next_id(all);
+        copy.name = free_name(all, tr("%1 copy").arg(QString::fromStdString(copy.name)).toStdString());
+        all.push_back(copy);
+        return copy.id;
+    });
+    if (id == 0) return;
+    doc_.commit(tr("Duplicate Case"), std::move(edited), Document::Change::Cases);
+    cases_->select({ref.type, id});
+}
+
+void MainWindow::delete_case(CaseRef ref) {
+    Study edited = doc_.study();
+    const auto erased = with_cases(edited.cases, ref.type, [&](auto& all) {
+        return std::erase_if(all, [&](const auto& c) { return c.id == ref.id; });
+    });
+    if (erased == 0) return;
+    doc_.commit(tr("Delete Case"), std::move(edited), Document::Change::Cases);
+}
+
+void MainWindow::follow_cases() {
+    const auto& cases = doc_.study().cases;
+    if (const auto& loaded = fault_panel_->loaded(); loaded.id != 0) {
+        const auto* saved = find_case(cases.fault, loaded.id);
+        if (!saved) {
+            clear_fault();
+        } else if (*saved != loaded) {
+            fault_panel_->load(doc_.network(), *saved);
+            run_fault();
+        }
+    }
+    if (shown_flow_ && shown_flow_->id != 0) {
+        const auto* saved = find_case(cases.power_flow, shown_flow_->id);
+        if (saved) shown_flow_->name = saved->name;
+        if (!saved || *saved != *shown_flow_) {
+            shown_flow_.reset();
+            scene_->set_results(std::nullopt);
+        }
+    }
+    update_shown();
+}
+
+void MainWindow::update_shown() {
+    std::optional<CaseRef> shown;
+    bool changed = false;
+    QString name;
+    QString conditions;
+    if (fault_panel_->has_location()) {
+        const auto& c = fault_panel_->loaded();
+        changed = fault_panel_->case_changed();
+        if (c.id != 0) {
+            shown = {CaseRef::Type::Fault, c.id};
+            name = QString::fromStdString(c.name);
+            conditions = conditions_text(doc_.network(), fault_panel_->fault());
+        }
+    } else if (shown_flow_ && shown_flow_->id != 0) {
+        shown = {CaseRef::Type::PowerFlow, shown_flow_->id};
+        name = QString::fromStdString(shown_flow_->name);
+        conditions = conditions_text(doc_.network(), *shown_flow_);
+    }
+    cases_->set_shown(shown, changed);
+    save_fault_->setEnabled(fault_panel_->has_location());
+    if (changed) name += tr(" (changed)");
+    showing_->setText(name.isEmpty() ? QString() : conditions.isEmpty() ? tr("Case: %1").arg(name) : tr("Case: %1. %2").arg(name, conditions));
 }
 
 } // namespace vale::app

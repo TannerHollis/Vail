@@ -3,6 +3,7 @@
 #include "one_line_items.hpp"
 
 #include <vale/shortcircuit/short_circuit_solver.hpp>
+#include <vale/study/cases.hpp>
 
 #include <QWidget>
 
@@ -24,6 +25,8 @@ namespace vale::app {
 
 /// Name for a piece of equipment, such as "Line 2-3 Ckt 1".
 [[nodiscard]] QString equipment_name(const NetworkModel& net, Ref ref);
+
+[[nodiscard]] QString kind_icon(Kind kind);
 
 /// Searchable list of everything in the study, grouped by kind.
 class EquipmentList : public QWidget {
@@ -65,6 +68,15 @@ private:
     QPushButton* edit_;
 };
 
+/// A number box that keeps the exact value it was given until the user types another.
+struct ExactBox {
+    QDoubleSpinBox* box;
+    Real exact{0.0};
+    Real shown{0.0};
+    void set(Real value);
+    [[nodiscard]] Real value() const;
+};
+
 /// Sets up a fault and shows its result. It does not solve: changed() asks the window to.
 class FaultPanel : public QWidget {
     Q_OBJECT
@@ -78,8 +90,16 @@ public:
     [[nodiscard]] bool has_location() const { return location_.has_value(); }
     [[nodiscard]] Ref location() const { return location_.value_or(Ref{}); }
 
-    [[nodiscard]] shortcircuit::FaultSpec spec() const;
-    [[nodiscard]] bool from_power_flow() const;
+    /// Show a saved case, with its conditions.
+    void load(const NetworkModel& net, const study::FaultCase& saved);
+    /// Drop the saved case and its conditions, keeping what the panel itself shows.
+    void leave_case();
+    /// The case as it was loaded. Its id is 0 when there is none.
+    [[nodiscard]] const study::FaultCase& loaded() const { return base_; }
+    /// The fault now set up, with the conditions of the loaded case.
+    [[nodiscard]] study::FaultCase fault() const;
+    [[nodiscard]] bool case_changed() const { return base_.id != 0 && fault() != base_; }
+
     /// Set up the plain kind of fault the summary table lists: no fault impedance, 1.0 pu everywhere.
     void set_bolted(shortcircuit::FaultType type);
 
@@ -90,22 +110,29 @@ signals:
     void changed();
     void summary_requested();
     void clear_requested();
+    void save_requested();
 
 private:
     enum class Shape { ThreePhase, TwoPhaseGround, OnePhaseGround, TwoPhase };
+    void show_type(shortcircuit::FaultType type);
+    void update_case();
     void update_phases();
     void show_line_fields(bool line);
     void touched();
 
     std::optional<Ref> location_;
+    study::FaultCase base_;
+    QString conditions_; // of base_, in words
     QFormLayout* form_;
     QLabel* location_label_;
+    QLabel* case_label_;
+    QPushButton* save_;
     QComboBox* where_;
-    QDoubleSpinBox* percent_;
+    ExactBox percent_;
     QButtonGroup* shapes_;
     QComboBox* phases_;
-    QDoubleSpinBox* resistance_;
-    QDoubleSpinBox* reactance_;
+    ExactBox resistance_;
+    ExactBox reactance_;
     QComboBox* pre_fault_;
     QLabel* headline_;
     QLabel* detail_;

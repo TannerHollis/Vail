@@ -39,6 +39,7 @@ set(VALE_CORE_SOURCES
     src/io/study_json.cpp
     src/edit/diagram.cpp
     src/edit/study_edit.cpp
+    src/study/run.cpp
 )
 
 add_library(vale_core STATIC ${VALE_CORE_SOURCES})
@@ -102,6 +103,7 @@ if(VALE_BUILD_APP)
     find_package(Qt6 COMPONENTS Core Gui Widgets Svg Test QUIET)
     if(Qt6_FOUND)
         add_library(vale_app STATIC
+            src/app/cases.cpp src/app/cases.hpp
             src/app/document.cpp src/app/document.hpp
             src/app/one_line_items.cpp src/app/one_line_items.hpp
             src/app/one_line_scene.cpp src/app/one_line_scene.hpp
@@ -150,6 +152,7 @@ if(VALE_BUILD_TESTS)
         tests/test_protection.cpp
         tests/test_study_file.cpp
         tests/test_edit.cpp
+        tests/test_cases.cpp
     )
     target_link_libraries(vale_tests PRIVATE vale_core vale_c_api)
     add_test(NAME vale_unit_tests COMMAND vale_tests)

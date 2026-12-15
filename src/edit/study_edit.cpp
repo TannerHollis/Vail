@@ -68,6 +68,19 @@ void remove(Study& study, const std::vector<Ref>& refs) {
             if (!has_id(net.lines(), z.mutual_parallel_line_id)) z.mutual_parallel_line_id = -1;
         }
     }
+
+    const auto gone = [&net](Ref r) { return !exists(net, r); };
+    std::erase_if(study.cases.fault, [&gone](const study::FaultCase& c) { return gone(c.at()); });
+    for (auto& c : study.cases.fault) std::erase_if(c.outages, gone);
+    for (auto& c : study.cases.power_flow) std::erase_if(c.outages, gone);
+}
+
+bool renumber_bus(Study& study, int old_id, int new_id) {
+    if (!study.network.renumber_bus(old_id, new_id)) return false;
+    for (auto& c : study.cases.fault) {
+        if (c.at() == Ref{Kind::Bus, old_id}) c.bus_id = new_id;
+    }
+    return true;
 }
 
 Study extract(const Study& study, const std::vector<Ref>& refs) {

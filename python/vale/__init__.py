@@ -18,14 +18,16 @@ from typing import Literal
 from . import _core
 from ._base import Collection, Equipment, LinePoint
 from ._core import StudyError
-from .equipment import (Bus, Generator, Inverter, Line, Load, MutualCoupling, Shunt, Substation, Transformer, Transformer3)
+from .equipment import (Bus, FaultCase, Generator, Inverter, Line, Load, MutualCoupling, PowerFlowCase, Shunt, Substation,
+                        Transformer, Transformer3)
 from .results import Fault, FaultPoint, Phasors, PowerFlow, Sweep, angle, polar
 from .study import Problem, Study
 from .table import Table
 
 __all__ = ["open", "new", "sample", "from_text", "Study", "StudyError", "Problem", "Table", "PowerFlow", "Fault", "FaultPoint", "Sweep",
            "Phasors", "angle", "polar", "LinePoint", "Equipment", "Collection", "Bus", "Line", "Transformer", "Transformer3",
-           "Generator", "Inverter", "Load", "Shunt", "MutualCoupling", "Substation"]
+           "Generator", "Inverter", "Load", "Shunt", "MutualCoupling", "Substation",
+           "PowerFlowCase", "FaultCase"]
 
 
 def open(path: str | os.PathLike[str]) -> Study:

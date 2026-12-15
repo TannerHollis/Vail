@@ -2,6 +2,7 @@
 
 #include <vale/core/network.hpp>
 #include <vale/protection/relay_models.hpp>
+#include <vale/study/cases.hpp>
 
 namespace vale::io {
 
@@ -180,6 +181,27 @@ template <class V> void fields(V& v, protection::RelayGroup& o) {
     v("breaker_interrupt_time_sec", o.breaker_interrupt_time_sec);
     v("oc_elements", o.oc_elements); v("distance_zones", o.distance_zones); v("diff_elements", o.diff_elements);
     v("pilot_scheme", o.pilot_scheme); v("in_service", o.in_service);
+}
+
+template <class V> void fields(V& v, Ref& o) { v("kind", o.kind, Kind::Shunt); v("id", o.id); }
+
+template <class V> void fields(V& v, study::Case& o) {
+    v("id", o.id); v("name", o.name); v("load_scale", o.load_scale); v("generation_scale", o.generation_scale);
+    v("outages", o.outages);
+}
+
+template <class V> void fields(V& v, study::PowerFlowCase& o) {
+    fields(v, static_cast<study::Case&>(o));
+    v("method", o.method, powerflow::PowerFlowMethod::DC); v("flat_start", o.flat_start);
+    v("max_iterations", o.max_iterations); v("tolerance_pu", o.tolerance_pu);
+    v("q_limits", o.q_limits); v("tap_changers", o.tap_changers);
+}
+
+template <class V> void fields(V& v, study::FaultCase& o) {
+    fields(v, static_cast<study::Case&>(o));
+    v("where", o.where, shortcircuit::FaultLocationKind::LineEndTo); v("bus_id", o.bus_id); v("line_id", o.line_id);
+    v("percent", o.percent); v("type", o.type, shortcircuit::FaultType::LLG_AB); v("r_ohm", o.r_ohm); v("x_ohm", o.x_ohm);
+    v("from_power_flow", o.from_power_flow); v("inverters", o.inverters);
 }
 
 } // namespace vale::io

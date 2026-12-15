@@ -22,6 +22,9 @@ int main() {
         std::cout << "Running editing tests...\n";
         vale::tests::run_edit_tests();
 
+        std::cout << "Running case tests...\n";
+        vale::tests::run_case_tests();
+
         std::cout << "All tests passed.\n";
         return 0;
     } catch (const std::exception& ex) {

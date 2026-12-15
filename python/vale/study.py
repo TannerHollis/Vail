@@ -9,17 +9,15 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Iterator, Literal
 
 from . import _core, equipment
-from ._base import Collection, Equipment, LinePoint
+from ._base import USUAL_PHASES, CaseBase, Collection, Equipment, FaultType, LinePoint, Method
 from ._core import StudyError
 from .results import (BranchFault, BranchFlow, BusFault, BusFlow, Fault, FaultPoint, Phasors, PowerFlow, Results, SourceFault,
                       Sweep)
 
-FaultType = Literal["3LG", "2LG", "1LG", "LL", "3L", "2LG-BC", "2LG-CA", "2LG-AB", "1LG-A", "1LG-B", "1LG-C", "LL-BC", "LL-CA", "LL-AB"]
-Method = Literal["newton", "fast decoupled", "dc"]
-
 # The numbers are the C++ enum values.
-_FAULT_TYPES = {"3LG": 0, "3L": 1, "1LG": 2, "1LG-A": 2, "1LG-B": 3, "1LG-C": 4, "LL": 5, "LL-BC": 5, "LL-CA": 6, "LL-AB": 7,
-                "2LG": 8, "2LG-BC": 8, "2LG-CA": 9, "2LG-AB": 10}
+_FAULT_TYPES = {"3LG": 0, "3L": 1, "1LG-A": 2, "1LG-B": 3, "1LG-C": 4, "LL-BC": 5, "LL-CA": 6, "LL-AB": 7,
+                "2LG-BC": 8, "2LG-CA": 9, "2LG-AB": 10}
+_FAULT_TYPES.update({short: _FAULT_TYPES[full] for short, full in USUAL_PHASES.items()})
 _METHODS = {"newton": 0, "fast decoupled": 1, "dc": 2}
 _BRANCH_ENDS = {"line": ("bus_from", "bus_to"), "transformer": ("bus_primary", "bus_secondary"),
                 "transformer3": ("bus_primary", "bus_secondary", "bus_tertiary")}
@@ -58,9 +56,11 @@ class Study:
         self.shunts = equipment.Shunts(self)
         self.mutuals = equipment.MutualCouplings(self)
         self.substations = equipment.Substations(self)
+        self.power_flow_cases = equipment.PowerFlowCases(self)
+        self.fault_cases = equipment.FaultCases(self)
         self._collections: dict[str, Collection[Any]] = {
             c._kind: c for c in (self.buses, self.lines, self.transformers, self.transformers3, self.generators, self.inverters,
-                                 self.loads, self.shunts, self.mutuals, self.substations)}
+                                 self.loads, self.shunts, self.mutuals, self.substations, self.power_flow_cases, self.fault_cases)}
 
     # --- Used by the rest of the package ---
 
@@ -86,6 +86,15 @@ class Study:
             return operator.index(value)
         except TypeError:
             raise StudyError(f"{value!r} is not a {kind}, or the number or name of one.") from None
+
+    def _refs(self, items: Any) -> list[tuple[str, int]]:
+        """Outages as (kind, number), given one item or several."""
+        out = []
+        for item in (items,) if isinstance(items, Equipment) else items:
+            if not isinstance(item, Equipment) or item.study is not self:
+                raise StudyError(f"{item!r} is not equipment in this study, so it cannot be an outage.")
+            out.append(item._key)
+        return out
 
     def _named(self, kind: str) -> dict[str, list[int]]:
         """{name: [numbers]} for one kind."""
@@ -162,7 +171,7 @@ class Study:
 
     def find(self, text: str) -> list[Equipment]:
         """Equipment of any kind whose name contains the text. * and ? match anything."""
-        return [item for c in self._collections.values() for item in c.find(text)]
+        return [item for c in self._collections.values() if not issubclass(c._type, CaseBase) for item in c.find(text)]
 
     def check(self, what: Literal["power flow", "faults"] = "power flow") -> list[Problem]:
         """Look for missing or doubtful data."""
@@ -183,12 +192,7 @@ class Study:
                     tap_changers: bool = True) -> tuple[Any, ...]:
         if method not in _METHODS:
             raise StudyError(f"method should be one of {', '.join(map(repr, _METHODS))}.")
-        out = []
-        for item in (outages,) if isinstance(outages, Equipment) else outages:
-            if not isinstance(item, Equipment) or item.study is not self:
-                raise StudyError(f"{item!r} is not equipment in this study, so it cannot be an outage.")
-            out.append(item._key)
-        return (load_scale, generation_scale, out, (_METHODS[method], flat_start, max_iterations, tolerance_pu, q_limits, tap_changers))
+        return (load_scale, generation_scale, self._refs(outages), (_METHODS[method], flat_start, max_iterations, tolerance_pu, q_limits, tap_changers))
 
     def power_flow(self, *, load_scale: float = 1.0, generation_scale: float = 1.0, outages: Iterable[Equipment] = (),
                    method: Method = "newton", flat_start: bool = False, max_iterations: int = 50, tolerance_pu: float = 1e-6,

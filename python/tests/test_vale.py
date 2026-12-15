@@ -165,6 +165,61 @@ class Model(unittest.TestCase):
             study.copy().save()
 
 
+class Cases(unittest.TestCase):
+    def test_cases_run_like_the_same_request(self):
+        study = vale.sample("6-bus")
+        line, other = study.lines[1], study.lines[2]
+        peak = study.power_flow_cases.add("Peak", load_scale=1.15, outages=[other])
+        self.assertEqual(peak.run().losses_mw, study.power_flow(load_scale=1.15, outages=[other]).losses_mw)
+        mid = study.fault_cases.add("Mid-line", at=line.point(50), type="1LG", r_ohm=5, outages=other, from_power_flow=True, load_scale=0.5)
+        self.assertEqual(mid.type, "1LG-A")
+        self.assertEqual(mid.run().amps, study.fault(line.point(50), "1LG", r_ohm=5, outages=other, from_power_flow=True, load_scale=0.5).amps)
+        for at in (study.buses[3], line.open_end("from"), line.open_end("to"), line.point(20)):
+            mid.at = at
+            self.assertEqual(mid.at, at)
+            self.assertEqual(mid.run().place, str(at))
+
+    def test_cases_are_part_of_the_study(self):
+        study = vale.sample("6-bus")
+        line, other = study.lines[1], study.lines[2]
+        study.power_flow_cases.add("Peak", outages=[other, study.inverters[1]], method="dc")
+        study.fault_cases.add("Mid-line", line.point(50), outages=[other])
+        study.fault_cases.add("Bus", 3)
+        again = vale.from_text(study._core.to_text())
+        self.assertEqual(again._core.to_text(), study._core.to_text())
+        self.assertEqual(again.power_flow_cases["Peak"].values()["method"], "dc")
+        self.assertEqual(str(again.fault_cases["Mid-line"].at), str(line.point(50)))
+        self.assertEqual(len(study.fault_cases.table()), 2)
+        self.assertNotIn("Peak", [str(e) for e in study.find("*")])
+        study.buses[3].renumber(30)
+        self.assertEqual(study.fault_cases["Bus"].at.id, 30)
+        other.remove()
+        self.assertEqual([e.kind for e in study.power_flow_cases["Peak"].outages], ["inverter"])
+        line.remove()
+        self.assertEqual([c.name for c in study.fault_cases], ["Bus"])
+        study.power_flow_cases["Peak"].remove()
+        self.assertEqual(len(study.power_flow_cases), 0)
+
+    def test_bad_cases_are_refused(self):
+        study = vale.sample("6-bus")
+        study.fault_cases.add("One", 3)
+        study.fault_cases.add("Two", 3)
+        before = study._core.to_text()
+        for i, change in enumerate([
+            lambda: study.fault_cases.add("One", 3),
+            lambda: study.fault_cases.add("", 3),
+            lambda: study.fault_cases.add("Three", 99),
+            lambda: study.fault_cases.add("Three", study.lines[1]),
+            lambda: study.fault_cases.add("Three", 3, type="4LG"),
+            lambda: study.power_flow_cases.add("Three", outages=[study.buses[1]]),
+            lambda: study.power_flow_cases.add("Three", outages=["LINE"]),
+            lambda: setattr(study.fault_cases["Two"], "name", "One"),
+        ]):
+            with self.subTest(i), self.assertRaises(vale.StudyError):
+                change()
+        self.assertEqual(study._core.to_text(), before)
+
+
 class Solving(unittest.TestCase):
     def test_power_flow_balances(self):
         for name in ("6-bus", "14-bus"):

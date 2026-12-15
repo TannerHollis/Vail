@@ -1,5 +1,6 @@
 #include "study_fields.hpp"
 
+#include <vale/edit/study_edit.hpp>
 #include <vale/io/json.hpp>
 #include <vale/io/model_io.hpp>
 
@@ -22,7 +23,7 @@ using json::Object;
 using json::Value;
 
 constexpr const char* kFormat = "vale-study";
-constexpr int kVersion = 2;
+constexpr int kVersion = 3; // 2: everything in the model; 3: cases
 
 // ---------------------------------------------------------------------------
 
@@ -243,6 +244,23 @@ void check_references(const SystemStudyBundle& s) {
                                      " refers to a branch that is not in the file.");
         }
     }
+
+    unique_ids(s.cases.power_flow, "power flow case");
+    unique_ids(s.cases.fault, "fault case");
+    const auto check_outages = [&net](const study::Case& c) {
+        for (const Ref& out : c.outages) {
+            if (out.kind == Kind::Bus || !edit::exists(net, out)) {
+                throw std::runtime_error("Case \"" + c.name + "\" takes out equipment that is not in the file.");
+            }
+        }
+    };
+    for (const auto& c : s.cases.power_flow) check_outages(c);
+    for (const auto& c : s.cases.fault) {
+        check_outages(c);
+        if (!edit::exists(net, c.at())) {
+            throw std::runtime_error("Case \"" + c.name + "\" faults equipment that is not in the file.");
+        }
+    }
 }
 
 std::filesystem::path utf8_path(const std::string& p) {
@@ -251,9 +269,14 @@ std::filesystem::path utf8_path(const std::string& p) {
 
 } // namespace
 
+std::string JsonModelIO::to_json_string(const SystemStudyBundle& study) {
+    return to_json_string(study.network, study.relay_groups, study.cases);
+}
+
 std::string JsonModelIO::to_json_string(
     const NetworkModel& net,
-    const std::vector<protection::RelayGroup>& relays) {
+    const std::vector<protection::RelayGroup>& relays,
+    const study::Cases& cases) {
     std::string out = std::string("{\n  \"format\": \"") + kFormat + "\",\n  \"version\": " +
                       std::to_string(kVersion) + ",\n  \"base_mva\": ";
     json::write(out, Value{net.base_mva()});
@@ -270,7 +293,9 @@ std::string JsonModelIO::to_json_string(
     write_section(out, "ibrs", net.ibrs());
     write_section(out, "loads", net.loads());
     write_section(out, "shunts", net.shunts());
-    write_section(out, "relay_groups", relays, true);
+    write_section(out, "relay_groups", relays);
+    write_section(out, "power_flow_cases", cases.power_flow);
+    write_section(out, "fault_cases", cases.fault, true);
     out += "}\n";
     return out;
 }
@@ -324,6 +349,8 @@ SystemStudyBundle JsonModelIO::from_json_string(const std::string& json_text) {
     } else {
         r("relay_groups", s.relay_groups);
     }
+    r("power_flow_cases", s.cases.power_flow);
+    r("fault_cases", s.cases.fault);
     check_references(s);
     return s;
 }
@@ -331,9 +358,10 @@ SystemStudyBundle JsonModelIO::from_json_string(const std::string& json_text) {
 bool JsonModelIO::save_file(
     const std::string& filepath,
     const NetworkModel& net,
-    const std::vector<protection::RelayGroup>& relays) {
+    const std::vector<protection::RelayGroup>& relays,
+    const study::Cases& cases) {
     // Write beside the target and swap, so a failed save never destroys the previous file.
-    const std::string text = to_json_string(net, relays);
+    const std::string text = to_json_string(net, relays, cases);
     const auto target = utf8_path(filepath);
     auto temp = target;
     temp += ".tmp";

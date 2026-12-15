@@ -13,9 +13,16 @@ from .table import Table
 
 if TYPE_CHECKING:
     from .equipment import Bus, Line
+    from .results import Fault, PowerFlow
     from .study import Study
 
 T = TypeVar("T", bound="Equipment")
+
+FaultType = Literal["3LG", "2LG", "1LG", "LL", "3L", "2LG-BC", "2LG-CA", "2LG-AB", "1LG-A", "1LG-B", "1LG-C", "LL-BC", "LL-CA", "LL-AB"]
+Method = Literal["newton", "fast decoupled", "dc"]
+
+USUAL_PHASES = {"1LG": "1LG-A", "LL": "LL-BC", "2LG": "2LG-BC"}
+"""Fault types written without phases, and what they mean."""
 
 
 class Equipment:
@@ -48,8 +55,16 @@ class Equipment:
         return self.study._item(kind, number) if number else None
 
     def _set(self, field: str, value: Any) -> None:
-        self.study._core.set(self.kind, self.id, field, value)
+        self._set_all({field: value})
+
+    def _set_all(self, fields: dict[str, Any]) -> None:
+        self.study._core.set(self.kind, self.id, fields)
         self.study._changed()
+
+    @classmethod
+    def _stored(cls, study: Study, name: str, value: Any) -> dict[str, Any]:
+        """How one property is stored, for those that are not stored under their own name."""
+        return {name: value}
 
     def values(self) -> dict[str, Any]:
         """Every property and its value."""
@@ -118,16 +133,13 @@ class BusBase(Equipment):
 
     def renumber(self, number: int) -> None:
         """Give the bus another number. Everything connected to it follows."""
-        self.study._core.set("bus", self.id, "id", number)
+        self.study._core.set("bus", self.id, {"id": number})
         object.__setattr__(self, "id", operator.index(number))
         self.study._changed()
 
     def move_to(self, x: float, y: float) -> None:
         """Place the bus on the diagram. y increases downwards."""
-        with self.study.edit(f"Move {self}"):
-            self._set("pos_x", x)
-            self._set("pos_y", y)
-            self._set("has_pos", True)
+        self._set_all({"pos_x": x, "pos_y": y, "has_pos": True})
 
 
 @dataclass(frozen=True)
@@ -163,6 +175,83 @@ class LineBase(Equipment):
         return LinePoint(self, 0.0 if end == "from" else 100.0, True)  # type: ignore[arg-type]
 
 
+class CaseBase(Equipment):
+    """What power flow and fault cases have in common."""
+
+    __slots__ = ()
+
+    @property
+    def outages(self) -> list[Equipment]:
+        """Equipment out of service in this case."""
+        return [self.study._item(kind, id) for kind, id in self._get("outages")]
+
+    @outages.setter
+    def outages(self, value: Iterable[Equipment]) -> None:
+        self._set("outages", self.study._refs(value))
+
+    @classmethod
+    def _stored(cls, study: Study, name: str, value: Any) -> dict[str, Any]:
+        if name == "outages":
+            return {name: study._refs(value)}
+        if name == "at":
+            return _stored_place(study, value)
+        if name == "type":
+            return {name: USUAL_PHASES.get(value, value)}
+        return {name: value}
+
+    def _conditions(self) -> dict[str, Any]:
+        return {name: value for name, value in self.values().items() if name != "name"}
+
+
+class PowerFlowCaseBase(CaseBase):
+    __slots__ = ()
+
+    def run(self) -> PowerFlow:
+        """Solve it."""
+        return self.study.power_flow(**self._conditions())
+
+
+class FaultCaseBase(CaseBase):
+    __slots__ = ()
+
+    @property
+    def at(self) -> Bus | LinePoint:
+        """What is faulted: a bus, or a point on a line."""
+        where = self._get("where")
+        if where == "bus":
+            return self.study._item("bus", self._get("bus_id"))
+        line = self.study._item("line", self._get("line_id"))
+        if where == "line":
+            return LinePoint(line, self._get("percent"))
+        return line.open_end("from" if where == "from end open" else "to")
+
+    @at.setter
+    def at(self, value: Bus | LinePoint | int | str) -> None:
+        self._set_all(_stored_place(self.study, value))
+
+    @property
+    def type(self) -> FaultType:
+        """Type of fault, with its phases."""
+        return self._get("type")
+
+    @type.setter
+    def type(self, value: FaultType) -> None:
+        self._set("type", USUAL_PHASES.get(value, value))
+
+    def run(self) -> Fault:
+        """Solve it, with the voltages and currents it causes everywhere."""
+        return self.study.fault(**self._conditions())
+
+
+def _stored_place(study: Study, at: Any) -> dict[str, Any]:
+    if isinstance(at, LinePoint):
+        where = "line" if not at.open_end else "from end open" if at.percent == 0.0 else "to end open"
+        return {"where": where, "line_id": study._number("line", at.line), "percent": at.percent, "bus_id": 0}
+    if isinstance(at, Equipment) and at.kind == "line":
+        raise StudyError(f"Say where on {at}: use line.point(50) for the middle.")
+    return {"where": "bus", "bus_id": study._number("bus", at), "line_id": 0}
+
+
 class Collection(Generic[T]):
     """All equipment of one kind. Look items up by number or name: study.buses[3], study.lines["NORTH TIE"]."""
 
@@ -185,7 +274,7 @@ class Collection(Generic[T]):
             if name in self._links:
                 name, kind = self._links[name]
                 value = self.study._number(kind, value)
-            given[name] = value
+            given.update(self._type._stored(self.study, name, value))
         number = self.study._core.add(self._kind, given)
         self.study._changed()
         return self._type(self.study, number)
@@ -197,6 +286,8 @@ class Collection(Generic[T]):
         if name not in self._type._fields:
             close = difflib.get_close_matches(name, self._type._fields, 1, 0.5)
             raise StudyError(f"{self._type.__name__} has no property {name!r}." + (f" Did you mean {close[0]!r}?" if close else ""))
+        if issubclass(self._type, CaseBase) and name in ("at", "outages"):
+            return [getattr(item, name) for item in self]
         return self.study._core.column(self._kind, self._links[name][0] if name in self._links else name)
 
     def __len__(self) -> int:

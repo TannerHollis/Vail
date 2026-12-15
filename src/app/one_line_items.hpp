@@ -14,6 +14,7 @@
 #include <array>
 #include <map>
 #include <optional>
+#include <set>
 
 namespace vale::app {
 
@@ -25,6 +26,7 @@ struct DrawContext {
     const NetworkModel* network{nullptr};
     const powerflow::PowerFlowResult* results{nullptr};
     const shortcircuit::FaultResult* fault{nullptr};
+    std::set<Ref> outages; // out of service in the case the result is for
     FaultQuantity quantity{FaultQuantity::PhaseA};
     DiagramColors colors;
     std::map<Ref, int> lanes; // separates parallel branches between the same two buses
@@ -51,6 +53,7 @@ public:
 private:
     enum class Align { Left, Center, Right };
 
+    [[nodiscard]] bool live(bool in_service) const { return in_service && !ctx_.outages.contains(ref_); }
     void refresh_bus(const Bus& bus);
     void refresh_branch(const std::string& name, int from, int to, bool in_service, bool transformer);
     void refresh_transformer3(const Transformer3W& x);

@@ -175,12 +175,12 @@ void EquipmentItem::refresh() {
         case Kind::Bus: refresh_bus(net.bus_by_id(ref_.id)); break;
         case Kind::Line: {
             const auto* l = find_id(net.lines(), ref_.id);
-            refresh_branch(l->name, l->bus_from, l->bus_to, l->in_service, false);
+            refresh_branch(l->name, l->bus_from, l->bus_to, live(l->in_service), false);
             break;
         }
         case Kind::Transformer2W: {
             const auto* x = find_id(net.transformers_2w(), ref_.id);
-            refresh_branch(x->name, x->bus_primary, x->bus_secondary, x->in_service, true);
+            refresh_branch(x->name, x->bus_primary, x->bus_secondary, live(x->in_service), true);
             break;
         }
         case Kind::Transformer3W: refresh_transformer3(*find_id(net.transformers_3w(), ref_.id)); break;
@@ -288,7 +288,7 @@ void EquipmentItem::set_end_label(std::size_t slot, const QString& text, const s
 void EquipmentItem::refresh_transformer3(const Transformer3W& x) {
     const NetworkModel& net = *ctx_.network;
     color_ = ctx_.colors.voltage_color(net.bus_by_id(x.bus_primary).base_kv);
-    in_service_ = x.in_service;
+    in_service_ = live(x.in_service);
     const shortcircuit::Transformer3WContribution* currents = nullptr;
     if (ctx_.fault) currents = find_id(ctx_.fault->transformer3_contributions, x.id);
     const powerflow::Transformer3WPowerFlowResult* flows = nullptr;
@@ -318,7 +318,7 @@ void EquipmentItem::refresh_hanging() {
     const auto place = [&](const auto& e, const QString& rating) {
         const Bus& bus = net.bus_by_id(e.bus_id);
         color_ = ctx_.colors.voltage_color(bus.base_kv);
-        in_service_ = e.in_service;
+        in_service_ = live(e.in_service);
         const QPointF at = to_qt(diagram::bar_point(bus, e.graphic.offset));
         const QPointF out = bus.bar_vertical ? QPointF(e.graphic.side, 0) : QPointF(0, e.graphic.side);
         strokes_.moveTo(at);
