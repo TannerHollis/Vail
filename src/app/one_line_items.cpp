@@ -94,26 +94,15 @@ QString current_text(const DrawContext& ctx, const Seq012& pu, const Bus& bus) {
 
 /// Fault current leaving each end of a line or two-winding transformer.
 std::pair<QString, QString> fault_flow(const DrawContext& ctx, Ref ref, const Bus& from, const Bus& to) {
-    using shortcircuit::FaultLocationKind;
-    const auto& f = *ctx.fault;
-    const bool transformer = ref.kind == Kind::Transformer2W;
-    const bool faulted = !transformer && f.spec.location_kind != FaultLocationKind::Bus && f.spec.target_line_id == ref.id;
-    std::pair<QString, QString> text;
-    for (const auto& b : f.branch_contributions) {
-        if (b.is_transformer != transformer || b.branch_id != ref.id) continue;
-        text = {current_text(ctx, b.i_from_012_pu, from), current_text(ctx, b.i_to_012_pu, to)};
+    for (const auto& b : ctx.fault->branch_contributions) {
+        if (b.is_transformer != (ref.kind == Kind::Transformer2W) || b.branch_id != ref.id) continue;
+        const auto ends = shortcircuit::branch_end_currents(*ctx.fault, b);
+        const auto text = [&ctx](const std::optional<Seq012>& i, const Bus& bus) {
+            return i ? current_text(ctx, *i, bus) : QObject::tr("open");
+        };
+        return {text(ends.from, from), text(ends.to, to)};
     }
-    if (!faulted) return text;
-    if (f.spec.location_kind == FaultLocationKind::LineEndFrom) text.first = QObject::tr("open");
-    if (f.spec.location_kind == FaultLocationKind::LineEndTo) text.second = QObject::tr("open");
-    if (f.spec.location_kind == FaultLocationKind::SlidingLine) {
-        // The solver splits the line at the fault; the far half runs from the fault point to the second bus.
-        text.second.clear();
-        for (const auto& b : f.branch_contributions) {
-            if (!b.is_transformer && b.bus_from == f.effective_fault_bus_id) text.second = current_text(ctx, b.i_to_012_pu, to);
-        }
-    }
-    return text;
+    return {};
 }
 
 void add_ground(QPainterPath& path, QPointF at, QPointF out) {
@@ -302,13 +291,18 @@ void EquipmentItem::refresh_transformer3(const Transformer3W& x) {
     in_service_ = x.in_service;
     const shortcircuit::Transformer3WContribution* currents = nullptr;
     if (ctx_.fault) currents = find_id(ctx_.fault->transformer3_contributions, x.id);
+    const powerflow::Transformer3WPowerFlowResult* flows = nullptr;
+    if (ctx_.results) flows = find_id(ctx_.results->transformer3_results, x.id);
     const int buses[] = {x.bus_primary, x.bus_secondary, x.bus_tertiary};
     for (std::size_t i = 0; i < 3; ++i) {
         const Bus& b = net.bus_by_id(buses[i]);
         const auto path = diagram::route(diagram::bar_point(b, x.graphic.offsets[i]), b.bar_vertical, x.graphic.center,
                                          !b.bar_vertical, {});
         strokes_.addPath(polyline(path));
-        set_end_label(i + 1, currents ? current_text(ctx_, currents->i_012_pu[i], b) : QString(), path, true);
+        QString text;
+        if (currents) text = current_text(ctx_, currents->i_012_pu[i], b);
+        if (flows) text = power_text(flows->s_mva[i].real(), flows->s_mva[i].imag());
+        set_end_label(i + 1, text, path, true);
     }
     const QPointF c = to_qt(x.graphic.center);
     for (const QPointF d : {QPointF(-6, -4), QPointF(6, -4), QPointF(0, 6)}) {

@@ -3,6 +3,7 @@
 #include <vale/core/network.hpp>
 #include <vale/core/types.hpp>
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -57,6 +58,12 @@ struct BranchPowerFlowResult {
     Real loading_pct{0.0};
 };
 
+/// Power into each winding from its bus, ordered primary, secondary, tertiary.
+struct Transformer3WPowerFlowResult {
+    int id{0};
+    std::array<Complex, 3> s_mva{};
+};
+
 struct PowerFlowResult {
     bool converged{false};
     int iterations{0};
@@ -70,6 +77,7 @@ struct PowerFlowResult {
     Real total_loss_mw{0.0};
     std::vector<BusPowerFlowResult> bus_results;
     std::vector<BranchPowerFlowResult> branch_results;
+    std::vector<Transformer3WPowerFlowResult> transformer3_results;
 };
 
 class PowerFlowSolver {

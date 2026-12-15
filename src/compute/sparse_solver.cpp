@@ -3,132 +3,181 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
+#include <set>
 #include <thread>
 #include <unordered_map>
 
 namespace vale::compute {
 
+namespace {
+
+/// Order in which to eliminate unknowns: always the one with the fewest remaining neighbours. Eliminating one joins its
+/// neighbours to each other, which is exactly the fill it would create.
+std::vector<std::size_t> minimum_degree_order(std::size_t n, const std::vector<int>& row_ptr, const std::vector<int>& col_idx) {
+    std::vector<std::vector<std::size_t>> adjacent(n); // sorted
+    for (std::size_t i = 0; i < n; ++i) {
+        for (int k = row_ptr[i]; k < row_ptr[i + 1]; ++k) {
+            const auto j = static_cast<std::size_t>(col_idx[static_cast<std::size_t>(k)]);
+            if (i == j) continue;
+            adjacent[i].push_back(j);
+            adjacent[j].push_back(i);
+        }
+    }
+    std::set<std::pair<std::size_t, std::size_t>> queue; // degree, unknown
+    for (std::size_t i = 0; i < n; ++i) {
+        auto& a = adjacent[i];
+        std::sort(a.begin(), a.end());
+        a.erase(std::unique(a.begin(), a.end()), a.end());
+        queue.emplace(a.size(), i);
+    }
+
+    std::vector<std::size_t> order;
+    order.reserve(n);
+    std::vector<std::size_t> joined;
+    while (!queue.empty()) {
+        const std::size_t v = queue.begin()->second;
+        queue.erase(queue.begin());
+        order.push_back(v);
+        const std::vector<std::size_t> neighbours = std::move(adjacent[v]);
+        for (const std::size_t u : neighbours) {
+            queue.erase({adjacent[u].size(), u});
+            joined.clear();
+            std::set_union(adjacent[u].begin(), adjacent[u].end(), neighbours.begin(), neighbours.end(), std::back_inserter(joined));
+            std::erase_if(joined, [&](std::size_t w) { return w == u || w == v; });
+            adjacent[u] = joined;
+            queue.emplace(joined.size(), u);
+        }
+    }
+    return order;
+}
+
+} // namespace
+
+// Left-looking factorization (Gilbert and Peierls). Each column of A is solved against the columns of L found so far; a
+// depth-first search through L first finds which of them matter.
 template <typename Scalar>
 bool SparseLUSolver<Scalar>::factorize(const SparseMatrixCSR<Scalar>& matrix, Real pivot_tol) {
     n_ = matrix.rows;
     factorized_ = false;
-    if (n_ == 0 || matrix.rows != matrix.cols) {
-        return false;
-    }
+    if (n_ == 0 || matrix.rows != matrix.cols) return false;
 
-    perm_.resize(n_);
-    for (std::size_t i = 0; i < n_; ++i) perm_[i] = i;
+    constexpr auto kNone = static_cast<std::size_t>(-1);
+    // Keep the diagonal as pivot unless it is far smaller than the largest candidate. This preserves the ordering.
+    constexpr Real kDiagonalPreference = 1e-3;
 
-    // Convert CSR into mutable sparse rows for Gilbert-Peierls / Sparse Gaussian Elimination with partial pivoting
-    std::vector<std::map<std::size_t, Scalar>> work_rows(n_);
+    std::vector<std::vector<std::pair<std::size_t, Scalar>>> columns(n_);
     for (std::size_t i = 0; i < n_; ++i) {
         for (int k = matrix.row_ptr[i]; k < matrix.row_ptr[i + 1]; ++k) {
-            const auto col = static_cast<std::size_t>(matrix.col_idx[static_cast<std::size_t>(k)]);
-            const Scalar val = matrix.values[static_cast<std::size_t>(k)];
-            if (std::abs(val) > 0.0) {
-                work_rows[i][col] = val;
-            }
+            const auto at = static_cast<std::size_t>(k);
+            columns[static_cast<std::size_t>(matrix.col_idx[at])].emplace_back(i, matrix.values[at]);
         }
     }
 
-    l_rows_.assign(n_, {});
-    u_rows_.assign(n_, {});
+    column_at_ = minimum_degree_order(n_, matrix.row_ptr, matrix.col_idx);
+    row_position_.assign(n_, kNone);
+    lower_ = {};
+    upper_ = {};
     u_diag_.assign(n_, Scalar{1});
 
+    std::vector<Scalar> x(n_, Scalar{0});     // the current column, by original row
+    std::vector<std::size_t> seen(n_, kNone); // last column in which each row was reached
+    std::vector<std::size_t> finished;        // rows reached, each before the rows that lead to it
+    std::vector<std::pair<std::size_t, std::size_t>> stack; // row, next entry of its L column to follow
+
     for (std::size_t k = 0; k < n_; ++k) {
-        // Partial pivoting: find row p >= k with largest |A(p, k)| (preferring sparser rows on ties)
-        std::size_t best_p = k;
-        Real max_abs = 0.0;
-        for (std::size_t p = k; p < n_; ++p) {
-            auto it = work_rows[p].find(k);
-            if (it != work_rows[p].end()) {
-                const Real v_abs = std::abs(it->second);
-                if (v_abs > max_abs) {
-                    max_abs = v_abs;
-                    best_p = p;
+        const std::size_t column = column_at_[k];
+
+        // Until the end, L holds original row numbers.
+        finished.clear();
+        const auto visit = [&](std::size_t row) {
+            seen[row] = k;
+            const std::size_t position = row_position_[row];
+            stack.emplace_back(row, position == kNone ? 0 : lower_.start[position]);
+        };
+        for (const auto& entry : columns[column]) {
+            if (seen[entry.first] == k) continue;
+            visit(entry.first);
+            while (!stack.empty()) {
+                const std::size_t row = stack.back().first;
+                const std::size_t position = row_position_[row];
+                const std::size_t end = position == kNone ? 0 : lower_.start[position + 1];
+                std::size_t next = stack.back().second;
+                while (next < end && seen[lower_.row[next]] == k) ++next;
+                if (next < end) {
+                    stack.back().second = next + 1;
+                    visit(lower_.row[next]);
+                } else {
+                    finished.push_back(row);
+                    stack.pop_back();
                 }
             }
         }
 
-        if (max_abs < pivot_tol) {
-            return false; // Singular or numerically rank-deficient matrix
+        for (const auto& [row, value] : columns[column]) x[row] += value;
+        for (auto it = finished.rbegin(); it != finished.rend(); ++it) {
+            const std::size_t position = row_position_[*it];
+            if (position == kNone) continue;
+            const Scalar value = x[*it];
+            if (value == Scalar{0}) continue;
+            upper_.row.push_back(position);
+            upper_.value.push_back(value);
+            for (std::size_t e = lower_.start[position]; e < lower_.start[position + 1]; ++e) x[lower_.row[e]] -= lower_.value[e] * value;
         }
+        upper_.start.push_back(upper_.row.size());
 
-        if (best_p != k) {
-            std::swap(work_rows[k], work_rows[best_p]);
-            std::swap(l_rows_[k], l_rows_[best_p]);
-            std::swap(perm_[k], perm_[best_p]);
+        std::size_t pivot_row = kNone;
+        Real largest = 0.0;
+        for (const std::size_t row : finished) {
+            if (row_position_[row] != kNone) continue;
+            const Real size = std::abs(x[row]);
+            if (size > largest) {
+                largest = size;
+                pivot_row = row;
+            }
         }
+        if (!(largest >= pivot_tol)) return false; // singular, or so close that the answer would mean nothing
+        if (row_position_[column] == kNone && std::abs(x[column]) >= std::max(pivot_tol, kDiagonalPreference * largest)) pivot_row = column;
 
-        const Scalar pivot = work_rows[k][k];
+        const Scalar pivot = x[pivot_row];
         u_diag_[k] = pivot;
-        const Scalar inv_pivot = Scalar{1} / pivot;
-
-        // Extract upper-triangular row k (columns > k)
-        u_rows_[k].reserve(work_rows[k].size());
-        for (const auto& [col, val] : work_rows[k]) {
-            if (col > k && std::abs(val) > 1e-16) {
-                u_rows_[k].emplace_back(col, val);
+        row_position_[pivot_row] = k;
+        for (const std::size_t row : finished) {
+            if (row_position_[row] == kNone && x[row] != Scalar{0}) {
+                lower_.row.push_back(row);
+                lower_.value.push_back(x[row] / pivot);
             }
+            x[row] = Scalar{0};
         }
-
-        // Eliminate column k in rows i > k that have a non-zero at column k
-        for (std::size_t i = k + 1; i < n_; ++i) {
-            auto it = work_rows[i].find(k);
-            if (it == work_rows[i].end()) continue;
-
-            const Scalar factor = it->second * inv_pivot;
-            work_rows[i].erase(it);
-            if (std::abs(factor) <= 1e-16) continue;
-
-            l_rows_[i].emplace_back(k, factor);
-
-            for (const auto& [u_col, u_val] : u_rows_[k]) {
-                Scalar& target = work_rows[i][u_col];
-                target -= factor * u_val;
-                if (std::abs(target) <= 1e-16) {
-                    work_rows[i].erase(u_col);
-                }
-            }
-        }
-        work_rows[k].clear();
+        lower_.start.push_back(lower_.row.size());
     }
 
+    for (std::size_t& row : lower_.row) row = row_position_[row];
     factorized_ = true;
     return true;
 }
 
 template <typename Scalar>
 std::vector<Scalar> SparseLUSolver<Scalar>::solve(const std::vector<Scalar>& rhs) const {
-    if (!factorized_ || rhs.size() != n_) {
-        return std::vector<Scalar>(n_, Scalar{0});
-    }
+    std::vector<Scalar> out(n_, Scalar{0});
+    if (!factorized_ || rhs.size() != n_) return out;
 
     std::vector<Scalar> x(n_);
-    for (std::size_t i = 0; i < n_; ++i) {
-        x[i] = rhs[perm_[i]];
+    for (std::size_t i = 0; i < n_; ++i) x[row_position_[i]] = rhs[i];
+
+    const auto eliminate = [&x](const Factor& factor, std::size_t k) {
+        const Scalar value = x[k];
+        if (value == Scalar{0}) return;
+        for (std::size_t e = factor.start[k]; e < factor.start[k + 1]; ++e) x[factor.row[e]] -= factor.value[e] * value;
+    };
+    for (std::size_t k = 0; k < n_; ++k) eliminate(lower_, k);
+    for (std::size_t k = n_; k-- > 0;) {
+        x[k] /= u_diag_[k];
+        eliminate(upper_, k);
     }
 
-    // Forward substitution: L * y = P * b
-    for (std::size_t i = 0; i < n_; ++i) {
-        Scalar sum = x[i];
-        for (const auto& [col, l_val] : l_rows_[i]) {
-            sum -= l_val * x[col];
-        }
-        x[i] = sum;
-    }
-
-    // Backward substitution: U * x = y
-    for (std::size_t ii = 0; ii < n_; ++ii) {
-        const std::size_t i = n_ - 1 - ii;
-        Scalar sum = x[i];
-        for (const auto& [col, u_val] : u_rows_[i]) {
-            sum -= u_val * x[col];
-        }
-        x[i] = sum / u_diag_[i];
-    }
-
-    return x;
+    for (std::size_t k = 0; k < n_; ++k) out[column_at_[k]] = x[k];
+    return out;
 }
 
 template <typename Scalar>
@@ -337,63 +386,60 @@ void NetworkAdmittanceBuilder::stamp_zero_sequence_lines_with_mutuals(
         builder.add(*i_to, *i_to, y_sh_t);
     }
 
-    // Check if there are any active mutual couplings
-    if (net.mutuals().empty()) {
-        for (const auto* line : active_lines) {
-            auto i_from = net.bus_index(line->bus_from);
-            auto i_to = net.bus_index(line->bus_to);
-            if (!i_from || !i_to) continue;
-            Complex y_ser{}, y_sh_f{}, y_sh_t{};
-            NetworkModel::compute_line_pi_params(*line, 0, y_ser, y_sh_f, y_sh_t);
-            builder.add(*i_from, *i_from, y_ser);
-            builder.add(*i_to, *i_to, y_ser);
-            builder.add(*i_from, *i_to, -y_ser);
-            builder.add(*i_to, *i_from, -y_ser);
-        }
-        return;
-    }
-
-    // Build branch impedance matrix Z_0_branch (m x m) and invert coupled blocks
-    std::vector<Complex> z_branch(m * m, Complex{0.0, 0.0});
-    for (std::size_t idx = 0; idx < m; ++idx) {
-        Complex y_ser{}, y_sh_f{}, y_sh_t{};
-        NetworkModel::compute_line_pi_params(*active_lines[idx], 0, y_ser, y_sh_f, y_sh_t);
-        z_branch[idx * m + idx] = Complex{1.0, 0.0} / y_ser;
-    }
-
+    // Sort the lines into groups that are coupled to each other, directly or through other lines. Most are alone.
+    std::vector<std::size_t> parent(m);
+    for (std::size_t i = 0; i < m; ++i) parent[i] = i;
+    const auto group_of = [&parent](std::size_t i) {
+        while (parent[i] != i) i = parent[i] = parent[parent[i]];
+        return i;
+    };
+    struct Coupling { std::size_t a; std::size_t b; Complex z; };
+    std::unordered_map<std::size_t, std::vector<Coupling>> couplings; // by group
+    std::vector<Coupling> active;
     for (const auto& mut : net.mutuals()) {
-        auto it1 = line_id_to_local.find(mut.line1_id);
-        auto it2 = line_id_to_local.find(mut.line2_id);
-        if (it1 == line_id_to_local.end() || it2 == line_id_to_local.end()) continue;
-        const std::size_t k1 = it1->second;
-        const std::size_t k2 = it2->second;
-        if (k1 == k2) continue;
-
-        z_branch[k1 * m + k2] += mut.zm0_pu();
-        z_branch[k2 * m + k1] += mut.zm0_pu();
+        const auto it1 = line_id_to_local.find(mut.line1_id);
+        const auto it2 = line_id_to_local.find(mut.line2_id);
+        if (it1 == line_id_to_local.end() || it2 == line_id_to_local.end() || it1->second == it2->second) continue;
+        active.push_back({it1->second, it2->second, mut.zm0_pu()});
+        parent[group_of(it1->second)] = group_of(it2->second);
     }
+    for (const Coupling& c : active) couplings[group_of(c.a)].push_back(c);
+    std::unordered_map<std::size_t, std::vector<std::size_t>> groups;
+    for (std::size_t i = 0; i < m; ++i) groups[group_of(i)].push_back(i);
 
-    // Invert Z_branch to get Y_branch = Z_branch^-1
-    const std::vector<Complex> y_branch = invert_dense_complex(m, std::move(z_branch));
-
-    // Stamp Y_bus_0 = A * Y_branch * A^T where A is the bus-branch incidence matrix
-    for (std::size_t p = 0; p < m; ++p) {
-        auto i_p = net.bus_index(active_lines[p]->bus_from);
-        auto j_p = net.bus_index(active_lines[p]->bus_to);
-        if (!i_p || !j_p) continue;
-
-        for (std::size_t q = 0; q < m; ++q) {
-            const Complex y_pq = y_branch[p * m + q];
-            if (std::abs(y_pq) < 1e-15) continue;
-
-            auto i_q = net.bus_index(active_lines[q]->bus_from);
-            auto j_q = net.bus_index(active_lines[q]->bus_to);
-            if (!i_q || !j_q) continue;
-
-            builder.add(*i_p, *i_q, y_pq);
-            builder.add(*j_p, *j_q, y_pq);
-            builder.add(*i_p, *j_q, -y_pq);
-            builder.add(*j_p, *i_q, -y_pq);
+    // Stamp A * Z^-1 * A^T for each group, where A is its bus-branch incidence matrix
+    for (const auto& [group, lines] : groups) {
+        const std::size_t size = lines.size();
+        std::vector<Complex> z(size * size, Complex{0.0, 0.0});
+        for (std::size_t i = 0; i < size; ++i) {
+            Complex y_ser{}, y_sh_f{}, y_sh_t{};
+            NetworkModel::compute_line_pi_params(*active_lines[lines[i]], 0, y_ser, y_sh_f, y_sh_t);
+            z[i * size + i] = Complex{1.0, 0.0} / y_ser;
+        }
+        if (const auto found = couplings.find(group); found != couplings.end()) {
+            const auto local = [&lines = lines](std::size_t line) { // the group's lines are in ascending order
+                return static_cast<std::size_t>(std::lower_bound(lines.begin(), lines.end(), line) - lines.begin());
+            };
+            for (const Coupling& c : found->second) {
+                z[local(c.a) * size + local(c.b)] += c.z;
+                z[local(c.b) * size + local(c.a)] += c.z;
+            }
+        }
+        const std::vector<Complex> y = invert_dense_complex(size, std::move(z));
+        for (std::size_t p = 0; p < size; ++p) {
+            const auto i_p = net.bus_index(active_lines[lines[p]]->bus_from);
+            const auto j_p = net.bus_index(active_lines[lines[p]]->bus_to);
+            if (!i_p || !j_p) continue;
+            for (std::size_t q = 0; q < size; ++q) {
+                const auto i_q = net.bus_index(active_lines[lines[q]]->bus_from);
+                const auto j_q = net.bus_index(active_lines[lines[q]]->bus_to);
+                if (!i_q || !j_q) continue;
+                const Complex y_pq = y[p * size + q];
+                builder.add(*i_p, *i_q, y_pq);
+                builder.add(*j_p, *j_q, y_pq);
+                builder.add(*i_p, *j_q, -y_pq);
+                builder.add(*j_p, *i_q, -y_pq);
+            }
         }
     }
 }

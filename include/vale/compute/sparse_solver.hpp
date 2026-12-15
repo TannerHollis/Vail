@@ -93,13 +93,14 @@ private:
     std::vector<std::map<int, Scalar>> row_maps_;
 };
 
-/// Sparse Direct LU Solver with partial pivoting and multi-threaded Multi-RHS solve (for Z_bus extraction).
+/// Sparse direct LU solver. Columns are taken in minimum-degree order to keep the factors sparse, and each one costs
+/// only as much as the non-zeros it touches, so networks of many thousands of buses solve quickly.
 template <typename Scalar>
 class SparseLUSolver {
 public:
     SparseLUSolver() = default;
 
-    /// Factorize P * A = L * U. Returns true if non-singular.
+    /// Factorize P * A * Q = L * U. Returns true if non-singular.
     bool factorize(const SparseMatrixCSR<Scalar>& matrix, Real pivot_tol = 1e-12);
 
     /// Solve A * x = b for a single right-hand side vector.
@@ -116,10 +117,16 @@ public:
 private:
     std::size_t n_{0};
     bool factorized_{false};
-    std::vector<std::size_t> perm_;
-    // Sparse row storage for L (unit lower triangular) and U (upper triangular)
-    std::vector<std::vector<std::pair<std::size_t, Scalar>>> l_rows_;
-    std::vector<std::vector<std::pair<std::size_t, Scalar>>> u_rows_;
+    /// One triangular factor, stored by column without its diagonal.
+    struct Factor {
+        std::vector<std::size_t> start{0};
+        std::vector<std::size_t> row;
+        std::vector<Scalar> value;
+    };
+    std::vector<std::size_t> row_position_;  // position of each original row
+    std::vector<std::size_t> column_at_;     // original column at each position
+    Factor lower_; // unit diagonal
+    Factor upper_;
     std::vector<Scalar> u_diag_;
 };
 

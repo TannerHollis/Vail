@@ -154,6 +154,46 @@ int apply_sliding_or_line_end_topology(
     return spec.target_bus_id;
 }
 
+/// Which buses are connected to a generator in service.
+std::vector<bool> energized_buses(const NetworkModel& net, int exclude_line_id) {
+    const std::size_t n = net.buses().size();
+    std::vector<std::vector<std::size_t>> joined(n);
+    const auto join = [&](int a, int b) {
+        const auto i = net.bus_index(a);
+        const auto j = net.bus_index(b);
+        if (!i || !j) return;
+        joined[*i].push_back(*j);
+        joined[*j].push_back(*i);
+    };
+    for (const auto& l : net.lines()) {
+        if (l.in_service && l.id != exclude_line_id && l.breaker_from_closed[0] && l.breaker_to_closed[0]) join(l.bus_from, l.bus_to);
+    }
+    for (const auto& x : net.transformers_2w()) {
+        if (x.in_service) join(x.bus_primary, x.bus_secondary);
+    }
+    for (const auto& x : net.transformers_3w()) {
+        if (!x.in_service) continue;
+        join(x.bus_primary, x.bus_secondary);
+        join(x.bus_primary, x.bus_tertiary);
+    }
+    std::vector<bool> energized(n, false);
+    std::vector<std::size_t> pending;
+    const auto reach = [&](std::size_t i) {
+        if (energized[i]) return;
+        energized[i] = true;
+        pending.push_back(i);
+    };
+    for (const auto& g : net.generators()) {
+        if (const auto i = net.bus_index(g.bus_id); g.in_service && i) reach(*i);
+    }
+    while (!pending.empty()) {
+        const std::size_t i = pending.back();
+        pending.pop_back();
+        for (const std::size_t j : joined[i]) reach(j);
+    }
+    return energized;
+}
+
 PhaseABC to_amps(const PhaseABC& pu, Real s_base, Real kv) noexcept {
     return {units::pu_to_amps(pu.a, s_base, kv), units::pu_to_amps(pu.b, s_base, kv), units::pu_to_amps(pu.c, s_base, kv)};
 }
@@ -296,38 +336,23 @@ void compute_branch_contributions(
     std::vector<Complex> i0_series_line(m, Complex{0.0, 0.0});
 
     if (m > 0) {
-        // Build and invert Z0_branch (m x m) to get exact mutually-coupled zero-sequence series currents
-        std::vector<Complex> z0_mat(m * m, Complex{0.0, 0.0});
+        // Solve Z0_branch * I0_series = dV0_line for the exact mutually-coupled zero-sequence series currents
+        compute::SparseMatrixBuilder<Complex> z0_builder(m, m);
+        std::vector<Complex> dv0(m, Complex{0.0, 0.0});
         for (std::size_t idx = 0; idx < m; ++idx) {
             Complex y_ser{}, y_sh_f{}, y_sh_t{};
             NetworkModel::compute_line_pi_params(*active_lines[idx], 0, y_ser, y_sh_f, y_sh_t);
-            z0_mat[idx * m + idx] = Complex{1.0, 0.0} / y_ser;
+            z0_builder.add(idx, idx, Complex{1.0, 0.0} / y_ser);
+            const auto i_f = net.bus_index(active_lines[idx]->bus_from);
+            const auto i_t = net.bus_index(active_lines[idx]->bus_to);
+            if (i_f && i_t) dv0[idx] = bus_states[*i_f].v_012_pu.v0 - bus_states[*i_t].v_012_pu.v0;
         }
         for (const auto& mut : net.mutuals()) {
-            auto it1 = line_to_active_idx.find(mut.line1_id);
-            auto it2 = line_to_active_idx.find(mut.line2_id);
-            if (it1 == line_to_active_idx.end() || it2 == line_to_active_idx.end()) continue;
-            const std::size_t k1 = it1->second;
-            const std::size_t k2 = it2->second;
-            if (k1 == k2) continue;
-            z0_mat[k1 * m + k2] += mut.zm0_pu();
-            z0_mat[k2 * m + k1] += mut.zm0_pu();
-        }
-
-        // Solve Z0_mat * I0_series = dV0_line
-        compute::SparseMatrixBuilder<Complex> z0_builder(m, m);
-        std::vector<Complex> dv0(m, Complex{0.0, 0.0});
-        for (std::size_t r = 0; r < m; ++r) {
-            auto i_f = net.bus_index(active_lines[r]->bus_from);
-            auto i_t = net.bus_index(active_lines[r]->bus_to);
-            if (i_f && i_t) {
-                dv0[r] = bus_states[*i_f].v_012_pu.v0 - bus_states[*i_t].v_012_pu.v0;
-            }
-            for (std::size_t c = 0; c < m; ++c) {
-                if (std::abs(z0_mat[r * m + c]) > 1e-15) {
-                    z0_builder.add(r, c, z0_mat[r * m + c]);
-                }
-            }
+            const auto it1 = line_to_active_idx.find(mut.line1_id);
+            const auto it2 = line_to_active_idx.find(mut.line2_id);
+            if (it1 == line_to_active_idx.end() || it2 == line_to_active_idx.end() || it1->second == it2->second) continue;
+            z0_builder.add(it1->second, it2->second, mut.zm0_pu());
+            z0_builder.add(it2->second, it1->second, mut.zm0_pu());
         }
         compute::SparseLUSolver<Complex> lu0;
         if (lu0.factorize(z0_builder.build())) {
@@ -481,6 +506,17 @@ void compute_branch_contributions(
 
 } // namespace
 
+BranchEndCurrents branch_end_currents(const FaultResult& fault, const BranchFaultContribution& branch) {
+    BranchEndCurrents ends{branch.i_from_012_pu, branch.i_to_012_pu};
+    if (branch.is_transformer || fault.spec.target_line_id != branch.branch_id) return ends;
+    switch (fault.spec.location_kind) {
+        case FaultLocationKind::LineEndFrom: ends.from.reset(); break;
+        case FaultLocationKind::LineEndTo: ends.to.reset(); break;
+        default: break;
+    }
+    return ends;
+}
+
 FaultResult ShortCircuitSolver::simulate_fault(
     const NetworkModel& net,
     const FaultSpec& spec,
@@ -619,6 +655,8 @@ FaultResult ShortCircuitSolver::simulate_fault(
 
     // Iterative loop if IEEE 2800 Inverter-Based Resources (IBRs) are active
     const bool has_ibrs = options.include_ibr_contributions && !work_net.ibrs().empty();
+    // Inverters follow the voltage of the grid. Cut off from every generator, they have none to follow and shut down.
+    const std::vector<bool> energized = has_ibrs ? energized_buses(work_net, spec.outage_line_id) : std::vector<bool>{};
     const int max_iters = has_ibrs ? std::max(1, options.max_ibr_iterations) : 1;
 
     std::vector<Complex> dv1_ibr(n, Complex{0.0, 0.0});
@@ -646,7 +684,7 @@ FaultResult ShortCircuitSolver::simulate_fault(
         for (const auto& ibr : work_net.ibrs()) {
             if (!ibr.in_service) continue;
             auto b_idx = work_net.bus_index(ibr.bus_id);
-            if (!b_idx) continue;
+            if (!b_idx || !energized[*b_idx]) continue;
 
             const Complex v1_term = v1_post[*b_idx];
             const Complex v2_term = v2_post[*b_idx];
@@ -665,17 +703,22 @@ FaultResult ShortCircuitSolver::simulate_fault(
                 : 0.0;
 
             Real ip1_pu = 0.0;
+            Complex already_flowing{0.0, 0.0};
             if (options.pre_fault == PreFaultCondition::PowerFlow) {
                 const Real i_rem_sq = std::max(0.0, i_max_sys * i_max_sys - (iq1_pu + iq2_pu) * (iq1_pu + iq2_pu));
                 const Real ip1_nom = (ibr.p_mw / s_base) / std::max(0.5, v1_mag);
                 ip1_pu = std::min(ip1_nom, std::sqrt(i_rem_sq));
+                // The solved voltages already include its normal output, so only the change is injected.
+                const Complex v_before = v1_pre[*b_idx];
+                const Real before_mag = std::max(0.5, std::abs(v_before));
+                already_flowing = (ibr.p_mw / s_base) / before_mag * (v_before / before_mag);
             }
 
             // I1 = (Ip1 - j*Iq1) aligned with terminal positive-sequence voltage phasor
             const Complex i1 = Complex{ip1_pu, -iq1_pu} * v1_unit;
             // Negative sequence reactive current opposes V2
             const Complex i2 = Complex{0.0, iq2_pu} * v2_unit;
-            i1_ibr_inj[*b_idx] += i1;
+            i1_ibr_inj[*b_idx] += i1 - already_flowing;
             i2_ibr_inj[*b_idx] += i2;
 
             SourceContribution c{};

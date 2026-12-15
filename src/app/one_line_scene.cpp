@@ -880,12 +880,10 @@ void OneLineScene::place(QPointF pos) {
         });
     };
     switch (tool_) {
-        case Tool::Generator: {
-            Generator e{};
-            e.xd_sub_pu = e.xd_tran_pu = e.xd_sync_pu = e.x2_pu = e.x0_pu = 0.0; // no invented data
-            attach(tr("Add Generator"), e, "G", Kind::Generator, [](NetworkModel& n, const Generator& x) { return n.add_generator(x); });
+        case Tool::Generator:
+            attach(tr("Add Generator"), edit::blank_generator(), "G", Kind::Generator,
+                   [](NetworkModel& n, const Generator& x) { return n.add_generator(x); });
             break;
-        }
         case Tool::Inverter:
             attach(tr("Add Inverter"), InverterBasedResource{}, "INV", Kind::Inverter,
                    [](NetworkModel& n, const InverterBasedResource& x) { return n.add_ibr(x); });
@@ -950,8 +948,7 @@ void OneLineScene::place_branch_point(QPointF pos) {
     const std::array<int, 3> ends{chosen_buses_[0], chosen_buses_[1], chosen_buses_[2]};
     cancel_placement();
     create(tr("Add Three-Winding Transformer"), [ends](Study& s) {
-        Transformer3W x{};
-        x.z1_p_pu = x.z1_s_pu = x.z1_t_pu = x.z0_p_pu = x.z0_s_pu = x.z0_t_pu = {};
+        Transformer3W x = edit::blank_transformer3();
         x.bus_primary = ends[0];
         x.bus_secondary = ends[1];
         x.bus_tertiary = ends[2];
@@ -996,8 +993,7 @@ void OneLineScene::finish_branch(const Bus& to, QPointF pos) {
 
     if (line) {
         create(tr("Add Line"), [=](Study& s) {
-            TransmissionLine l{};
-            l.x1_pu = l.x2_pu = l.x0_pu = 0.0; // no invented data
+            TransmissionLine l = edit::blank_line();
             l.name = "Line " + std::to_string(a) + "-" + std::to_string(b);
             l.bus_from = a;
             l.bus_to = b;
@@ -1010,9 +1006,7 @@ void OneLineScene::finish_branch(const Bus& to, QPointF pos) {
         });
     } else {
         create(tr("Add Transformer"), [=](Study& s) {
-            Transformer2W x{};
-            x.x1_pu = x.x0_pu = 0.0;
-            x.mva_base = s.network.base_mva();
+            Transformer2W x = edit::blank_transformer(s.network.base_mva());
             x.bus_primary = a;
             x.bus_secondary = b;
             x.graphic = g;

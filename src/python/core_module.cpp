@@ -1,0 +1,1005 @@
+// vale._core: the C++ model and solvers, as plain Python values. The friendly interface is in python/vale.
+//
+// Uses only Python's stable ABI. Every study passed to a solver is copied first, so the interpreter lock can be
+// released while solving.
+
+#include <Python.h>
+
+#include <io/study_fields.hpp>
+#include <vale/core/benchmarks.hpp>
+#include <vale/edit/study_edit.hpp>
+#include <vale/powerflow/power_flow_solver.hpp>
+#include <vale/shortcircuit/short_circuit_solver.hpp>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstring>
+#include <exception>
+#include <functional>
+#include <memory>
+#include <thread>
+#include <type_traits>
+#include <unordered_map>
+
+using namespace vale;
+using edit::Study;
+
+namespace {
+
+PyObject* g_error = nullptr; // vale.StudyError
+
+/// Thrown when a Python exception is already set.
+struct PythonError {};
+
+/// Problem with the user's data; becomes vale.StudyError.
+struct StudyError : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+struct Release {
+    void operator()(PyObject* o) const { Py_XDECREF(o); }
+};
+using Owned = std::unique_ptr<PyObject, Release>;
+
+/// Take ownership of a new reference, or report the failure that produced none.
+Owned own(PyObject* o) {
+    if (!o) throw PythonError{};
+    return Owned(o);
+}
+
+// --- C++ to Python ----------------------------------------------------------
+
+Owned to_py(bool v) { return own(PyBool_FromLong(v)); }
+Owned to_py(int v) { return own(PyLong_FromLong(v)); }
+Owned to_py(Real v) { return own(PyFloat_FromDouble(v)); }
+Owned to_py(const char* v) { return own(PyUnicode_FromString(v)); }
+Owned to_py(const std::string& v) {
+    // Files can hold names in another encoding; show those rather than fail.
+    return own(PyUnicode_DecodeUTF8(v.data(), static_cast<Py_ssize_t>(v.size()), "replace"));
+}
+Owned to_py(Complex v) { return own(PyComplex_FromDoubles(v.real(), v.imag())); }
+Owned to_py(Owned v) { return v; }
+Owned to_py(const Seq012& v);
+
+template <class... T>
+Owned tuple(T&&... items) {
+    Owned t = own(PyTuple_New(sizeof...(T)));
+    Py_ssize_t i = 0;
+    const auto put = [&](Owned o) { if (PyTuple_SetItem(t.get(), i++, o.release()) < 0) throw PythonError{}; };
+    (put(to_py(std::forward<T>(items))), ...);
+    return t;
+}
+
+Owned to_py(const Seq012& v) { return tuple(v.v0, v.v1, v.v2); }
+Owned to_py(DiagramPoint p) { return tuple(p.x, p.y); }
+
+template <class C, class F>
+Owned list_of(C& items, F convert) {
+    Owned out = own(PyList_New(0));
+    for (auto& item : items) {
+        if (PyList_Append(out.get(), Owned(convert(item)).get()) < 0) throw PythonError{};
+    }
+    return out;
+}
+
+void put(PyObject* dict, const char* key, const Owned& value) {
+    if (PyDict_SetItemString(dict, key, value.get()) < 0) throw PythonError{};
+}
+
+// --- Enum names -------------------------------------------------------------
+
+template <class E> struct Names;
+template <> struct Names<BusType> {
+    static constexpr const char* list[] = {"PQ", "PV", "Slack", "Isolated"};
+};
+template <> struct Names<WindingConnection> {
+    static constexpr const char* list[] = {"wye-grounded", "wye", "delta-lagging", "delta-leading", "auto"};
+};
+
+// --- Python to C++ ----------------------------------------------------------
+
+[[noreturn]] void wrong(const char* key, const std::string& what) { throw StudyError(std::string(key) + " " + what + "."); }
+
+std::string text(PyObject* o, const char* key) {
+    Py_ssize_t n = 0;
+    const char* s = PyUnicode_Check(o) ? PyUnicode_AsUTF8AndSize(o, &n) : nullptr;
+    if (!s) {
+        PyErr_Clear();
+        wrong(key, "should be text");
+    }
+    return {s, static_cast<std::size_t>(n)};
+}
+
+void assign(Real& v, PyObject* o, const char* key) {
+    const double d = PyBool_Check(o) ? -1.0 : PyFloat_AsDouble(o);
+    if (PyBool_Check(o) || (d == -1.0 && PyErr_Occurred())) {
+        PyErr_Clear();
+        wrong(key, "should be a number");
+    }
+    if (!std::isfinite(d)) wrong(key, "should be a finite number");
+    v = d;
+}
+
+void assign(int& v, PyObject* o, const char* key) {
+    Owned index(PyBool_Check(o) ? nullptr : PyNumber_Index(o));
+    const long n = index ? PyLong_AsLong(index.get()) : -1;
+    if (!index || (n == -1 && PyErr_Occurred())) {
+        PyErr_Clear();
+        wrong(key, "should be a whole number");
+    }
+    v = static_cast<int>(n);
+}
+
+void assign(bool& v, PyObject* o, const char* key) {
+    // numpy has its own true and false, which are not Python's.
+    const Owned type = own(PyObject_GetAttrString(reinterpret_cast<PyObject*>(Py_TYPE(o)), "__name__"));
+    const std::string name = text(type.get(), key);
+    if (name != "bool" && name != "bool_") wrong(key, "should be True or False");
+    v = PyObject_IsTrue(o) == 1;
+}
+
+void assign(std::string& v, PyObject* o, const char* key) { v = text(o, key); }
+
+void assign(Complex& v, PyObject* o, const char* key) {
+    const bool unsuitable = PyUnicode_Check(o) || PyBool_Check(o);
+    const double re = unsuitable ? 0.0 : PyComplex_RealAsDouble(o);
+    const double im = unsuitable || PyErr_Occurred() ? 0.0 : PyComplex_ImagAsDouble(o);
+    if (unsuitable || PyErr_Occurred()) {
+        PyErr_Clear();
+        wrong(key, "should be a complex number");
+    }
+    if (!std::isfinite(re) || !std::isfinite(im)) wrong(key, "should be finite");
+    v = {re, im};
+}
+
+std::vector<Owned> items_of(PyObject* o, const char* key) {
+    Owned it(PyUnicode_Check(o) ? nullptr : PyObject_GetIter(o));
+    if (!it) {
+        PyErr_Clear();
+        wrong(key, "should be a list");
+    }
+    std::vector<Owned> out;
+    while (PyObject* next = PyIter_Next(it.get())) out.emplace_back(next);
+    if (PyErr_Occurred()) throw PythonError{};
+    return out;
+}
+
+void assign(std::array<bool, 3>& v, PyObject* o, const char* key) {
+    const auto parts = items_of(o, key);
+    if (parts.size() != 3) wrong(key, "should list three values, for phases A, B and C");
+    for (std::size_t i = 0; i < 3; ++i) assign(v[i], parts[i].get(), key);
+}
+
+void assign(DiagramPoint& v, PyObject* o, const char* key) {
+    const auto parts = items_of(o, key);
+    if (parts.size() != 2) wrong(key, "should be a pair of coordinates");
+    assign(v.x, parts[0].get(), key);
+    assign(v.y, parts[1].get(), key);
+}
+
+void assign(std::vector<DiagramPoint>& v, PyObject* o, const char* key) {
+    std::vector<DiagramPoint> points;
+    for (const auto& p : items_of(o, key)) assign(points.emplace_back(), p.get(), key);
+    v = std::move(points);
+}
+
+template <class E>
+E enum_value(PyObject* o, const char* key) {
+    const std::string name = text(o, key);
+    std::string allowed;
+    int i = 0;
+    for (const char* n : Names<E>::list) {
+        if (name == n) return static_cast<E>(i);
+        allowed += (i++ ? ", " : "") + std::string("\"") + n + "\"";
+    }
+    wrong(key, "should be one of " + allowed);
+}
+
+// --- Walking the field lists ------------------------------------------------
+
+template <class T>
+inline constexpr bool is_struct =
+    std::is_same_v<T, BranchGraphic> || std::is_same_v<T, EquipmentGraphic> || std::is_same_v<T, Xfmr3Graphic>;
+
+template <class T> Owned to_dict(const T& item);
+
+struct Getter {
+    const char* want; // null = everything, into dict
+    PyObject* dict;
+    Owned value{};
+
+    void take(const char* key, Owned v) {
+        if (want) value = std::move(v);
+        else put(dict, key, v);
+    }
+    bool skip(const char* key) const { return want && std::strcmp(want, key) != 0; }
+
+    template <class T> void operator()(const char* key, T& v) {
+        if (skip(key)) return;
+        if constexpr (is_struct<T>) take(key, to_dict(v));
+        else if constexpr (std::is_same_v<T, std::array<bool, 3>>) take(key, tuple(bool{v[0]}, bool{v[1]}, bool{v[2]}));
+        else if constexpr (std::is_same_v<T, std::vector<DiagramPoint>>) take(key, list_of(v, [](DiagramPoint p) { return to_py(p); }));
+        else take(key, to_py(v));
+    }
+    template <class E> void operator()(const char* key, E& v, E) {
+        if (!skip(key)) take(key, to_py(Names<E>::list[static_cast<int>(v)]));
+    }
+};
+
+struct Setter {
+    const char* want;
+    PyObject* value;
+    bool found{false};
+
+    template <class T> void operator()(const char* key, T& v) {
+        if (std::strcmp(want, key) != 0) return;
+        found = true;
+        if constexpr (is_struct<T>) {
+            if (!PyDict_Check(value)) wrong(key, "should be a dictionary");
+            T draft = v;
+            fill(draft, value);
+            v = draft;
+        } else {
+            assign(v, value, key);
+        }
+    }
+    template <class E> void operator()(const char* key, E& v, E) {
+        if (std::strcmp(want, key) != 0) return;
+        found = true;
+        v = enum_value<E>(value, key);
+    }
+
+    template <class T> static void one(T& item, const std::string& key, PyObject* value) {
+        Setter set{key.c_str(), value};
+        io::fields(set, item);
+        if (!set.found) throw StudyError("There is no field called \"" + key + "\".");
+    }
+    template <class T> static void fill(T& item, PyObject* dict) {
+        PyObject *key = nullptr, *value = nullptr; // borrowed
+        for (Py_ssize_t at = 0; PyDict_Next(dict, &at, &key, &value);) one(item, text(key, "A field name"), value);
+    }
+};
+
+/// (name, type, default, allowed values) for each field.
+struct Describer {
+    PyObject* out;
+
+    template <class T> static const char* type_name() {
+        if constexpr (std::is_same_v<T, bool>) return "bool";
+        else if constexpr (std::is_same_v<T, int>) return "int";
+        else if constexpr (std::is_same_v<T, Real>) return "float";
+        else if constexpr (std::is_same_v<T, std::string>) return "str";
+        else if constexpr (std::is_same_v<T, Complex>) return "complex";
+        else if constexpr (std::is_same_v<T, std::array<bool, 3>>) return "tuple[bool, bool, bool]";
+        else return "dict";
+    }
+    template <class T> void operator()(const char* key, T& v) {
+        Getter get{key, nullptr};
+        get(key, v);
+        add(tuple(key, type_name<T>(), std::move(get.value), own(PyList_New(0))));
+    }
+    template <class E> void operator()(const char* key, E& v, E) {
+        add(tuple(key, "enum", Names<E>::list[static_cast<int>(v)], list_of(Names<E>::list, [](const char* n) { return to_py(n); })));
+    }
+    void add(const Owned& row) const {
+        if (PyList_Append(out, row.get()) < 0) throw PythonError{};
+    }
+};
+
+template <class T>
+Owned to_dict(const T& item) {
+    Owned dict = own(PyDict_New());
+    T copy = item;
+    Getter get{nullptr, dict.get()};
+    io::fields(get, copy);
+    return dict;
+}
+
+// --- The study --------------------------------------------------------------
+
+/// The first eight match edit::Kind.
+constexpr const char* kKinds[] = {"bus", "line", "transformer", "transformer3", "generator",
+                                  "inverter", "load", "shunt", "mutual", "substation"};
+constexpr int kKindCount = 10;
+
+struct Model {
+    Study study;
+    std::array<std::unordered_map<int, std::size_t>, kKindCount> index; // rebuilt when found to be out of date
+};
+
+int kind_number(const std::string& name) {
+    for (int i = 0; i < kKindCount; ++i) {
+        if (name == kKinds[i]) return i;
+    }
+    throw StudyError("There is no equipment kind called \"" + name + "\".");
+}
+
+/// Call f with the list of one kind of equipment.
+template <class F>
+auto with(NetworkModel& n, int kind, F f) {
+    switch (kind) {
+        case 0: return f(n.buses_mut());
+        case 1: return f(n.lines_mut());
+        case 2: return f(n.transformers_2w_mut());
+        case 3: return f(n.transformers_3w_mut());
+        case 4: return f(n.generators_mut());
+        case 5: return f(n.ibrs_mut());
+        case 6: return f(n.loads_mut());
+        case 7: return f(n.shunts_mut());
+        case 8: return f(n.mutuals_mut());
+        default: return f(n.substations_mut());
+    }
+}
+
+template <class T>
+T* find(Model& m, int kind, std::vector<T>& all, int id) {
+    auto& index = m.index[static_cast<std::size_t>(kind)];
+    const auto valid = [&](auto it) { return it != index.end() && it->second < all.size() && all[it->second].id == id; };
+    auto it = index.find(id);
+    if (valid(it)) return &all[it->second];
+    if (it == index.end() && index.size() == all.size()) return nullptr; // up to date, and not there
+    index.clear();
+    for (std::size_t i = 0; i < all.size(); ++i) index[all[i].id] = i;
+    it = index.find(id);
+    return valid(it) ? &all[it->second] : nullptr;
+}
+
+template <class T>
+T& need(Model& m, int kind, std::vector<T>& all, int id) {
+    if (T* found = find(m, kind, all, id)) return *found;
+    throw StudyError(std::string("There is no ") + kKinds[kind] + " " + std::to_string(id) + " in this study.");
+}
+
+void need_buses(const NetworkModel& n, std::initializer_list<int> buses) {
+    for (const int* a = buses.begin(); a != buses.end(); ++a) {
+        if (!n.bus_index(*a)) throw StudyError("There is no bus " + std::to_string(*a) + " in this study.");
+        if (std::find(buses.begin(), a, *a) != a) throw StudyError("Its ends should be different buses.");
+    }
+}
+
+template <class T>
+void check_links(Model& m, const T& e) {
+    NetworkModel& n = m.study.network;
+    if constexpr (std::is_same_v<T, TransmissionLine>) {
+        need_buses(n, {e.bus_from, e.bus_to});
+    } else if constexpr (std::is_same_v<T, Transformer2W>) {
+        need_buses(n, {e.bus_primary, e.bus_secondary});
+        if (e.controlled_bus) need_buses(n, {e.controlled_bus});
+    } else if constexpr (std::is_same_v<T, Transformer3W>) {
+        need_buses(n, {e.bus_primary, e.bus_secondary, e.bus_tertiary});
+    } else if constexpr (std::is_same_v<T, MutualCouplingPair>) {
+        need(m, 1, n.lines_mut(), e.line1_id);
+        need(m, 1, n.lines_mut(), e.line2_id);
+        if (e.line1_id == e.line2_id) throw StudyError("A line cannot be coupled to itself.");
+    } else if constexpr (std::is_same_v<T, Bus>) {
+        if (!(e.base_kv > 0.0)) throw StudyError("base_kv should be greater than zero.");
+        if (e.substation_id) need(m, 9, n.substations_mut(), e.substation_id);
+    } else if constexpr (requires { e.bus_id; }) {
+        need_buses(n, {e.bus_id});
+    }
+}
+
+template <class T>
+T blank(const NetworkModel& n) {
+    if constexpr (std::is_same_v<T, TransmissionLine>) return edit::blank_line();
+    else if constexpr (std::is_same_v<T, Transformer2W>) return edit::blank_transformer(n.base_mva());
+    else if constexpr (std::is_same_v<T, Transformer3W>) return edit::blank_transformer3();
+    else if constexpr (std::is_same_v<T, Generator>) return edit::blank_generator();
+    else return T{};
+}
+
+struct StudyObject {
+    PyObject_HEAD
+    Model* model;
+};
+
+Model& model(PyObject* self) { return *reinterpret_cast<StudyObject*>(self)->model; }
+
+Owned wrap(PyTypeObject* type, Study study) {
+    auto m = std::make_unique<Model>();
+    m->study = std::move(study);
+    Owned self = own(PyType_GenericAlloc(type, 0));
+    reinterpret_cast<StudyObject*>(self.get())->model = m.release();
+    return self;
+}
+
+/// Run f, turning C++ exceptions into Python ones.
+template <class F>
+PyObject* guarded(F f) {
+    try {
+        return f().release();
+    } catch (const PythonError&) {
+    } catch (const std::bad_alloc&) {
+        PyErr_NoMemory();
+    } catch (const std::exception& e) {
+        PyErr_SetString(g_error, e.what());
+    }
+    return nullptr;
+}
+
+Owned none() {
+    Py_INCREF(Py_None);
+    return Owned(Py_None);
+}
+
+template <class... Out>
+void parse(PyObject* args, const char* format, Out... out) {
+    if (!PyArg_ParseTuple(args, format, out...)) throw PythonError{};
+}
+
+// --- Study methods: model ---------------------------------------------------
+
+PyObject* study_new(PyTypeObject* type, PyObject* args, PyObject*) {
+    return guarded([&] {
+        const char* source = nullptr;
+        const char* value = nullptr;
+        parse(args, "s|s", &source, &value);
+        const std::string from = source;
+        if (from == "new") return wrap(type, {});
+        if (from == "file" && value) return wrap(type, io::JsonModelIO::load_file(value));
+        if (from == "text" && value) return wrap(type, io::JsonModelIO::from_json_string(value));
+        if (from == "6-bus") return wrap(type, {benchmarks::create_aspen_benchmark_6bus(), benchmarks::create_aspen_benchmark_relays(), {}});
+        if (from == "14-bus") return wrap(type, {benchmarks::create_ieee14_protection_benchmark(), {}, {}});
+        throw StudyError("There is no sample called \"" + from + "\".");
+    });
+}
+
+void study_free(PyObject* self) {
+    PyTypeObject* type = Py_TYPE(self);
+    delete reinterpret_cast<StudyObject*>(self)->model;
+    PyObject_Free(self);
+    Py_DECREF(type);
+}
+
+PyObject* study_copy(PyObject* self, PyObject*) {
+    return guarded([&] { return wrap(Py_TYPE(self), model(self).study); });
+}
+
+PyObject* study_restore(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        PyObject* from = nullptr;
+        parse(args, "O!", Py_TYPE(self), &from);
+        model(self).study = model(from).study;
+        return none();
+    });
+}
+
+PyObject* study_to_text(PyObject* self, PyObject*) {
+    return guarded([&] {
+        const Study& s = model(self).study;
+        return to_py(io::JsonModelIO::to_json_string(s.network, s.relay_groups));
+    });
+}
+
+PyObject* study_save(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        const char* path = nullptr;
+        parse(args, "s", &path);
+        const Study& s = model(self).study;
+        if (!io::JsonModelIO::save_file(path, s.network, s.relay_groups)) throw StudyError(std::string(path) + " could not be written.");
+        return none();
+    });
+}
+
+PyObject* study_warnings(PyObject* self, PyObject*) {
+    return guarded([&] { return list_of(model(self).study.warnings, [](const std::string& w) { return to_py(w); }); });
+}
+
+PyObject* study_system(PyObject* self, PyObject*) {
+    return guarded([&] {
+        const NetworkModel& n = model(self).study.network;
+        return tuple(n.base_mva(), n.frequency_hz());
+    });
+}
+
+PyObject* study_set_system(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        double mva = 0.0;
+        double hz = 0.0;
+        parse(args, "dd", &mva, &hz);
+        if (!(mva > 0.0) || !(hz > 0.0) || !std::isfinite(mva) || !std::isfinite(hz)) {
+            throw StudyError("The base MVA and frequency should be greater than zero.");
+        }
+        NetworkModel& n = model(self).study.network;
+        if (mva != n.base_mva()) edit::rebase_mva(n, mva);
+        n.set_frequency_hz(hz);
+        return none();
+    });
+}
+
+PyObject* study_ids(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        const char* kind = nullptr;
+        parse(args, "s", &kind);
+        return with(model(self).study.network, kind_number(kind), [](auto& all) {
+            return list_of(all, [](const auto& e) { return to_py(e.id); });
+        });
+    });
+}
+
+PyObject* study_has(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        const char* kind = nullptr;
+        int id = 0;
+        parse(args, "si", &kind, &id);
+        const int k = kind_number(kind);
+        return to_py(with(model(self).study.network, k, [&](auto& all) { return find(model(self), k, all, id) != nullptr; }));
+    });
+}
+
+template <class T>
+Owned field_of(T& item, const char* field) {
+    Getter get{field, nullptr};
+    io::fields(get, item);
+    if (!get.value) throw StudyError(std::string("There is no field called \"") + field + "\".");
+    return std::move(get.value);
+}
+
+PyObject* study_get(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        const char* kind = nullptr;
+        const char* field = nullptr;
+        int id = 0;
+        parse(args, "sis", &kind, &id, &field);
+        const int k = kind_number(kind);
+        return with(model(self).study.network, k, [&](auto& all) { return field_of(need(model(self), k, all, id), field); });
+    });
+}
+
+/// One field of every item, in order. Much faster than asking item by item.
+PyObject* study_column(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        const char* kind = nullptr;
+        const char* field = nullptr;
+        parse(args, "ss", &kind, &field);
+        return with(model(self).study.network, kind_number(kind), [&](auto& all) {
+            return list_of(all, [&](auto& e) { return field_of(e, field); });
+        });
+    });
+}
+
+PyObject* study_set(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        const char* kind = nullptr;
+        const char* field = nullptr;
+        int id = 0;
+        PyObject* value = nullptr;
+        parse(args, "sisO", &kind, &id, &field, &value);
+        const int k = kind_number(kind);
+        NetworkModel& net = model(self).study.network;
+        with(net, k, [&](auto& all) {
+            using T = typename std::decay_t<decltype(all)>::value_type;
+            T& item = need(model(self), k, all, id);
+            T draft = item;
+            Setter::one(draft, field, value);
+            if (draft.id != item.id) {
+                if constexpr (std::is_same_v<T, Bus>) {
+                    if (!net.renumber_bus(item.id, draft.id)) {
+                        throw StudyError("Bus number " + std::to_string(draft.id) + " is taken or not valid.");
+                    }
+                    return 0;
+                } else {
+                    throw StudyError("Only buses can be renumbered.");
+                }
+            }
+            if constexpr (std::is_same_v<T, TransmissionLine>) {
+                // A line's negative sequence equals its positive sequence. Keep it so unless someone made them differ.
+                const std::string f = field;
+                if (f == "r1_pu" && item.r2_pu == item.r1_pu) draft.r2_pu = draft.r1_pu;
+                if (f == "x1_pu" && item.x2_pu == item.x1_pu) draft.x2_pu = draft.x1_pu;
+                if (f == "b1_pu" && item.b2_pu == item.b1_pu) draft.b2_pu = draft.b1_pu;
+            }
+            check_links(model(self), draft);
+            item = std::move(draft);
+            return 0;
+        });
+        return none();
+    });
+}
+
+PyObject* study_add(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        const char* kind = nullptr;
+        PyObject* values = nullptr;
+        parse(args, "sO!", &kind, &PyDict_Type, &values);
+        const int k = kind_number(kind);
+        Model& m = model(self);
+        NetworkModel& net = m.study.network;
+        const auto given = [&](const char* key) { return PyDict_GetItemString(values, key) != nullptr; };
+        return with(net, k, [&](auto& all) {
+            using T = typename std::decay_t<decltype(all)>::value_type;
+            T item = blank<T>(net);
+            Setter::fill(item, values);
+            if (given("id")) {
+                if (item.id < 1) throw StudyError("id should be 1 or more.");
+                if (find(m, k, all, item.id)) throw StudyError(std::string("There is already a ") + kind + " " + std::to_string(item.id) + ".");
+            } else {
+                for (const T& o : all) item.id = std::max(item.id, o.id);
+                ++item.id;
+            }
+            check_links(m, item);
+
+            if constexpr (std::is_same_v<T, TransmissionLine>) {
+                if (!given("r2_pu") && !given("x2_pu")) {
+                    item.r2_pu = item.r1_pu;
+                    item.x2_pu = item.x1_pu;
+                }
+                if (!given("b2_pu")) item.b2_pu = item.b1_pu;
+                if (!given("ckt")) {
+                    const auto parallel = std::count_if(all.begin(), all.end(), [&](const T& o) {
+                        return std::minmax(o.bus_from, o.bus_to) == std::minmax(item.bus_from, item.bus_to);
+                    });
+                    item.circuit_id = std::to_string(parallel + 1);
+                }
+            }
+            if constexpr (std::is_same_v<T, Bus>) {
+                // As when drawing one: the first bus is the swing bus.
+                const bool has_slack = std::any_of(all.begin(), all.end(), [](const Bus& b) { return b.type == BusType::Slack; });
+                if (!given("type") && !has_slack) item.type = BusType::Slack;
+                if (given("pos_x") && given("pos_y")) item.has_position = true;
+            }
+            if constexpr (requires { item.name; }) {
+                const char* prefix[] = {"Bus ", "Line ", "T", "T3-", "G", "INV", "Load ", "Shunt ", "", "Substation "};
+                if (!given("name")) item.name = prefix[k] + std::to_string(item.id);
+            }
+            if constexpr (std::is_same_v<T, Generator> || std::is_same_v<T, InverterBasedResource>) {
+                // As when drawing one: a source makes an ordinary bus hold its voltage.
+                Bus& bus = net.bus_by_id(item.bus_id);
+                if (bus.type == BusType::PQ) bus.type = BusType::PV;
+            }
+            const int id = item.id;
+            if constexpr (std::is_same_v<T, Bus>) net.add_bus(std::move(item)); // keeps the model's own bus lookup current
+            else all.push_back(std::move(item));
+            auto& index = m.index[static_cast<std::size_t>(k)];
+            if (index.size() + 1 == all.size()) index[id] = all.size() - 1;
+            return to_py(id);
+        });
+    });
+}
+
+PyObject* study_remove(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        const char* kind = nullptr;
+        int id = 0;
+        parse(args, "si", &kind, &id);
+        const int k = kind_number(kind);
+        Model& m = model(self);
+        NetworkModel& net = m.study.network;
+        with(net, k, [&](auto& all) {
+            need(m, k, all, id);
+            return 0;
+        });
+        if (k < 8) {
+            edit::remove(m.study, {{static_cast<edit::Kind>(k), id}});
+        } else if (k == 8) {
+            std::erase_if(net.mutuals_mut(), [&](const auto& e) { return e.id == id; });
+        } else {
+            std::erase_if(net.substations_mut(), [&](const auto& e) { return e.id == id; });
+            for (Bus& b : net.buses_mut()) {
+                if (b.substation_id == id) b.substation_id = 0;
+            }
+        }
+        for (auto& index : m.index) index.clear();
+        return none();
+    });
+}
+
+PyObject* study_check(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        const char* what = nullptr;
+        parse(args, "s", &what);
+        const NetworkModel& n = model(self).study.network;
+        const auto found = std::string(what) == "power flow" ? edit::check(n) : edit::check_fault_data(n, true);
+        return list_of(found, [](const edit::Issue& i) {
+            return tuple(bool{i.blocks_solution}, i.text, list_of(i.refs, [](const edit::Ref& r) {
+                return tuple(kKinds[static_cast<int>(r.kind)], int{r.id});
+            }));
+        });
+    });
+}
+
+// --- Study methods: solving -------------------------------------------------
+
+/// Run f without holding the interpreter lock. f must not touch Python.
+template <class F>
+void unlocked(F f) {
+    std::exception_ptr failed;
+    Py_BEGIN_ALLOW_THREADS
+    try {
+        f();
+    } catch (...) {
+        failed = std::current_exception();
+    }
+    Py_END_ALLOW_THREADS
+    if (failed) std::rethrow_exception(failed);
+}
+
+void refuse_if_blocked(const std::vector<edit::Issue>& found) {
+    std::string problems;
+    int count = 0;
+    for (const auto& i : found) {
+        if (i.blocks_solution && ++count <= 10) problems += "\n  " + i.text;
+    }
+    if (count > 10) problems += "\n  and " + std::to_string(count - 10) + " more";
+    if (count) throw StudyError("The study cannot be solved yet:" + problems);
+}
+
+struct Conditions {
+    Real load_scale{1.0};
+    Real generation_scale{1.0};
+    std::vector<std::pair<int, int>> outages; // kind, id
+    powerflow::PowerFlowOptions options;
+};
+
+/// (load scale, generation scale, [(kind, id)], (method, flat start, iterations, tolerance, Q limits, taps))
+Conditions read_conditions(PyObject* o) {
+    Conditions c;
+    PyObject* outages = nullptr;
+    int method = 0, flat = 0, q_limits = 0, taps = 0;
+    parse(o, "ddO(ipidpp)", &c.load_scale, &c.generation_scale, &outages, &method, &flat, &c.options.max_iterations,
+          &c.options.tolerance_pu, &q_limits, &taps);
+    if (!std::isfinite(c.load_scale) || !std::isfinite(c.generation_scale)) throw StudyError("The scales should be finite numbers.");
+    if (c.options.max_iterations < 1 || !(c.options.tolerance_pu > 0.0)) {
+        throw StudyError("max_iterations and tolerance_pu should be greater than zero.");
+    }
+    c.options.method = static_cast<powerflow::PowerFlowMethod>(method);
+    c.options.flat_start = flat != 0;
+    c.options.enforce_q_limits = q_limits != 0;
+    c.options.enable_ultc = taps != 0;
+    for (const auto& item : items_of(outages, "outages")) {
+        const char* kind = nullptr;
+        int id = 0;
+        parse(item.get(), "si", &kind, &id);
+        c.outages.emplace_back(kind_number(kind), id);
+    }
+    return c;
+}
+
+/// Apply the conditions to a model that is already a copy.
+void apply(Model& m, const Conditions& c) {
+    NetworkModel& n = m.study.network;
+    for (auto& l : n.loads_mut()) {
+        l.p_mw *= c.load_scale;
+        l.q_mvar *= c.load_scale;
+    }
+    for (auto& g : n.generators_mut()) g.p_mw *= c.generation_scale;
+    for (auto& i : n.ibrs_mut()) i.p_mw *= c.generation_scale;
+    for (const auto& outage : c.outages) {
+        const int k = outage.first;
+        const int id = outage.second;
+        with(n, k, [&](auto& all) {
+            auto& item = need(m, k, all, id);
+            if constexpr (requires { item.in_service; }) item.in_service = false;
+            else throw StudyError(std::string("A ") + kKinds[k] + " cannot be taken out of service.");
+            return 0;
+        });
+    }
+}
+
+PyObject* study_power_flow(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        const Conditions c = read_conditions(args);
+        Model work;
+        work.study.network = model(self).study.network;
+        apply(work, c);
+        refuse_if_blocked(edit::check(work.study.network));
+        powerflow::PowerFlowResult r;
+        unlocked([&] { r = powerflow::PowerFlowSolver::solve(work.study.network, c.options); });
+        Owned out = own(PyDict_New());
+        put(out.get(), "summary", tuple(bool{r.converged}, int{r.iterations}, int{r.ultc_adjustments}, Real{r.max_p_mismatch_mw},
+                                        Real{r.max_q_mismatch_mvar}, Real{r.total_gen_mw}, Real{r.total_gen_mvar}, Real{r.total_load_mw},
+                                        Real{r.total_load_mvar}, Real{r.total_loss_mw}));
+        put(out.get(), "buses", list_of(r.bus_results, [](const auto& b) {
+            return tuple(b.bus_id, b.v_mag_pu, b.v_ang_deg, b.v_kv_ll, b.p_gen_mw, b.q_gen_mvar, b.p_load_mw, b.q_load_mvar);
+        }));
+        put(out.get(), "branches", list_of(r.branch_results, [](const auto& b) {
+            return tuple(b.is_transformer, b.branch_id, Complex{b.p_from_to_mw, b.q_from_to_mvar},
+                         Complex{b.p_to_from_mw, b.q_to_from_mvar}, b.loading_pct);
+        }));
+        put(out.get(), "transformers3", list_of(r.transformer3_results, [](const auto& t) {
+            return tuple(t.id, t.s_mva[0], t.s_mva[1], t.s_mva[2]);
+        }));
+        return out;
+    });
+}
+
+/// Call f(i) for each i, using every processor core. The first failure is passed on.
+void in_parallel(std::size_t count, const std::function<void(std::size_t)>& f) {
+    std::atomic<std::size_t> next{0};
+    std::atomic<bool> stop{false};
+    std::exception_ptr failed;
+    const auto work = [&] {
+        for (std::size_t i = next++; i < count && !stop; i = next++) {
+            try {
+                f(i);
+            } catch (...) {
+                if (!stop.exchange(true)) failed = std::current_exception();
+            }
+        }
+    };
+    const std::size_t threads = std::min<std::size_t>(count, std::max(1u, std::thread::hardware_concurrency()));
+    std::vector<std::thread> pool;
+    for (std::size_t t = 1; t < threads; ++t) pool.emplace_back(work);
+    work();
+    for (auto& t : pool) t.join();
+    if (failed) std::rethrow_exception(failed);
+}
+
+Seq012 scaled(const Seq012& v, Real k) { return {v.v0 * k, v.v1 * k, v.v2 * k}; }
+
+bool to_ground(shortcircuit::FaultType t) {
+    using shortcircuit::FaultType;
+    return (t >= FaultType::LG_A && t <= FaultType::LG_C) || (t >= FaultType::LLG_BC && t <= FaultType::LLG_AB);
+}
+
+/// Solve faults. Arguments: conditions, [(where, type, bus, line, percent, r ohm, x ohm)], from power flow, inverters,
+/// whole network. Returns one dictionary per fault.
+PyObject* study_faults(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        using namespace shortcircuit;
+        PyObject* conditions = nullptr;
+        PyObject* wanted = nullptr;
+        int from_flow = 0, inverters = 0, whole = 0;
+        parse(args, "O!Oppp", &PyTuple_Type, &conditions, &wanted, &from_flow, &inverters, &whole);
+        const Conditions c = read_conditions(conditions);
+        Model work;
+        work.study.network = model(self).study.network;
+        apply(work, c);
+        NetworkModel& net = work.study.network;
+
+        std::vector<FaultSpec> specs;
+        bool ground = false;
+        for (const auto& item : items_of(wanted, "faults")) {
+            int where = 0, type = 0;
+            FaultSpec s{};
+            parse(item.get(), "iiiiddd", &where, &type, &s.target_bus_id, &s.target_line_id, &s.line_location_pct, &s.r_fault_ohms, &s.x_fault_ohms);
+            s.location_kind = static_cast<FaultLocationKind>(where);
+            s.fault_type = static_cast<FaultType>(type);
+            s.use_physical_ohms = true;
+            if (!std::isfinite(s.r_fault_ohms) || !std::isfinite(s.x_fault_ohms)) throw StudyError("The fault impedance should be finite.");
+            if (s.location_kind == FaultLocationKind::Bus) {
+                need_buses(net, {s.target_bus_id});
+            } else if (const auto& line = need(work, 1, net.lines_mut(), s.target_line_id); !line.in_service) {
+                throw StudyError("Line " + line.name + " is out of service, so it cannot be faulted.");
+            }
+            ground = ground || to_ground(s.fault_type);
+            specs.push_back(s);
+        }
+        refuse_if_blocked(edit::check_fault_data(net, ground));
+        if (from_flow) refuse_if_blocked(edit::check(net));
+
+        ShortCircuitOptions options;
+        options.include_ibr_contributions = inverters != 0;
+        std::vector<FaultResult> results(specs.size());
+        unlocked([&] {
+            if (from_flow) {
+                if (!powerflow::PowerFlowSolver::solve(net, c.options).converged) {
+                    throw StudyError("The power flow did not converge, so there are no pre-fault voltages.");
+                }
+                options.pre_fault = PreFaultCondition::PowerFlow;
+            }
+            in_parallel(specs.size(), [&](std::size_t i) {
+                results[i] = ShortCircuitSolver::simulate_fault(net, specs[i], options);
+                if (!results[i].success) throw StudyError("A fault could not be solved.");
+                if (!whole) { // a long sweep would otherwise hold every bus of every fault in memory
+                    results[i].bus_states = {};
+                    results[i].branch_contributions = {};
+                    results[i].transformer3_contributions = {};
+                    results[i].source_contributions = {};
+                }
+            });
+        });
+
+        const auto amps = [&](int bus) { return units::base_current_amps(net.base_mva(), net.bus_by_id(bus).base_kv); };
+        return list_of(results, [&](const FaultResult& r) {
+            Owned out = own(PyDict_New());
+            const Real base = units::base_current_amps(net.base_mva(), r.fault_base_kv);
+            put(out.get(), "point", tuple(r.fault_base_kv, scaled(r.i_fault_012_pu, base), r.v_fault_012_pu, r.z0_thevenin_pu,
+                                          r.z1_thevenin_pu, r.z2_thevenin_pu, r.xr_ratio));
+            if (!whole) return out;
+
+            // Along a line, the solver adds a bus at the fault and a second piece of line. Leave those out.
+            std::vector<const BusFaultState*> buses;
+            for (const auto& b : r.bus_states) {
+                if (net.bus_index(b.bus_id)) buses.push_back(&b);
+            }
+            std::vector<const BranchFaultContribution*> branches;
+            for (const auto& b : r.branch_contributions) {
+                if (b.is_transformer || find(work, 1, net.lines_mut(), b.branch_id)) branches.push_back(&b);
+            }
+            put(out.get(), "buses", list_of(buses, [](const BusFaultState* b) { return tuple(b->bus_id, b->base_kv, b->v_012_pu); }));
+            put(out.get(), "branches", list_of(branches, [&](const BranchFaultContribution* b) {
+                const auto ends = branch_end_currents(r, *b);
+                std::pair<int, int> at;
+                if (b->is_transformer) {
+                    const auto& x = need(work, 2, net.transformers_2w_mut(), b->branch_id);
+                    at = {x.bus_primary, x.bus_secondary};
+                } else {
+                    const auto& l = need(work, 1, net.lines_mut(), b->branch_id);
+                    at = {l.bus_from, l.bus_to};
+                }
+                return tuple(b->is_transformer, b->branch_id, scaled(ends.from.value_or(Seq012{}), amps(at.first)),
+                             scaled(ends.to.value_or(Seq012{}), amps(at.second)));
+            }));
+            put(out.get(), "transformers3", list_of(r.transformer3_contributions, [&](const auto& t) {
+                const auto& x = need(work, 3, net.transformers_3w_mut(), t.id);
+                return tuple(t.id, scaled(t.i_012_pu[0], amps(x.bus_primary)), scaled(t.i_012_pu[1], amps(x.bus_secondary)),
+                             scaled(t.i_012_pu[2], amps(x.bus_tertiary)));
+            }));
+            put(out.get(), "sources", list_of(r.source_contributions, [&](const auto& s) {
+                return tuple(s.is_inverter, s.id, scaled(s.i_012_pu, amps(s.bus_id)));
+            }));
+            return out;
+        });
+    });
+}
+
+// --- Module -----------------------------------------------------------------
+
+/// {kind: [(field, type, default, allowed values)]}; the typed Python classes are generated from this.
+PyObject* module_schema(PyObject*, PyObject*) {
+    return guarded([&] {
+        Owned out = own(PyDict_New());
+        NetworkModel empty;
+        for (int k = 0; k < kKindCount; ++k) {
+            put(out.get(), kKinds[k], with(empty, k, [&](auto& all) {
+                auto item = blank<typename std::decay_t<decltype(all)>::value_type>(empty);
+                Owned rows = own(PyList_New(0));
+                Describer describe{rows.get()};
+                io::fields(describe, item);
+                return rows;
+            }));
+        }
+        return out;
+    });
+}
+
+PyMethodDef study_methods[] = {
+    {"copy", study_copy, METH_NOARGS, nullptr},
+    {"restore", study_restore, METH_VARARGS, nullptr},
+    {"to_text", study_to_text, METH_NOARGS, nullptr},
+    {"save", study_save, METH_VARARGS, nullptr},
+    {"warnings", study_warnings, METH_NOARGS, nullptr},
+    {"system", study_system, METH_NOARGS, nullptr},
+    {"set_system", study_set_system, METH_VARARGS, nullptr},
+    {"ids", study_ids, METH_VARARGS, nullptr},
+    {"has", study_has, METH_VARARGS, nullptr},
+    {"get", study_get, METH_VARARGS, nullptr},
+    {"column", study_column, METH_VARARGS, nullptr},
+    {"set", study_set, METH_VARARGS, nullptr},
+    {"add", study_add, METH_VARARGS, nullptr},
+    {"remove", study_remove, METH_VARARGS, nullptr},
+    {"check", study_check, METH_VARARGS, nullptr},
+    {"power_flow", study_power_flow, METH_VARARGS, nullptr},
+    {"faults", study_faults, METH_VARARGS, nullptr},
+    {nullptr, nullptr, 0, nullptr},
+};
+
+PyType_Slot study_slots[] = {
+    {Py_tp_new, reinterpret_cast<void*>(study_new)},
+    {Py_tp_dealloc, reinterpret_cast<void*>(study_free)},
+    {Py_tp_methods, study_methods},
+    {0, nullptr},
+};
+PyType_Spec study_spec = {"vale._core.Study", sizeof(StudyObject), 0, Py_TPFLAGS_DEFAULT, study_slots};
+
+PyMethodDef module_methods[] = {
+    {"schema", module_schema, METH_NOARGS, nullptr},
+    {nullptr, nullptr, 0, nullptr},
+};
+PyModuleDef module_def = {PyModuleDef_HEAD_INIT, "vale._core", nullptr, -1, module_methods, nullptr, nullptr, nullptr, nullptr};
+
+} // namespace
+
+PyMODINIT_FUNC PyInit__core() {
+    Owned module(PyModule_Create(&module_def));
+    if (!module) return nullptr;
+    g_error = PyErr_NewExceptionWithDoc("vale.StudyError", "Something in the study or the request needs fixing first.", PyExc_ValueError, nullptr);
+    Owned type(PyType_FromSpec(&study_spec));
+    if (!g_error || !type) return nullptr;
+    Py_INCREF(g_error); // one reference for this file, one for the module
+    if (PyModule_AddObject(module.get(), "StudyError", g_error) < 0) return nullptr;
+    if (PyModule_AddObject(module.get(), "Study", type.release()) < 0) return nullptr;
+    return module.release();
+}

@@ -32,6 +32,12 @@ void remove(Study& study, const std::vector<Ref>& refs);
 /// Add a copy of `clip` under new numbers, shifted on the diagram. Returns the new equipment.
 std::vector<Ref> paste(Study& study, const Study& clip, Real dx, Real dy);
 
+/// New equipment without made-up impedances: they stay zero, which the model checks report, until someone enters them.
+[[nodiscard]] TransmissionLine blank_line();
+[[nodiscard]] Transformer2W blank_transformer(Real mva_base);
+[[nodiscard]] Transformer3W blank_transformer3();
+[[nodiscard]] Generator blank_generator();
+
 /// Buses reachable from bus_id through lines alone, itself included. These must share one base voltage.
 [[nodiscard]] std::set<int> line_connected(const NetworkModel& net, int bus_id);
 

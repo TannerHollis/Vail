@@ -1,6 +1,6 @@
 # Python scripting in Vale: plan
 
-Nothing here is built yet. Goal: anything that can be done by hand in Vale can be done from a Python script, written and
+**Built so far: stage 1, the Python module.** The rest is still a plan. Goal: anything that can be done by hand in Vale can be done from a Python script, written and
 run inside the application, with completion, plots and data output.
 
 ## What it must do
@@ -16,40 +16,53 @@ run inside the application, with completion, plots and data output.
 
 ## What it should feel like
 
+Working now, without the window:
+
 ```python
 import vale
 
-study = vale.study                                  # what is open in the editor
+study = vale.open("north.json")                     # or vale.new(), vale.sample("6-bus")
 
 # Search
-weak = [b for b in study.buses if b.kv == 138 and "SUB" in b.name]
+weak = [b for b in study.buses if b.base_kv == 138 and "SUB" in b.name]
+same = study.buses.where(base_kv=138, area=1)
 line = study.lines["LINE_2_3_CKT1"]
 
-# Edit: one entry in Undo, however much it changes
+# Edit: all of it happens, or none of it
 with study.edit("Uprate the tie"):
-    line.x1 *= 0.8
-    study.loads["LOAD_SUBB_138"].mw = 180
+    line.x1_pu *= 0.8
+    study.loads["LOAD_SUBB_138"].p_mw = 180
+study.save()
 
 # Power flow
-peak = study.power_flow_cases.add("Peak", load_scale=1.15, outages=[line])
-flow = peak.run()
-print(flow.converged, flow.losses_mw, flow.bus[3].v_pu)
+flow = study.power_flow(load_scale=1.15, outages=[line])
+print(flow.converged, flow.losses_mw, flow.buses[3].v_pu)
 
 # Faults
-case = study.fault_cases.add("Mid-line", at=line.point(50), type="1LG", r_ohm=5)
-fault = case.run()
-print(fault.amps, fault.branch[line].start.i0)
+fault = study.fault(line.point(50), "1LG", r_ohm=5)
+print(fault.amps, fault.branches[line].start.zero)
 
-sweep = vale.sweep(line.points(range(5, 100, 5)), types=["3LG", "1LG"])
-sweep.plot(x="percent", y="amps")
+sweep = study.sweep(line.points(range(5, 100, 5)), ["3LG", "1LG"], outages=[None, *study.lines])
+print(sweep.highest)
 sweep.table().to_csv("line_sweep.csv")
+```
 
-# Drive the window
+Still to come:
+
+```python
+study = vale.study                                  # what is open in the editor
+
+peak = study.power_flow_cases.add("Peak", load_scale=1.15, outages=[line])
+case = study.fault_cases.add("Mid-line", at=line.point(50), type="1LG", r_ohm=5)
+case.run()
+
+sweep.plot(x="percent", y="amps")
 vale.view.zoom_to(line)
 vale.view.show(fault)
 ```
 
-Names carry their units (`mw`, `r_ohm`, `v_pu`). Phasors are ordinary Python complex numbers.
+Names carry their units (`p_mw`, `r_ohm`, `v_pu`) and match the study file. A misspelled property is an error, not a
+silent new one. Phasors are ordinary Python complex numbers.
 
 ## How it is put together
 
@@ -67,15 +80,16 @@ Vale window  <-- local connection -->  Python process
 - **If you changed the model by hand while a script was editing it**, the script's edit is refused with a clear message.
   Neither change is silently lost.
 - **The same module works without the window**, for scheduled runs and tests. Only `vale.view` needs the window.
-- **Python ships with Vale**, at a fixed version, with numpy, pandas and matplotlib. Users can point Vale at their own
-  Python environment of the same version instead.
+- **Python ships with Vale**, with numpy, pandas and matplotlib. Users can point Vale at their own Python environment
+  instead, version 3.10 or later.
 - **Opening a study never runs a script.** Scripts are plain `.py` files that run only when the user runs them.
 
 ### One list of fields
 
-Saving and loading already walk a single list of fields for each kind of equipment. The Python properties and the type
-information for completion will be generated from that same list, so a new field cannot be missing from one of them. It
-needs a unit and a one-line description added per field; those also become the help text shown while typing.
+Saving, loading and Python all walk one list of fields for each kind of equipment, in `src/io/study_fields.hpp`. After
+changing it, run `python/tools/generate_equipment.py`, which writes `python/vale/equipment.py`: typed classes with a
+one-line description of every property. Completion and help read those. A test fails if the file is out of date or a new
+field has no description.
 
 ### Cases are part of the study
 
@@ -113,8 +127,8 @@ The wrapper's arc-flash function is labelled IEEE 1584-2018 but does not follow 
 
 Each stage is usable and tested before the next one starts.
 
-1. **Module.** Model, search, editing, power flow, faults, sweeps and tables, as a Python module without the window.
-   Every sample study gives the same numbers as the C++ tests.
+1. **Module. Done.** Model, search, editing, power flow, faults, sweeps and tables, as a Python module without the window.
+   Not in it yet: relays (stage 6) and open-conductor faults.
 2. **Cases.** Named power flow and fault cases in the core, in the study file, in the window, and in Python.
 3. **Run scripts in Vale.** Editor tabs, Run and Stop, output, the live connection, undo, selection and zoom.
 4. **Completion.** Type information, Jedi, parameter hints, hover help, live study names, error underlining.
@@ -123,7 +137,9 @@ Each stage is usable and tested before the next one starts.
 
 ## Risks to settle early
 
-- **Packaging.** The compiled module must match the bundled Python version exactly. Stage 1 proves this on a clean PC.
-- **Large studies.** Sending the whole study on each edit is simple, and measured on a large network in stage 1. If it is
-  too slow, only the changed equipment is sent.
+- **Packaging.** Settled: the module uses only Python's stable interface, so one compiled file works with Python 3.10 and
+  every later version. Tried with 3.11, 3.12 and 3.14. Still to do: a run on a PC without the development tools.
+- **Large studies.** Settled: on a made-up network of 5,041 buses and 9,940 lines, copying the study takes 1 ms, and
+  writing and reading it as text takes 0.15 s, so sending the whole study on each edit is fine. A power flow takes 0.6 s,
+  one fault 0.16 s, and 100 faults 1.2 s.
 - **The interface lasts.** Scripts people write will depend on these names, so the names are reviewed before stage 3.

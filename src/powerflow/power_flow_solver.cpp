@@ -597,6 +597,23 @@ PowerFlowResult PowerFlowSolver::solve(
         result.total_loss_mw += s_loss.real();
     }
 
+    // Three-winding transformer flows, with the same model as the network matrix
+    for (const auto& x : net.transformers_3w()) {
+        const std::array idx{net.bus_index(x.bus_primary), net.bus_index(x.bus_secondary), net.bus_index(x.bus_tertiary)};
+        if (!x.in_service || !idx[0] || !idx[1] || !idx[2]) continue;
+        const auto y = NetworkModel::compute_xfmr3w_nodal_stamp(x, 1, false);
+        std::array<Complex, 3> v{};
+        for (std::size_t i = 0; i < 3; ++i) v[i] = phasor_deg(v_mag[*idx[i]], v_ang_rad[*idx[i]] * kRadToDeg);
+        Transformer3WPowerFlowResult flow{};
+        flow.id = x.id;
+        for (std::size_t i = 0; i < 3; ++i) {
+            const Complex current = y[i][0] * v[0] + y[i][1] * v[1] + y[i][2] * v[2];
+            flow.s_mva[i] = v[i] * std::conj(current) * s_base;
+            result.total_loss_mw += flow.s_mva[i].real();
+        }
+        result.transformer3_results.push_back(flow);
+    }
+
     return result;
 }
 

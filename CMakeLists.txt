@@ -9,6 +9,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(VALE_BUILD_TESTS "Build Vale C++ unit and benchmark tests" ON)
 option(VALE_BUILD_CLI "Build Vale command-line interface" ON)
 option(VALE_BUILD_APP "Build the Vale desktop application" ON)
+option(VALE_BUILD_PYTHON "Build the vale Python module" ON)
 option(VALE_ENABLE_GPU "Enable cross-platform dynamic GPU (OpenCL/CUDA) compute backend" ON)
 
 # Platform-portable compiler flags (Windows MSVC/Clang, macOS AppleClang, Linux GCC/Clang)
@@ -62,6 +63,28 @@ endif()
 # C ABI Shared Library for Python SDK (pyvale + olxapi) and external FFI
 add_library(vale_c_api SHARED src/c_api/vale_c_api.cpp)
 target_link_libraries(vale_c_api PRIVATE vale_core)
+
+# Python module (python/vale). Built against the stable ABI, so one file serves Python 3.10 and every later version.
+if(VALE_BUILD_PYTHON)
+    find_package(Python3 3.10 COMPONENTS Interpreter Development.SABIModule QUIET)
+    if(Python3_Development.SABIModule_FOUND)
+        Python3_add_library(vale_python MODULE USE_SABI 3.10 src/python/core_module.cpp)
+        target_link_libraries(vale_python PRIVATE vale_core)
+        target_include_directories(vale_python PRIVATE src)
+        set_target_properties(vale_python PROPERTIES
+            OUTPUT_NAME _core
+            LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>/python/vale"
+        )
+        # Keep a complete, importable package next to the programs.
+        file(GLOB VALE_PYTHON_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/python/vale/*.py" "${CMAKE_CURRENT_SOURCE_DIR}/python/vale/py.typed")
+        add_custom_target(vale_python_package ALL
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${VALE_PYTHON_SOURCES} "$<TARGET_FILE_DIR:vale_python>"
+            DEPENDS vale_python
+        )
+    else()
+        message(WARNING "Python 3.10 or later not found (or CMake is older than 3.26); skipping the Python module")
+    endif()
+endif()
 
 # Command-line interface
 if(VALE_BUILD_CLI)
@@ -130,6 +153,12 @@ if(VALE_BUILD_TESTS)
     )
     target_link_libraries(vale_tests PRIVATE vale_core vale_c_api)
     add_test(NAME vale_unit_tests COMMAND vale_tests)
+
+    if(TARGET vale_python)
+        add_test(NAME vale_python_tests COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/python/tests/test_vale.py")
+        set_tests_properties(vale_python_tests PROPERTIES
+            ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:vale_python>/..;PYTHONUTF8=1")
+    endif()
 
     if(TARGET vale_app)
         add_executable(vale_app_tests tests/test_app.cpp)

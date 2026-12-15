@@ -1,0 +1,289 @@
+"""A study: the model, editing it, and running power flows and faults on it."""
+
+from __future__ import annotations
+
+import operator
+import os
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Any, Iterable, Iterator, Literal
+
+from . import _core, equipment
+from ._base import Collection, Equipment, LinePoint
+from ._core import StudyError
+from .results import (BranchFault, BranchFlow, BusFault, BusFlow, Fault, FaultPoint, Phasors, PowerFlow, Results, SourceFault,
+                      Sweep)
+
+FaultType = Literal["3LG", "2LG", "1LG", "LL", "3L", "2LG-BC", "2LG-CA", "2LG-AB", "1LG-A", "1LG-B", "1LG-C", "LL-BC", "LL-CA", "LL-AB"]
+Method = Literal["newton", "fast decoupled", "dc"]
+
+# The numbers are the C++ enum values.
+_FAULT_TYPES = {"3LG": 0, "3L": 1, "1LG": 2, "1LG-A": 2, "1LG-B": 3, "1LG-C": 4, "LL": 5, "LL-BC": 5, "LL-CA": 6, "LL-AB": 7,
+                "2LG": 8, "2LG-BC": 8, "2LG-CA": 9, "2LG-AB": 10}
+_METHODS = {"newton": 0, "fast decoupled": 1, "dc": 2}
+_BRANCH_ENDS = {"line": ("bus_from", "bus_to"), "transformer": ("bus_primary", "bus_secondary"),
+                "transformer3": ("bus_primary", "bus_secondary", "bus_tertiary")}
+
+
+@dataclass(frozen=True)
+class Problem:
+    """Something wrong or missing in the study."""
+
+    text: str
+    blocks: bool
+    """True when the study cannot be solved until it is fixed."""
+    equipment: list[Equipment]
+
+    def __str__(self) -> str:
+        return self.text
+
+
+class Study:
+    """A power system model. Make one with vale.open(), vale.new() or vale.sample()."""
+
+    def __init__(self, core: _core.Study, path: str | None = None) -> None:
+        self._core = core
+        self._cache: dict[str, Any] = {}
+        self.path = path
+        """The file it was opened from or last saved to."""
+        self.warnings: list[str] = core.warnings()
+        """Anything to know about the file it was opened from."""
+        self.buses = equipment.Buses(self)
+        self.lines = equipment.Lines(self)
+        self.transformers = equipment.Transformers(self)
+        self.transformers3 = equipment.Transformers3(self)
+        self.generators = equipment.Generators(self)
+        self.inverters = equipment.Inverters(self)
+        self.loads = equipment.Loads(self)
+        self.shunts = equipment.Shunts(self)
+        self.mutuals = equipment.MutualCouplings(self)
+        self.substations = equipment.Substations(self)
+        self._collections: dict[str, Collection[Any]] = {
+            c._kind: c for c in (self.buses, self.lines, self.transformers, self.transformers3, self.generators, self.inverters,
+                                 self.loads, self.shunts, self.mutuals, self.substations)}
+
+    # --- Used by the rest of the package ---
+
+    def _changed(self) -> None:
+        self._cache.clear()
+
+    def _item(self, kind: str, id: int) -> Any:
+        return self._collections[kind]._type(self, id)
+
+    def _number(self, kind: str, value: Any) -> int:
+        """The number of an item given as itself, its number or its name."""
+        if value is None:
+            return 0
+        if isinstance(value, Equipment):
+            if value.study is not self:
+                raise StudyError(f"{value} belongs to another study.")
+            if value.kind != kind:
+                raise StudyError(f"{value} is a {value.kind}, not a {kind}.")
+            return value.id
+        if isinstance(value, str):
+            return self._collections[kind][value].id
+        try:
+            return operator.index(value)
+        except TypeError:
+            raise StudyError(f"{value!r} is not a {kind}, or the number or name of one.") from None
+
+    def _named(self, kind: str) -> dict[str, list[int]]:
+        """{name: [numbers]} for one kind."""
+        key = "names " + kind
+        if key not in self._cache:
+            found: dict[str, list[int]] = {}
+            if kind != "mutual":
+                for id, name in zip(self._core.ids(kind), self._core.column(kind, "name")):
+                    found.setdefault(name, []).append(id)
+            self._cache[key] = found
+        return self._cache[key]
+
+    def _connections(self) -> dict[int, list[tuple[str, int]]]:
+        """{bus number: [(kind, number) of what is connected to it]}"""
+        if "connections" not in self._cache:
+            found: dict[int, list[tuple[str, int]]] = {}
+            ends = {**_BRANCH_ENDS, **{kind: ("bus_id",) for kind in ("generator", "inverter", "load", "shunt")}}
+            for kind, fields in ends.items():
+                ids = self._core.ids(kind)
+                for field in fields:
+                    for id, bus in zip(ids, self._core.column(kind, field)):
+                        found.setdefault(bus, []).append((kind, id))
+            self._cache["connections"] = found
+        return self._cache["connections"]
+
+    # --- The study itself ---
+
+    @property
+    def base_mva(self) -> float:
+        """System MVA base. Changing it converts every impedance, so the equipment stays the same."""
+        return self._core.system()[0]
+
+    @base_mva.setter
+    def base_mva(self, value: float) -> None:
+        self._core.set_system(value, self.frequency_hz)
+        self._changed()
+
+    @property
+    def frequency_hz(self) -> float:
+        """System frequency, Hz."""
+        return self._core.system()[1]
+
+    @frequency_hz.setter
+    def frequency_hz(self, value: float) -> None:
+        self._core.set_system(self.base_mva, value)
+        self._changed()
+
+    @contextmanager
+    def edit(self, name: str = "Edit") -> Iterator[Study]:
+        """Make several changes as one. If anything in the block fails, none of them is kept.
+
+        with study.edit("Uprate the tie"):
+            line.x1_pu *= 0.8
+        """
+        before = self._core.copy()
+        try:
+            yield self
+        except BaseException:
+            self._core.restore(before)
+            self._changed()
+            raise
+
+    def copy(self) -> Study:
+        """An independent copy, for trying something without changing this study."""
+        return Study(self._core.copy())
+
+    def save(self, path: str | os.PathLike[str] | None = None) -> None:
+        """Save to a file, or to the file it was opened from. The window opens the same files."""
+        target = os.fspath(path) if path is not None else self.path
+        if not target:
+            raise StudyError("This study has no file yet. Give save() a path.")
+        self._core.save(target)
+        self.path = target
+
+    def find(self, text: str) -> list[Equipment]:
+        """Equipment of any kind whose name contains the text. * and ? match anything."""
+        return [item for c in self._collections.values() for item in c.find(text)]
+
+    def check(self, what: Literal["power flow", "faults"] = "power flow") -> list[Problem]:
+        """Look for missing or doubtful data."""
+        if what not in ("power flow", "faults"):
+            raise StudyError('what should be "power flow" or "faults".')
+        return [Problem(text, blocks, [self._item(*ref) for ref in refs]) for blocks, text, refs in self._core.check(what)]
+
+    def __repr__(self) -> str:
+        return f"<Study {os.path.basename(self.path) if self.path else 'not saved'}: {len(self.buses)} buses, {len(self.lines)} lines>"
+
+    # --- Solving ---
+
+    def _names(self, kind: str) -> dict[int, str]:
+        return {id: name for name, ids in self._named(kind).items() for id in ids}
+
+    def _conditions(self, load_scale: float, generation_scale: float, outages: Iterable[Equipment], method: str = "newton",
+                    flat_start: bool = False, max_iterations: int = 50, tolerance_pu: float = 1e-6, q_limits: bool = True,
+                    tap_changers: bool = True) -> tuple[Any, ...]:
+        if method not in _METHODS:
+            raise StudyError(f"method should be one of {', '.join(map(repr, _METHODS))}.")
+        out = []
+        for item in (outages,) if isinstance(outages, Equipment) else outages:
+            if not isinstance(item, Equipment) or item.study is not self:
+                raise StudyError(f"{item!r} is not equipment in this study, so it cannot be an outage.")
+            out.append(item._key)
+        return (load_scale, generation_scale, out, (_METHODS[method], flat_start, max_iterations, tolerance_pu, q_limits, tap_changers))
+
+    def power_flow(self, *, load_scale: float = 1.0, generation_scale: float = 1.0, outages: Iterable[Equipment] = (),
+                   method: Method = "newton", flat_start: bool = False, max_iterations: int = 50, tolerance_pu: float = 1e-6,
+                   q_limits: bool = True, tap_changers: bool = True) -> PowerFlow:
+        """Solve the power flow. The study itself is not changed.
+
+        load_scale and generation_scale multiply every load and every generator's real power.
+        outages is the equipment to take out of service for this solution.
+        flat_start begins from 1.0 per unit instead of the voltages stored in the study.
+        Check .converged on the result before using its numbers.
+        """
+        raw = self._core.power_flow(*self._conditions(load_scale, generation_scale, outages, method, flat_start, max_iterations,
+                                                      tolerance_pu, q_limits, tap_changers))
+        names = {kind: self._names(kind) for kind in ("bus", *_BRANCH_ENDS)}
+        rated = {kind: dict(zip(self._core.ids(kind), self._core.column(kind, "rate_a_mva"))) for kind in ("line", "transformer")}
+        branches: dict[tuple[str, int], BranchFlow] = {}
+        for is_transformer, id, start, end, loading in raw["branches"]:
+            kind = "transformer" if is_transformer else "line"
+            branches[kind, id] = BranchFlow(kind, id, names[kind][id], (start, end), loading if rated[kind][id] > 0.0 else None)
+        for id, *ends in raw["transformers3"]:
+            branches["transformer3", id] = BranchFlow("transformer3", id, names["transformer3"][id], tuple(ends), None)
+        buses = {("bus", row[0]): BusFlow("bus", row[0], names["bus"][row[0]], *row[1:]) for row in raw["buses"]}
+        return PowerFlow(*raw["summary"], Results("bus", ("bus",), buses), Results("branch", tuple(_BRANCH_ENDS), branches))
+
+    def _fault_request(self, at: Any, type: str, r_ohm: float, x_ohm: float) -> tuple[Any, ...]:
+        if type not in _FAULT_TYPES:
+            raise StudyError(f"There is no fault type {type!r}. Use one of {', '.join(_FAULT_TYPES)}.")
+        if isinstance(at, LinePoint):
+            line = self._number("line", at.line)
+            where = 1 if not at.open_end else 2 if at.percent == 0.0 else 3
+            return where, _FAULT_TYPES[type], 0, line, at.percent, r_ohm, x_ohm
+        if isinstance(at, Equipment) and at.kind == "line":
+            raise StudyError(f"Say where on {at}: use line.point(50) for the middle.")
+        return 0, _FAULT_TYPES[type], self._number("bus", at), 0, 50.0, r_ohm, x_ohm
+
+    def _place(self, at: Any) -> Equipment | LinePoint:
+        return at if isinstance(at, LinePoint) else self._item("bus", self._number("bus", at))
+
+    def fault(self, at: equipment.Bus | LinePoint | int | str, type: FaultType = "3LG", *, r_ohm: float = 0.0, x_ohm: float = 0.0,
+              outages: Iterable[Equipment] = (), from_power_flow: bool = False, load_scale: float = 1.0,
+              generation_scale: float = 1.0, inverters: bool = True) -> Fault:
+        """Solve one fault, with the voltages and currents it causes everywhere. The study itself is not changed.
+
+        at is a bus, or a point on a line from line.point(50) or line.open_end("from").
+        type is "3LG", "2LG", "1LG" or "LL", optionally with the phases, as in "1LG-B" or "LL-CA".
+        r_ohm and x_ohm are the fault impedance.
+        from_power_flow starts from solved voltages instead of 1.0 per unit everywhere. The scales only matter then.
+        inverters set to False leaves out inverter-based sources.
+        """
+        outages = [outages] if isinstance(outages, Equipment) else list(outages)
+        raw = self._core.faults(self._conditions(load_scale, generation_scale, outages), [self._fault_request(at, type, r_ohm, x_ohm)],
+                                from_power_flow, inverters, True)[0]
+        names = {kind: self._names(kind) for kind in ("bus", *_BRANCH_ENDS, "generator", "inverter")}
+        branches: dict[tuple[str, int], BranchFault] = {}
+        for is_transformer, id, start, end in raw["branches"]:
+            kind = "transformer" if is_transformer else "line"
+            branches[kind, id] = BranchFault(kind, id, names[kind][id], (Phasors(*start), Phasors(*end)))
+        for id, *ends in raw["transformers3"]:
+            branches["transformer3", id] = BranchFault("transformer3", id, names["transformer3"][id], tuple(Phasors(*i) for i in ends))
+        sources: dict[tuple[str, int], SourceFault] = {}
+        for is_inverter, id, current in raw["sources"]:
+            kind = "inverter" if is_inverter else "generator"
+            sources[kind, id] = SourceFault(kind, id, names[kind][id], Phasors(*current))
+        buses = {("bus", id): BusFault("bus", id, names["bus"][id], kv, Phasors(*v)) for id, kv, v in raw["buses"]}
+        place = self._place(at)
+        return Fault(place, str(place), type, ", ".join(map(str, outages)), *_point(raw["point"]), Results("bus", ("bus",), buses),
+                     Results("branch", tuple(_BRANCH_ENDS), branches), Results("source", ("generator", "inverter"), sources))
+
+    def sweep(self, at: Iterable[equipment.Bus | LinePoint | int | str], types: Iterable[FaultType] = ("3LG",), *, r_ohm: float = 0.0,
+              x_ohm: float = 0.0, outages: Iterable[Equipment | None] = (None,), from_power_flow: bool = False, load_scale: float = 1.0,
+              generation_scale: float = 1.0, inverters: bool = True) -> Sweep:
+        """Solve every combination of place, type and single outage, using all processor cores.
+
+        outages lists equipment to take out one at a time. Include None for everything in service:
+            study.sweep(study.buses, ["3LG", "1LG"], outages=[None, *study.lines])
+        A line is not faulted while it is itself the outage; that combination is left out.
+        """
+        places = [at] if isinstance(at, (Equipment, LinePoint, int, str)) else list(at)
+        wanted_types = [types] if isinstance(types, str) else list(types)
+        points: list[FaultPoint] = []
+        for outage in [outages] if isinstance(outages, Equipment) else outages:
+            wanted = [(p, t) for p in places for t in wanted_types if not (isinstance(p, LinePoint) and p.line == outage)]
+            try:
+                raw = self._core.faults(self._conditions(load_scale, generation_scale, () if outage is None else (outage,)),
+                                        [self._fault_request(p, t, r_ohm, x_ohm) for p, t in wanted], from_power_flow, inverters, False)
+            except StudyError as e:
+                if outage is None:
+                    raise
+                raise StudyError(f"With {outage} out: {e}") from None
+            for (p, t), row in zip(wanted, raw):
+                place = self._place(p)
+                points.append(FaultPoint(place, str(place), t, "" if outage is None else str(outage), *_point(row["point"])))
+        return Sweep(points)
+
+
+def _point(raw: tuple[Any, ...]) -> tuple[Any, ...]:
+    base_kv, current, voltage, z0, z1, z2, x_over_r = raw
+    return base_kv, Phasors(*current), Phasors(*voltage), z0, z1, z2, x_over_r

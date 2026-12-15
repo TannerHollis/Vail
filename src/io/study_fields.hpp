@@ -1,0 +1,185 @@
+#pragma once
+
+#include <vale/core/network.hpp>
+#include <vale/protection/relay_models.hpp>
+
+namespace vale::io {
+
+// ---------------------------------------------------------------------------
+// Each type's fields are listed once, in a fields() overload. The study file's writer and
+// reader and the Python module all walk that list, so they cannot disagree. When a struct
+// gains a member, add it here.
+// ---------------------------------------------------------------------------
+
+template <class V> void fields(V& v, DiagramPoint& o) { v("x", o.x); v("y", o.y); }
+
+template <class V> void fields(V& v, BranchGraphic& o) {
+    v("from_offset", o.from_offset); v("to_offset", o.to_offset); v("bends", o.bends); v("placed", o.placed);
+}
+
+template <class V> void fields(V& v, EquipmentGraphic& o) {
+    v("offset", o.offset); v("side", o.side); v("placed", o.placed);
+}
+
+template <class V> void fields(V& v, Xfmr3Graphic& o) {
+    v("center", o.center);
+    v("offset_p", o.offsets[0]); v("offset_s", o.offsets[1]); v("offset_t", o.offsets[2]);
+    v("placed", o.placed);
+}
+
+template <class V> void fields(V& v, Substation& o) {
+    v("id", o.id); v("name", o.name); v("latitude", o.latitude); v("longitude", o.longitude);
+}
+
+template <class V> void fields(V& v, Bus& o) {
+    v("id", o.id); v("name", o.name); v("base_kv", o.base_kv); v("type", o.type, BusType::Isolated);
+    v("area", o.area); v("zone", o.zone); v("substation_id", o.substation_id);
+    v("v_mag_pu", o.v_mag_pu); v("v_ang_deg", o.v_ang_deg); v("v_min_pu", o.v_min_pu); v("v_max_pu", o.v_max_pu);
+    v("pos_x", o.pos_x); v("pos_y", o.pos_y); v("has_pos", o.has_position);
+    v("bar_length", o.bar_length); v("bar_vertical", o.bar_vertical);
+}
+
+template <class V> void fields(V& v, TransmissionLine& o) {
+    v("id", o.id); v("name", o.name); v("ckt", o.circuit_id); v("bus_from", o.bus_from); v("bus_to", o.bus_to);
+    v("r1_pu", o.r1_pu); v("x1_pu", o.x1_pu); v("b1_pu", o.b1_pu);
+    v("r2_pu", o.r2_pu); v("x2_pu", o.x2_pu); v("b2_pu", o.b2_pu);
+    v("r0_pu", o.r0_pu); v("x0_pu", o.x0_pu); v("b0_pu", o.b0_pu);
+    v("length_miles", o.length_miles); v("long_line_correction", o.use_long_line_correction);
+    v("rate_a_mva", o.rate_a_mva); v("rate_b_mva", o.rate_b_mva); v("rate_c_mva", o.rate_c_mva);
+    v("breaker_from_closed", o.breaker_from_closed); v("breaker_to_closed", o.breaker_to_closed);
+    v("in_service", o.in_service); v("graphic", o.graphic);
+}
+
+template <class V> void fields(V& v, MutualCouplingPair& o) {
+    v("id", o.id); v("line1_id", o.line1_id); v("line2_id", o.line2_id);
+    v("from_pct_1", o.from_pct_1); v("to_pct_1", o.to_pct_1);
+    v("from_pct_2", o.from_pct_2); v("to_pct_2", o.to_pct_2);
+    v("rm0_pu", o.rm0_pu); v("xm0_pu", o.xm0_pu);
+}
+
+template <class V> void fields(V& v, Transformer2W& o) {
+    v("id", o.id); v("name", o.name); v("ckt", o.circuit_id);
+    v("bus_primary", o.bus_primary); v("bus_secondary", o.bus_secondary);
+    v("r1_pu", o.r1_pu); v("x1_pu", o.x1_pu); v("r0_pu", o.r0_pu); v("x0_pu", o.x0_pu);
+    v("g_mag_pu", o.g_mag_pu); v("b_mag_pu", o.b_mag_pu);
+    v("conn_primary", o.conn_primary, WindingConnection::Auto);
+    v("conn_secondary", o.conn_secondary, WindingConnection::Auto);
+    v("rg_primary_pu", o.rg_primary_pu); v("xg_primary_pu", o.xg_primary_pu);
+    v("rg_secondary_pu", o.rg_secondary_pu); v("xg_secondary_pu", o.xg_secondary_pu);
+    v("has_buried_tertiary_delta", o.has_buried_tertiary_delta);
+    v("r0_tertiary_pu", o.r0_tertiary_pu); v("x0_tertiary_pu", o.x0_tertiary_pu);
+    v("tap_primary_pu", o.tap_primary_pu); v("tap_secondary_pu", o.tap_secondary_pu);
+    v("phase_shift_deg", o.phase_shift_deg);
+    v("ultc_enabled", o.ultc_enabled); v("controlled_bus", o.controlled_bus);
+    v("v_target_pu", o.v_target_pu); v("v_deadband_pu", o.v_deadband_pu);
+    v("tap_min_pu", o.tap_min_pu); v("tap_max_pu", o.tap_max_pu); v("tap_step_pu", o.tap_step_pu);
+    v("rate_a_mva", o.rate_a_mva); v("mva_base", o.mva_base); v("in_service", o.in_service);
+    v("graphic", o.graphic);
+}
+
+template <class V> void fields(V& v, Transformer3W& o) {
+    v("id", o.id); v("name", o.name);
+    v("bus_primary", o.bus_primary); v("bus_secondary", o.bus_secondary); v("bus_tertiary", o.bus_tertiary);
+    v("z1_p_pu", o.z1_p_pu); v("z1_s_pu", o.z1_s_pu); v("z1_t_pu", o.z1_t_pu);
+    v("z0_p_pu", o.z0_p_pu); v("z0_s_pu", o.z0_s_pu); v("z0_t_pu", o.z0_t_pu);
+    v("conn_primary", o.conn_primary, WindingConnection::Auto);
+    v("conn_secondary", o.conn_secondary, WindingConnection::Auto);
+    v("conn_tertiary", o.conn_tertiary, WindingConnection::Auto);
+    v("zg_primary_pu", o.zg_primary_pu); v("zg_secondary_pu", o.zg_secondary_pu);
+    v("zg_tertiary_pu", o.zg_tertiary_pu);
+    v("tap_primary_pu", o.tap_primary_pu); v("tap_secondary_pu", o.tap_secondary_pu);
+    v("tap_tertiary_pu", o.tap_tertiary_pu);
+    v("in_service", o.in_service); v("graphic", o.graphic);
+}
+
+template <class V> void fields(V& v, Generator& o) {
+    v("id", o.id); v("name", o.name); v("bus_id", o.bus_id);
+    v("p_mw", o.p_mw); v("q_mvar", o.q_mvar); v("q_min_mvar", o.q_min_mvar); v("q_max_mvar", o.q_max_mvar);
+    v("v_set_pu", o.v_set_pu); v("mva_base", o.mva_base);
+    v("ra_pu", o.ra_pu); v("xd_sub_pu", o.xd_sub_pu); v("xd_tran_pu", o.xd_tran_pu); v("xd_sync_pu", o.xd_sync_pu);
+    v("r2_pu", o.r2_pu); v("x2_pu", o.x2_pu); v("r0_pu", o.r0_pu); v("x0_pu", o.x0_pu);
+    v("rn_pu", o.rn_pu); v("xn_pu", o.xn_pu); v("grounded", o.grounded); v("in_service", o.in_service);
+    v("graphic", o.graphic);
+}
+
+template <class V> void fields(V& v, InverterBasedResource& o) {
+    v("id", o.id); v("name", o.name); v("bus_id", o.bus_id);
+    v("p_mw", o.p_mw); v("q_mvar", o.q_mvar); v("v_set_pu", o.v_set_pu);
+    v("q_min_mvar", o.q_min_mvar); v("q_max_mvar", o.q_max_mvar); v("mva_rating", o.mva_rating);
+    v("i_max_pu", o.i_max_pu); v("k_v1", o.k_v1); v("k_v2", o.k_v2);
+    v("inject_negative_sequence", o.inject_negative_sequence); v("reactive_priority", o.reactive_priority);
+    v("in_service", o.in_service); v("graphic", o.graphic);
+}
+
+template <class V> void fields(V& v, Load& o) {
+    v("id", o.id); v("name", o.name); v("bus_id", o.bus_id); v("p_mw", o.p_mw); v("q_mvar", o.q_mvar);
+    v("zip_z_frac", o.zip_z_frac); v("zip_i_frac", o.zip_i_frac); v("zip_p_frac", o.zip_p_frac);
+    v("include_in_short_circuit", o.include_in_short_circuit); v("grounded_wye", o.grounded_wye);
+    v("in_service", o.in_service); v("graphic", o.graphic);
+}
+
+template <class V> void fields(V& v, Shunt& o) {
+    v("id", o.id); v("name", o.name); v("bus_id", o.bus_id); v("g_mw", o.g_mw); v("b_mvar", o.b_mvar);
+    v("grounded_wye", o.grounded_wye); v("in_service", o.in_service); v("graphic", o.graphic);
+}
+
+template <class V> void fields(V& v, protection::InstrumentTransformers& o) {
+    v("ct_primary_amps", o.ct_primary_amps); v("ct_secondary_amps", o.ct_secondary_amps);
+    v("vt_primary_kv_ll", o.vt_primary_kv_ll); v("vt_secondary_v_ll", o.vt_secondary_v_ll);
+}
+
+template <class V> void fields(V& v, protection::OvercurrentElement& o) {
+    v("id", o.id); v("quantity", o.quantity, protection::OCQuantity::PositiveSeqI1);
+    v("curve", o.curve, protection::TCCCurveType::CustomTabular);
+    v("pickup_sec_amps", o.pickup_sec_amps); v("time_dial", o.time_dial);
+    v("min_definite_time_sec", o.min_definite_time_sec);
+    v("inst_enabled", o.inst_enabled); v("inst_pickup_sec_amps", o.inst_pickup_sec_amps);
+    v("inst_delay_sec", o.inst_delay_sec);
+    v("direction", o.direction, protection::DirectionMode::Reverse);
+    v("polarization", o.polarization, protection::PolarizationMethod::DualPolarized); v("mta_deg", o.mta_deg);
+    v("custom_a", o.custom_a); v("custom_b", o.custom_b); v("custom_p", o.custom_p); v("custom_c", o.custom_c);
+    v("tabular_points", o.tabular_points); v("enabled", o.enabled);
+}
+
+template <class V> void fields(V& v, protection::DistanceZone& o) {
+    v("id", o.id); v("zone_number", o.zone_number);
+    v("loop_type", o.loop_type, protection::DistanceLoopType::Ground21G);
+    v("shape", o.shape, protection::DistanceZoneShape::Quadrilateral);
+    v("direction", o.direction, protection::DirectionMode::Reverse);
+    v("reach_ohms", o.reach_ohms); v("line_angle_deg", o.line_angle_deg);
+    v("reverse_offset_ohms", o.reverse_offset_ohms); v("delay_sec", o.delay_sec);
+    v("in_primary_ohms", o.in_primary_ohms); v("memory_polarization_factor", o.memory_polarization_factor);
+    v("quad_r_right_ohms", o.quad_r_right_ohms); v("quad_r_left_ohms", o.quad_r_left_ohms);
+    v("quad_tilt_deg", o.quad_tilt_deg);
+    v("k0_factor", o.k0_factor); v("k0m_factor", o.k0m_factor);
+    v("mutual_parallel_line_id", o.mutual_parallel_line_id);
+    v("load_encroachment_enabled", o.load_encroachment_enabled);
+    v("min_load_impedance_ohms", o.min_load_impedance_ohms); v("max_load_angle_deg", o.max_load_angle_deg);
+    v("enabled", o.enabled);
+}
+
+template <class V> void fields(V& v, protection::DifferentialElement& o) {
+    v("id", o.id); v("is_alpha_plane", o.is_alpha_plane); v("remote_relay_group_id", o.remote_relay_group_id);
+    v("pickup_diff_sec_amps", o.pickup_diff_sec_amps);
+    v("alpha_restraint_ratio", o.alpha_restraint_ratio); v("alpha_restraint_angle_deg", o.alpha_restraint_angle_deg);
+    v("slope1_pct", o.slope1_pct); v("slope2_pct", o.slope2_pct);
+    v("slope_breakpoint_sec_amps", o.slope_breakpoint_sec_amps); v("delay_sec", o.delay_sec); v("enabled", o.enabled);
+}
+
+template <class V> void fields(V& v, protection::PilotSchemeConfig& o) {
+    v("scheme_type", o.scheme_type, protection::PilotSchemeType::DCUB);
+    v("remote_relay_group_id", o.remote_relay_group_id); v("channel_delay_sec", o.channel_delay_sec);
+    v("dcb_coord_delay_sec", o.dcb_coord_delay_sec); v("pott_echo_enabled", o.pott_echo_enabled);
+    v("breaker_failure_enabled", o.breaker_failure_enabled);
+    v("breaker_failure_delay_sec", o.breaker_failure_delay_sec); v("custom_trip_equation", o.custom_trip_equation);
+}
+
+template <class V> void fields(V& v, protection::RelayGroup& o) {
+    v("id", o.id); v("name", o.name); v("branch_id", o.branch_id); v("is_transformer", o.is_transformer);
+    v("at_from_terminal", o.at_from_terminal); v("transformers", o.transformers);
+    v("breaker_interrupt_time_sec", o.breaker_interrupt_time_sec);
+    v("oc_elements", o.oc_elements); v("distance_zones", o.distance_zones); v("diff_elements", o.diff_elements);
+    v("pilot_scheme", o.pilot_scheme); v("in_service", o.in_service);
+}
+
+} // namespace vale::io

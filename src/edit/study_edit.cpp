@@ -165,6 +165,31 @@ std::vector<Ref> paste(Study& study, const Study& source, Real dx, Real dy) {
     return added;
 }
 
+TransmissionLine blank_line() {
+    TransmissionLine l{};
+    l.x1_pu = l.x2_pu = l.x0_pu = 0.0;
+    return l;
+}
+
+Transformer2W blank_transformer(Real mva_base) {
+    Transformer2W x{};
+    x.x1_pu = x.x0_pu = 0.0;
+    x.mva_base = mva_base;
+    return x;
+}
+
+Transformer3W blank_transformer3() {
+    Transformer3W x{};
+    x.z1_p_pu = x.z1_s_pu = x.z1_t_pu = x.z0_p_pu = x.z0_s_pu = x.z0_t_pu = {};
+    return x;
+}
+
+Generator blank_generator() {
+    Generator g{};
+    g.xd_sub_pu = g.xd_tran_pu = g.xd_sync_pu = g.x2_pu = g.x0_pu = 0.0;
+    return g;
+}
+
 std::set<int> line_connected(const NetworkModel& net, int bus_id) {
     std::set<int> found{bus_id};
     std::vector<int> pending{bus_id};

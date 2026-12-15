@@ -5,6 +5,7 @@
 #include <vale/core/types.hpp>
 
 #include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -189,6 +190,14 @@ struct FaultResult {
     /// Only filled in for a flat pre-fault profile; with a power flow profile the load current is not separated out.
     std::vector<SourceContribution> source_contributions;
 };
+
+/// Sequence currents (pu) leaving the two ends of a line or two-winding transformer. An end whose breaker the fault
+/// location holds open has no value. Works on a faulted line too, which the solver splits in two.
+struct BranchEndCurrents {
+    std::optional<Seq012> from;
+    std::optional<Seq012> to;
+};
+[[nodiscard]] BranchEndCurrents branch_end_currents(const FaultResult& fault, const BranchFaultContribution& branch);
 
 struct FaultSweepSummaryItem {
     FaultSpec spec{};

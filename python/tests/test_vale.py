@@ -1,0 +1,379 @@
+"""Tests for the vale Python module. Run by ctest, or with the built package on PYTHONPATH."""
+
+import importlib.util
+import json
+import math
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+import vale
+from vale import _core
+
+TOOLS = Path(__file__).parents[1] / "tools"
+
+
+def synchronous_six_bus():
+    """The sample as the C++ fault tests use it: no inverter and no capacitor."""
+    study = vale.sample("6-bus")
+    for item in [*study.inverters, *study.shunts]:
+        item.remove()
+    return study
+
+
+def radial(**line):
+    """A source bus and a load bus joined by one line, at 138 kV on 100 MVA."""
+    study = vale.new()
+    source = study.buses.add(138.0, name="SOURCE")
+    end = study.buses.add(138.0, name="END")
+    study.generators.add(source, xd_sub_pu=0.1, x2_pu=0.1, x0_pu=0.1)
+    study.lines.add(source, end, name="TIE", **{"x1_pu": 0.2, "x0_pu": 0.5, **line})
+    return study
+
+
+class Model(unittest.TestCase):
+    def test_lookup(self):
+        study = vale.sample("6-bus")
+        bus = study.buses[3]
+        self.assertEqual(study.buses[bus.name], bus)
+        self.assertEqual(study.buses.find(bus.name.lower()[:-1]), [bus])
+        self.assertEqual(study.buses.find("*" + bus.name[-3:].lower()).count(bus), 1)
+        self.assertIn(3, study.buses)
+        self.assertNotIn(99, study.buses)
+        self.assertIsNone(study.buses.get("nowhere"))
+        with self.assertRaisesRegex(vale.StudyError, "Did you mean"):
+            study.buses[bus.name + "x"]
+        self.assertEqual(study.buses.where(base_kv=bus.base_kv), [b for b in study.buses if b.base_kv == bus.base_kv])
+        bus = study.lines[1].bus_from
+        line = study.lines.where(bus_from=bus)[0]
+        self.assertEqual(line.bus_from, bus)
+        self.assertIn(line, bus.lines)
+        self.assertIn(line.bus_to, bus.neighbors)
+        self.assertEqual(study.lines.values("bus_from"), [l.bus_from for l in study.lines])
+
+    def test_every_property_reads_and_writes_back(self):
+        for name in ("6-bus", "14-bus"):
+            study = vale.sample(name)
+            before = study._core.to_text()
+            count = 0
+            for items in study._collections.values():
+                for item in items:
+                    for field, value in item.values().items():
+                        setattr(item, field, value)
+                        count += 1
+            self.assertGreater(count, 300)
+            self.assertEqual(study._core.to_text(), before)
+
+    def test_add_every_kind(self):
+        study = vale.new()
+        a, b, c = (study.buses.add(kv) for kv in (138.0, 69.0, 13.8))
+        d = study.buses.add(138.0)
+        place = study.substations.add(name="NORTH")
+        a.substation = place
+        one, two = study.lines.add(a, d, x1_pu=0.1, r1_pu=0.01), study.lines.add(a, d)
+        study.transformers.add(a, b, conn_primary="delta-lagging", controlled_bus=b)
+        study.transformers3.add(a, b, c, z1_p_pu=0.01 + 0.1j)
+        study.generators.add(b)
+        study.inverters.add(c)
+        study.loads.add(d, p_mw=10)
+        study.shunts.add(d, b_mvar=5)
+        study.mutuals.add(one, two, xm0_pu=0.02)
+        self.assertEqual([a.type, b.type, c.type, d.type], ["Slack", "PV", "PV", "PQ"])
+        self.assertEqual((one.x2_pu, one.r2_pu, one.ckt, two.ckt, two.x1_pu), (0.1, 0.01, "1", "2", 0.0))
+        self.assertEqual(study.transformers[1].controlled_bus, b)
+        self.assertEqual(len(d.equipment), 4)
+        self.assertEqual(vale.from_text(study._core.to_text())._core.to_text(), study._core.to_text())
+        place.remove()
+        self.assertIsNone(a.substation)
+        a.remove()
+        self.assertEqual([len(x) for x in (study.lines, study.mutuals, study.transformers, study.transformers3)], [0, 0, 0, 0])
+
+    def test_bad_values_are_refused_and_change_nothing(self):
+        study = vale.sample("6-bus")
+        before = study._core.to_text()
+        line, other = study.lines[1], vale.sample("6-bus")
+        bad = [
+            lambda: setattr(line, "x1_pu", float("nan")),
+            lambda: setattr(line, "x1_pu", "0.1"),
+            lambda: setattr(line, "in_service", 1),
+            lambda: setattr(line, "bus_to", line.bus_from),
+            lambda: setattr(line, "bus_to", 99),
+            lambda: setattr(line, "bus_to", other.buses[1]),
+            lambda: setattr(line, "bus_to", study.loads[1]),
+            lambda: setattr(study.buses[1], "type", "swing"),
+            lambda: setattr(study.buses[1], "base_kv", 0.0),
+            lambda: setattr(line, "graphic", {"nothing": 1}),
+            lambda: study.lines.add(1, 99),
+            lambda: study.loads.add(1, id=study.loads.values("id")[0]),
+            lambda: study.buses[1].renumber(2),
+            lambda: line.update(x1_pu=0.5, r1_pu="x"),
+            lambda: setattr(study, "base_mva", 0.0),
+        ]
+        for i, change in enumerate(bad):
+            with self.subTest(i), self.assertRaises(vale.StudyError):
+                change()
+        with self.assertRaisesRegex(AttributeError, "Did you mean 'x1_pu'"):
+            line.x1 = 0.5
+        self.assertEqual(study._core.to_text(), before)
+
+    def test_edit_is_all_or_nothing(self):
+        study = vale.sample("6-bus")
+        before = study._core.to_text()
+        with self.assertRaises(ZeroDivisionError), study.edit("Fails"):
+            study.buses[3].remove()
+            self.assertNotIn(3, study.buses)
+            1 / 0
+        self.assertEqual(study._core.to_text(), before)
+        self.assertIn(3, study.buses)
+        trial = study.copy()
+        trial.lines[1].remove()
+        self.assertIn(1, study.lines)
+
+    def test_negative_sequence_follows_positive(self):
+        study = radial()
+        line = study.lines["TIE"]
+        line.x1_pu = 0.3
+        self.assertEqual(line.x2_pu, 0.3)
+        line.x2_pu = 0.25
+        line.x1_pu = 0.4
+        self.assertEqual(line.x2_pu, 0.25)
+
+    def test_renumber_and_base(self):
+        study = synchronous_six_bus()
+        amps = study.fault(3).amps
+        bus = study.buses[3]
+        bus.renumber(300)
+        study.base_mva = 250.0
+        self.assertEqual(bus.id, 300)
+        self.assertNotIn(3, study.buses)
+        self.assertAlmostEqual(study.fault(bus).amps, amps, 6)
+
+    def test_files(self):
+        study = vale.sample("14-bus")
+        study.buses[1].name = "Zürich №1"
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "Übung.json"
+            study.save(path)
+            again = vale.open(path)
+            self.assertEqual(again._core.to_text(), study._core.to_text())
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["buses"][0]["name"], "Zürich №1")
+            again.save()
+            with self.assertRaises(vale.StudyError):
+                vale.open(Path(folder) / "missing.json")
+        with self.assertRaises(vale.StudyError):
+            study.copy().save()
+
+
+class Solving(unittest.TestCase):
+    def test_power_flow_balances(self):
+        for name in ("6-bus", "14-bus"):
+            study = vale.sample(name)
+            before = study._core.to_text()
+            flow = study.power_flow()
+            self.assertTrue(flow.converged)
+            self.assertEqual(study._core.to_text(), before)
+            self.assertAlmostEqual(sum(b.losses_mw for b in flow.branches), flow.losses_mw, 9)
+            for bus in study.buses:
+                if any(e.kind in ("shunt", "inverter") for e in bus.equipment):
+                    continue
+                into = sum(flow.branches[e].ends_mva[i] for e in bus.equipment if e in flow.branches
+                           for i, field in enumerate(("bus_from", "bus_to") if e.kind == "line" else ("bus_primary", "bus_secondary"))
+                           if getattr(e, field) == bus)
+                b = flow.buses[bus]
+                supplied = complex(b.generation_mw - b.load_mw, b.generation_mvar - b.load_mvar)
+                self.assertLess(abs(supplied - into), 0.01, (name, bus))
+
+    def test_power_flow_conditions(self):
+        study = vale.sample("14-bus")
+        normal = study.power_flow()
+        heavy = study.power_flow(load_scale=1.2)
+        self.assertAlmostEqual(heavy.load_mw, 1.2 * normal.load_mw, 6)
+        line = study.lines[1]
+        out = study.power_flow(outages=[line])
+        self.assertNotIn(line, out.branches)
+        with self.assertRaisesRegex(vale.StudyError, "out of service"):
+            out.branches[line]
+        line.in_service = False
+        self.assertAlmostEqual(out.losses_mw, study.power_flow().losses_mw, 6)
+        self.assertEqual(normal.buses[3].name, study.buses[3].name)
+
+    def test_three_winding_flow(self):
+        study = vale.new()
+        a, b, c = study.buses.add(138.0), study.buses.add(69.0), study.buses.add(13.8)
+        study.generators.add(a, xd_sub_pu=0.1, x2_pu=0.1, x0_pu=0.1)
+        unit = study.transformers3.add(a, b, c, z1_p_pu=0.01 + 0.1j, z1_s_pu=0.01 + 0.1j, z1_t_pu=0.01 + 0.1j,
+                                       z0_p_pu=0.1j, z0_s_pu=0.1j, z0_t_pu=0.1j)
+        study.loads.add(b, p_mw=40, q_mvar=10)
+        study.loads.add(c, p_mw=15, q_mvar=5)
+        flow = study.power_flow()
+        self.assertTrue(flow.converged)
+        ends = flow.branches[unit].ends_mva
+        self.assertAlmostEqual(ends[1], -(40 + 10j), 3)
+        self.assertAlmostEqual(ends[2], -(15 + 5j), 3)
+        self.assertAlmostEqual(flow.generation_mw, 55 + flow.losses_mw, 3)
+        self.assertGreater(flow.losses_mw, 0.1)
+
+    def test_faults_match_the_cpp_tests(self):
+        study = synchronous_six_bus()
+        self.assertAlmostEqual(study.fault(3, "3LG").amps, 3823.0, 1)
+        self.assertAlmostEqual(study.fault(3, "1LG").amps, 4291.3, 1)
+
+    def test_fault_against_hand_calculation(self):
+        study = radial()
+        base = 100e3 / (math.sqrt(3) * 138.0)
+        line = study.lines["TIE"]
+        for at, z1, z0 in ((study.buses["SOURCE"], 0.1, 0.1), (line.point(50), 0.2, 0.35), (study.buses["END"], 0.3, 0.6),
+                           (line.open_end("to"), 0.3, 0.6)):
+            with self.subTest(str(at)):
+                self.assertAlmostEqual(study.fault(at, "3LG").amps, base / z1, 3)
+                self.assertAlmostEqual(study.fault(at, "1LG-B").ground_amps, 3 * base / (2 * z1 + z0), 3)
+                self.assertAlmostEqual(study.fault(at, "LL").amps, math.sqrt(3) * base / (2 * z1), 3)
+        ohms = 138.0**2 / 100.0
+        self.assertAlmostEqual(study.fault(line.point(50), "3LG", r_ohm=0.2 * ohms).amps, base / abs(0.2 + 0.2j), 3)
+        fault = study.fault(line.point(50), "1LG")
+        self.assertAlmostEqual(abs(fault.branches[line].start.a), fault.amps, 3)
+        self.assertLess(fault.branches[line].end.highest, 0.01)
+        self.assertEqual(len(fault.buses), 2)
+        self.assertEqual(len(fault.branches), 1)
+
+    def test_currents_add_up_at_the_fault(self):
+        study = synchronous_six_bus()
+        bus = study.buses[3]
+        for type in ("3LG", "2LG", "1LG", "LL-CA"):
+            fault = study.fault(bus, type)
+            total = vale.Phasors(0, 0, 0)
+            for item in bus.equipment:
+                if item in fault.sources:
+                    total += fault.sources[item].current
+                elif item in fault.branches:
+                    total += -(fault.branches[item].start if item.values().get("bus_from", item.values().get("bus_primary")) == bus
+                               else fault.branches[item].end)
+            for phase in "abc":
+                self.assertLess(abs(getattr(total, phase) - getattr(fault.current, phase)), 0.5, (type, phase))
+
+    def test_sweep_matches_single_faults(self):
+        study = vale.sample("6-bus")
+        line, out = study.lines[1], study.lines[2]
+        sweep = study.sweep([*study.buses, *line.points([25, 75])], ["3LG", "1LG"], outages=[None, out, line])
+        self.assertEqual(len(sweep), (6 + 2) * 2 * 2 + 6 * 2)
+        for p in sweep:
+            outages = [o for o in (line, out) if o.name == p.outage]
+            self.assertAlmostEqual(p.amps, study.fault(p.at, p.type, outages=outages).amps, 6)
+        self.assertEqual(sweep.highest.amps, max(sweep.table()["amps"]))
+
+    def test_problems_are_explained(self):
+        study = radial(x1_pu=0.0)
+        with self.assertRaisesRegex(vale.StudyError, "cannot be solved yet"):
+            study.fault("END")
+        self.assertTrue(any(p.blocks for p in study.check("faults")))
+        study = radial()
+        line = study.lines["TIE"]
+        for at, type in ((line, "3LG"), (99, "3LG"), (1, "4LG"), ("NOPE", "3LG")):
+            with self.assertRaises(vale.StudyError):
+                study.fault(at, type)
+        with self.assertRaises(vale.StudyError):
+            line.point(0)
+        with self.assertRaisesRegex(vale.StudyError, "out of service"):
+            study.fault(line.point(50), outages=[line])
+
+    def test_fault_from_power_flow(self):
+        study = vale.sample("14-bus")
+        flow = study.power_flow()
+        fault = study.fault(4, "3LG", from_power_flow=True)
+        self.assertNotAlmostEqual(fault.amps, study.fault(4, "3LG").amps, 0)
+        self.assertLess(fault.buses[4].voltage.highest, 1e-6)
+        self.assertTrue(flow.converged)
+
+    def test_nothing_changes_without_fault_current(self):
+        study = vale.sample("6-bus")
+        study.inverters[1].p_mw = 60
+        flow = study.power_flow()
+        fault = study.fault(3, "3LG", r_ohm=1e7, from_power_flow=True)
+        for bus in study.buses:
+            self.assertAlmostEqual(abs(fault.buses[bus].voltage.positive), flow.buses[bus].v_pu, 3)
+
+    def test_inverter_cut_off_from_the_grid_stops(self):
+        study = vale.sample("6-bus")
+        inverter = study.inverters[1]
+        tie = inverter.bus.lines[0]
+        for from_flow in (False, True):
+            for end in ("from", "to"):
+                fault = study.fault(tie.open_end(end), "1LG", from_power_flow=from_flow)
+                self.assertLess(max(b.voltage.highest for b in fault.buses), 5.0)
+
+    def test_coupled_lines_match_hand_calculation(self):
+        study = radial()
+        source, end = study.buses
+        tie = study.lines["TIE"]
+        twin = study.lines.add(source, end, name="TWIN", x1_pu=0.2, x0_pu=0.5)
+        spare = study.lines.add(source, study.buses.add(138.0), x1_pu=0.1, x0_pu=0.3)
+        study.mutuals.add(tie, twin, xm0_pu=0.2)
+        base = 100e3 / (math.sqrt(3) * 138.0)
+        fault = study.fault(end, "1LG")  # Z1 = 0.1 + 0.2/2, Z0 = 0.1 + (0.5 + 0.2)/2
+        self.assertAlmostEqual(fault.amps, 3 * base / (0.2 + 0.2 + 0.45), 3)
+        self.assertAlmostEqual(abs(fault.branches[twin].start.zero), fault.amps / 6, 3)
+        self.assertLess(fault.branches[spare].start.highest, 1e-3)
+
+    def test_large_network(self):
+        study, side = vale.new(), 40
+        for _ in range(side * side):
+            study.buses.add(138.0)
+        for i in range(side * side):
+            for j in ([i + 1] if (i + 1) % side else []) + ([i + side] if i + side < side * side else []):
+                study.lines.add(i + 1, j + 1, r1_pu=0.002, x1_pu=0.02, r0_pu=0.006, x0_pu=0.06)
+        for i in range(1, side * side, 10):
+            study.generators.add(i, xd_sub_pu=0.2, x2_pu=0.2, x0_pu=0.1)
+        fault = study.fault(side * side // 2, "1LG")
+        into = sum((b.ends[0].a if study.lines[b.id].bus_from.id == side * side // 2 else b.ends[1].a)
+                   for b in fault.branches if study.buses[side * side // 2] in (study.lines[b.id].bus_from, study.lines[b.id].bus_to))
+        self.assertAlmostEqual(abs(into), fault.amps, 2)
+
+    def test_other_python_threads_run_while_solving(self):
+        study = vale.sample("14-bus")
+        ticks, done = [0], threading.Event()
+
+        def tick():
+            while not done.wait(0.0005):
+                ticks[0] += 1
+
+        thread = threading.Thread(target=tick)
+        thread.start()
+        study.sweep(list(study.buses) * 200, ["3LG", "1LG"])
+        done.set()
+        thread.join()
+        self.assertGreater(ticks[0], 3)
+
+
+class Output(unittest.TestCase):
+    def test_table(self):
+        table = vale.Table(("name", "amps"), [("A, 1", 2.5), ("B", None), ("Ü", 9.0)])
+        self.assertEqual(table.sort("amps", descending=True)["name"], ["Ü", "A, 1", "B"])
+        self.assertEqual(len(table.where(lambda r: r["amps"] == 9.0)), 1)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "out.csv"
+            table.to_csv(path)
+            self.assertEqual(path.read_text(encoding="utf-8-sig").splitlines(), ["name,amps", '"A, 1",2.5', "B,", "Ü,9.0"])
+
+    def test_result_tables(self):
+        study = vale.sample("6-bus")
+        flow, fault = study.power_flow(), study.fault(3, "1LG")
+        for table in (flow.bus_table(), flow.branch_table(), fault.bus_table(), fault.branch_table(), study.sweep(study.buses).table(),
+                      study.buses.table(), study.lines.table("name", "x1_pu")):
+            self.assertGreater(len(table), 0)
+            self.assertIn(table.columns[0], str(table))
+        self.assertIn("converged", repr(flow))
+        self.assertIn("1LG", repr(fault))
+
+
+class Generated(unittest.TestCase):
+    def test_equipment_classes_are_up_to_date(self):
+        spec = importlib.util.spec_from_file_location("generate_equipment", TOOLS / "generate_equipment.py")
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        self.assertEqual(tool.generate(_core.schema()), tool.TARGET.read_text(encoding="utf-8"),
+                         "Run python/tools/generate_equipment.py")
+
+
+if __name__ == "__main__":
+    unittest.main()
