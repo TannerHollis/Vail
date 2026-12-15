@@ -161,6 +161,19 @@ void run_edit_tests() {
         VALE_CHECK_NEAR(pa.bus_results[i].v_mag_pu, pb.bus_results[i].v_mag_pu, 1e-6);
     }
 
+    // Fault data checks: equipment is drawn with no impedance until the user enters it.
+    for (const auto& net : {s.network, benchmarks::create_ieee14_protection_benchmark()}) {
+        VALE_CHECK(edit::check_fault_data(net, true).empty());
+    }
+    NetworkModel unfinished = s.network;
+    unfinished.lines_mut()[0].r0_pu = unfinished.lines_mut()[0].x0_pu = 0.0;
+    VALE_CHECK(edit::check_fault_data(unfinished, false).empty());
+    VALE_CHECK(edit::check_fault_data(unfinished, true).size() == 1);
+    unfinished.generators_mut()[0].xd_sub_pu = 0.0;
+    VALE_CHECK(edit::check_fault_data(unfinished, false).size() == 1);
+    for (auto& g : unfinished.generators_mut()) g.in_service = false;
+    VALE_CHECK(edit::check_fault_data(unfinished, false).size() == 1);
+
     // Model checks.
     VALE_CHECK(edit::line_connected(s.network, 2) == (std::set<int>{2, 3, 6}));
     VALE_CHECK(!blocked(s.network));

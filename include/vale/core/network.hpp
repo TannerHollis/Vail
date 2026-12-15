@@ -406,6 +406,18 @@ public:
         Complex& y_sp,
         Complex& y_ss) noexcept;
 
+    /// Nodal admittance stamp for a three-winding transformer in sequence s (0,1,2), ordered primary, secondary, tertiary.
+    [[nodiscard]] static std::array<std::array<Complex, 3>, 3> compute_xfmr3w_nodal_stamp(
+        const Transformer3W& xfmr,
+        int seq,
+        bool include_phase_shift) noexcept;
+
+    /// Angle by which primary voltage leads secondary: the entered shift, or else the one the windings cause.
+    [[nodiscard]] static Real xfmr2w_shift_deg(const Transformer2W& xfmr) noexcept;
+
+    /// Angle of a winding's terminal voltage relative to a wye winding of the same transformer.
+    [[nodiscard]] static Real winding_shift_deg(WindingConnection connection) noexcept;
+
 private:
     Real base_mva_{100.0};
     Real frequency_hz_{60.0};

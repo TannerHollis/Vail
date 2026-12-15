@@ -3,9 +3,114 @@
 #include <vale/core/benchmarks.hpp>
 #include <vale/shortcircuit/short_circuit_solver.hpp>
 
+#include <algorithm>
+#include <vector>
+
 namespace vale::tests {
 
+namespace {
+
+/// Largest violation of Kirchhoff's current law at any bus, in any sequence (pu).
+Real worst_kcl(const NetworkModel& net, const shortcircuit::FaultResult& r, int faulted_bus) {
+    std::vector<Seq012> sum(net.buses().size());
+    const auto add = [&](int bus, const Seq012& i, Real sign) {
+        Seq012& s = sum[*net.bus_index(bus)];
+        s.v0 += sign * i.v0; s.v1 += sign * i.v1; s.v2 += sign * i.v2;
+    };
+    for (const auto& b : r.branch_contributions) { add(b.bus_from, b.i_from_012_pu, 1.0); add(b.bus_to, b.i_to_012_pu, 1.0); }
+    for (const auto& c : r.transformer3_contributions) {
+        const auto& xs = net.transformers_3w();
+        const auto& x = *std::find_if(xs.begin(), xs.end(), [&](const auto& t) { return t.id == c.id; });
+        add(x.bus_primary, c.i_012_pu[0], 1.0); add(x.bus_secondary, c.i_012_pu[1], 1.0); add(x.bus_tertiary, c.i_012_pu[2], 1.0);
+    }
+    for (const auto& c : r.source_contributions) add(c.bus_id, c.i_012_pu, -1.0);
+    for (const auto& sh : net.shunts()) {
+        const auto& b = r.bus_states[*net.bus_index(sh.bus_id)];
+        const Complex y{sh.g_mw / net.base_mva(), sh.b_mvar / net.base_mva()};
+        add(sh.bus_id, {y * b.v_012_pu.v0, y * (b.v_012_pu.v1 - b.v1_pre_pu), y * b.v_012_pu.v2}, 1.0);
+    }
+    if (faulted_bus) add(faulted_bus, r.i_fault_012_pu, 1.0);
+    Real worst = 0.0;
+    for (const auto& s : sum) worst = std::max({worst, std::abs(s.v0), std::abs(s.v1), std::abs(s.v2)});
+    return worst;
+}
+
+/// Three voltage levels joined by one three-winding transformer, sources on the first two.
+NetworkModel three_winding_network(WindingConnection secondary) {
+    NetworkModel net(100.0, 60.0);
+    net.add_bus({1, "HV", 230.0, BusType::Slack});
+    net.add_bus({2, "MV", 138.0, BusType::PQ});
+    net.add_bus({3, "LV", 13.8, BusType::PQ});
+    for (const int bus : {1, 2}) {
+        Generator g{};
+        g.bus_id = bus;
+        g.xd_sub_pu = 0.1; g.x2_pu = 0.12; g.x0_pu = 0.06;
+        net.add_generator(g);
+    }
+    Transformer3W x{};
+    x.bus_primary = 1; x.bus_secondary = 2; x.bus_tertiary = 3;
+    x.z1_p_pu = {0.0, 0.05}; x.z1_s_pu = {0.0, 0.03}; x.z1_t_pu = {0.0, 0.15};
+    x.z0_p_pu = {0.0, 0.05}; x.z0_s_pu = {0.0, 0.03}; x.z0_t_pu = {0.0, 0.15};
+    x.conn_secondary = secondary;
+    net.add_transformer_3w(x);
+    return net;
+}
+
+void check_network_laws() {
+    using namespace shortcircuit;
+    const FaultType all[] = {FaultType::LLLG, FaultType::LG_A, FaultType::LG_B, FaultType::LG_C, FaultType::LL_BC,
+                             FaultType::LL_CA, FaultType::LL_AB, FaultType::LLG_BC, FaultType::LLG_CA, FaultType::LLG_AB};
+    for (const auto& net : {benchmarks::create_aspen_benchmark_6bus(), benchmarks::create_ieee14_protection_benchmark(),
+                            three_winding_network(WindingConnection::WyeGrounded), three_winding_network(WindingConnection::DeltaLagging)}) {
+        ShortCircuitOptions opts{};
+        opts.max_ibr_iterations = 200;
+        for (const auto& b : net.buses()) {
+            for (const FaultType t : all) {
+                const auto r = ShortCircuitSolver::simulate_fault(net, FaultSpec::bus_fault(b.id, t, {0.01, 0.0}), opts);
+                VALE_CHECK(r.success);
+                VALE_CHECK(worst_kcl(net, r, b.id) < 1e-6);
+            }
+        }
+    }
+
+    // The 6-bus system without its inverter and capacitor, against an independent calculation in numpy. Bus 1 and the
+    // generator transformer are on the far side of a delta-wye bank from the fault.
+    NetworkModel net = benchmarks::create_aspen_benchmark_6bus();
+    net.ibrs_mut().clear();
+    net.shunts_mut().clear();
+    const auto three = ShortCircuitSolver::simulate_fault(net, FaultSpec::bus_fault(3, FaultType::LLLG));
+    VALE_CHECK_NEAR(std::abs(three.i_fault_abc_amps.a), 3823.0, 0.1);
+    VALE_CHECK_NEAR(std::abs(three.bus_states[0].v_abc_pu.a), 0.4672, 1e-4);
+    VALE_CHECK_NEAR(std::abs(three.bus_states[4].v_abc_pu.a), 0.5242, 1e-4);
+    const auto ground = ShortCircuitSolver::simulate_fault(net, FaultSpec::bus_fault(3, FaultType::LG_A));
+    VALE_CHECK_NEAR(std::abs(ground.i_fault_abc_amps.a), 4291.3, 0.1);
+    VALE_CHECK_NEAR(std::abs(ground.bus_states[0].v_abc_pu.a), 0.7319, 1e-4);
+    VALE_CHECK_NEAR(std::abs(ground.bus_states[0].v_abc_pu.b), 0.7119, 1e-4);
+    VALE_CHECK_NEAR(std::abs(ground.bus_states[0].v_abc_pu.c), 0.9999, 1e-4);
+    const auto gsu = std::find_if(ground.branch_contributions.begin(), ground.branch_contributions.end(),
+                                  [](const auto& b) { return b.is_transformer && b.branch_id == 1; });
+    VALE_CHECK_NEAR(std::abs(gsu->i_from_012_pu.v1), 1.6624, 1e-4);
+
+    // A wye-delta-delta bank is a ground source on its wye side: Z0 = (0.05 + 0.03 || 0.15) || generator 0.06.
+    const auto wdd = ShortCircuitSolver::simulate_fault(three_winding_network(WindingConnection::DeltaLagging),
+                                                        FaultSpec::bus_fault(1, FaultType::LG_A));
+    VALE_CHECK_NEAR(wdd.z0_thevenin_pu.imag(), 0.075 * 0.06 / (0.075 + 0.06), 1e-9);
+
+    // The simultaneous-fault method must agree with the single-fault one when the second fault is negligible.
+    for (const FaultType t : {FaultType::LL_BC, FaultType::LLG_CA, FaultType::LG_B}) {
+        const auto one = ShortCircuitSolver::simulate_fault(net, FaultSpec::bus_fault(3, t, {0.02, 0.01}));
+        const auto two = ShortCircuitSolver::simulate_simultaneous_faults(
+            net, {FaultSpec::bus_fault(3, t, {0.02, 0.01}), FaultSpec::bus_fault(5, FaultType::LG_A, {1e7, 0.0})});
+        VALE_CHECK_NEAR(std::abs(one.i_fault_abc_pu.b - two.i_fault_abc_pu.b), 0.0, 1e-5);
+        VALE_CHECK_NEAR(std::abs(one.i_fault_abc_pu.c - two.i_fault_abc_pu.c), 0.0, 1e-5);
+    }
+}
+
+} // namespace
+
 void run_shortcircuit_tests() {
+    check_network_laws();
+
     // 1. Exact Analytical Parallel Mutually-Coupled Line Zero-Sequence Impedance Test
     // Bus 1 (Gen: Z1 = Z2 = j0.10, Z0 = j0.05) -> Two parallel lines L1 & L2 to Bus 2:
     // Each line has Z1 = Z2 = j0.20, Z0 = j0.50, and mutual coupling Zm0 = j0.30.

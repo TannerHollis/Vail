@@ -426,11 +426,7 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
         ev.v_sec_012 = ev.v_sec_abc.to_012();
 
         // Pre-fault positive-sequence voltage at this bus for memory polarization
-        Complex v1_pre_pu{1.0, 0.0};
-        if (auto b_idx = net.bus_index(ev.terminal_bus_id)) {
-            v1_pre_pu = net.buses()[*b_idx].v_phasor_pu();
-        }
-        const PhaseABC v_pre_kv_ln = Seq012{{0.0, 0.0}, units::pu_to_kv_ln(v1_pre_pu, bus_state.base_kv), {0.0, 0.0}}.to_abc();
+        const PhaseABC v_pre_kv_ln = Seq012{{0.0, 0.0}, units::pu_to_kv_ln(bus_state.v1_pre_pu, bus_state.base_kv), {0.0, 0.0}}.to_abc();
 
         // 1A. Evaluate Overcurrent Elements (50 / 51 / 67)
         for (const auto& oc : rg.oc_elements) {

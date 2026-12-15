@@ -76,7 +76,7 @@ if(VALE_BUILD_APP)
     elseif(APPLE AND EXISTS "/opt/homebrew/opt/qt")
         list(APPEND CMAKE_PREFIX_PATH "/opt/homebrew/opt/qt")
     endif()
-    find_package(Qt6 COMPONENTS Core Gui Widgets Test QUIET)
+    find_package(Qt6 COMPONENTS Core Gui Widgets Svg Test QUIET)
     if(Qt6_FOUND)
         add_library(vale_app STATIC
             src/app/document.cpp src/app/document.hpp
@@ -84,11 +84,19 @@ if(VALE_BUILD_APP)
             src/app/one_line_scene.cpp src/app/one_line_scene.hpp
             src/app/equipment_dialog.cpp src/app/equipment_dialog.hpp
             src/app/main_window.cpp src/app/main_window.hpp
+            src/app/panels.cpp src/app/panels.hpp
+            src/app/split_view.cpp src/app/split_view.hpp
+            src/app/theme.cpp src/app/theme.hpp
+            src/app/resources/vale.qrc
         )
-        set_target_properties(vale_app PROPERTIES AUTOMOC ON)
-        target_link_libraries(vale_app PUBLIC vale_core Qt6::Core Qt6::Gui Qt6::Widgets)
+        set_target_properties(vale_app PROPERTIES AUTOMOC ON AUTORCC ON)
+        target_link_libraries(vale_app PUBLIC vale_core Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg)
 
         add_executable(vale_studio WIN32 src/app/main.cpp)
+        if(WIN32)
+            enable_language(RC)
+            target_sources(vale_studio PRIVATE src/app/vale.rc) # program icon
+        endif()
         target_link_libraries(vale_studio PRIVATE vale_app)
 
         if(WIN32)

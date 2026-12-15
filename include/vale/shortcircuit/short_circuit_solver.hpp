@@ -4,6 +4,7 @@
 #include <vale/core/network.hpp>
 #include <vale/core/types.hpp>
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -119,6 +120,7 @@ struct BusFaultState {
     Seq012 v_012_pu{};
     PhaseABC v_abc_pu{};
     PhaseABC v_abc_kv_ln{};
+    Complex v1_pre_pu{1.0, 0.0}; // before the fault, on the same angle reference
 };
 
 struct BranchFaultContribution {
@@ -140,6 +142,22 @@ struct BranchFaultContribution {
 
     // Apparent positive-sequence impedance seen from bus_from (V1_from / I1_from) in pu
     Complex z1_apparent_from_pu{0.0, 0.0};
+};
+
+/// Currents from each bus into a three-winding transformer, ordered primary, secondary, tertiary.
+struct Transformer3WContribution {
+    int id{0};
+    std::array<Seq012, 3> i_012_pu{};
+    std::array<PhaseABC, 3> i_abc_amps{};
+};
+
+/// Current from a generator or inverter into its bus.
+struct SourceContribution {
+    int id{0};
+    bool is_inverter{false};
+    int bus_id{0};
+    Seq012 i_012_pu{};
+    PhaseABC i_abc_amps{};
 };
 
 struct FaultResult {
@@ -167,6 +185,9 @@ struct FaultResult {
     // Full network post-fault bus voltages and branch contributions
     std::vector<BusFaultState> bus_states;
     std::vector<BranchFaultContribution> branch_contributions;
+    std::vector<Transformer3WContribution> transformer3_contributions;
+    /// Only filled in for a flat pre-fault profile; with a power flow profile the load current is not separated out.
+    std::vector<SourceContribution> source_contributions;
 };
 
 struct FaultSweepSummaryItem {

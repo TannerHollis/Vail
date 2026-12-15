@@ -290,4 +290,48 @@ std::vector<Issue> check(const NetworkModel& net) {
     return issues;
 }
 
+std::vector<Issue> check_fault_data(const NetworkModel& net, bool ground_fault) {
+    std::vector<Issue> issues;
+    const auto need = [&issues](bool missing, const std::string& name, const char* what, Ref ref) {
+        if (missing) issues.push_back({true, name + " has no " + what + ".", {ref}});
+    };
+    const auto zero = [](Complex z) { return std::abs(z) < 1e-9; };
+    const char* z1 = "positive-sequence impedance";
+    const char* z0 = "zero-sequence impedance";
+    for (const auto& l : net.lines()) {
+        if (!l.in_service) continue;
+        const Ref ref{Kind::Line, l.id};
+        need(zero(l.z1_pu()), "Line " + l.name, z1, ref);
+        need(ground_fault && zero(l.z0_pu()), "Line " + l.name, z0, ref);
+        if (std::abs(net.bus_by_id(l.bus_from).base_kv - net.bus_by_id(l.bus_to).base_kv) > 1e-6) {
+            issues.push_back({true, "Line " + l.name + " joins buses with different base voltages.", {ref}});
+        }
+    }
+    for (const auto& x : net.transformers_2w()) {
+        if (!x.in_service) continue;
+        const Ref ref{Kind::Transformer2W, x.id};
+        need(zero({x.r1_pu, x.x1_pu}), "Transformer " + x.name, z1, ref);
+        need(ground_fault && zero({x.r0_pu, x.x0_pu}), "Transformer " + x.name, z0, ref);
+    }
+    for (const auto& x : net.transformers_3w()) {
+        // One winding of a star equivalent may well be zero, but not two.
+        const auto missing = [&zero](Complex p, Complex s, Complex t) { return zero(p + s) || zero(s + t) || zero(t + p); };
+        if (!x.in_service) continue;
+        const Ref ref{Kind::Transformer3W, x.id};
+        need(missing(x.z1_p_pu, x.z1_s_pu, x.z1_t_pu), "Transformer " + x.name, z1, ref);
+        need(ground_fault && missing(x.z0_p_pu, x.z0_s_pu, x.z0_t_pu), "Transformer " + x.name, z0, ref);
+    }
+    bool any_source = false;
+    for (const auto& g : net.generators()) {
+        if (!g.in_service) continue;
+        any_source = true;
+        const Ref ref{Kind::Generator, g.id};
+        need(std::abs(g.xd_sub_pu) < 1e-9, "Generator " + g.name, "subtransient reactance", ref);
+        need(std::abs(g.x2_pu) < 1e-9, "Generator " + g.name, "negative-sequence reactance", ref);
+        need(ground_fault && g.grounded && std::abs(g.x0_pu) < 1e-9, "Generator " + g.name, "zero-sequence reactance", ref);
+    }
+    if (!any_source) issues.push_back({true, "No generator is in service to supply fault current.", {}});
+    return issues;
+}
+
 } // namespace vale::edit

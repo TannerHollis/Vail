@@ -2,6 +2,7 @@
 #include <vale/shortcircuit/short_circuit_solver.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <unordered_map>
 
@@ -153,15 +154,133 @@ int apply_sliding_or_line_end_topology(
     return spec.target_bus_id;
 }
 
+PhaseABC to_amps(const PhaseABC& pu, Real s_base, Real kv) noexcept {
+    return {units::pu_to_amps(pu.a, s_base, kv), units::pu_to_amps(pu.b, s_base, kv), units::pu_to_amps(pu.c, s_base, kv)};
+}
+
+Complex fault_impedance_pu(const FaultSpec& spec, Real s_base, Real kv) noexcept {
+    return spec.use_physical_ohms ? units::ohms_to_pu(Complex{spec.r_fault_ohms, spec.x_fault_ohms}, s_base, kv)
+                                  : spec.z_fault_pu;
+}
+
+/// Positive-sequence voltages before the fault. Angles follow the transformer phase shifts, with each island's highest
+/// voltage as reference, because the admittance matrices contain those shifts.
+std::vector<Complex> pre_fault_voltages(const NetworkModel& net, const ShortCircuitOptions& options) {
+    const bool solved = options.pre_fault == PreFaultCondition::PowerFlow;
+    const std::size_t n = net.buses().size();
+    std::vector<Complex> v(n, Complex{1.0, 0.0});
+    if (solved) {
+        for (std::size_t i = 0; i < n; ++i) v[i] = net.buses()[i].v_phasor_pu();
+    }
+    if (!options.include_transformer_phase_shift) return v;
+
+    struct Link { std::size_t to; Real lead; }; // `to` leads this bus by `lead` degrees
+    std::vector<std::vector<Link>> links(n);
+    const auto join = [&](int a, int b, Real a_leads_b) {
+        const auto i = net.bus_index(a);
+        const auto j = net.bus_index(b);
+        if (!i || !j) return;
+        links[*i].push_back({*j, -a_leads_b});
+        links[*j].push_back({*i, a_leads_b});
+    };
+    for (const auto& l : net.lines()) {
+        if (l.in_service && l.breaker_from_closed[0] && l.breaker_to_closed[0]) join(l.bus_from, l.bus_to, 0.0);
+    }
+    for (const auto& x : net.transformers_2w()) {
+        if (!x.in_service) continue;
+        // Solved voltages already include a shift entered as a number, but not the one caused by the windings.
+        const bool entered = std::abs(x.phase_shift_deg) >= 1e-6;
+        join(x.bus_primary, x.bus_secondary, solved && entered ? 0.0 : NetworkModel::xfmr2w_shift_deg(x));
+    }
+    for (const auto& x : net.transformers_3w()) {
+        if (!x.in_service) continue;
+        const Real p = NetworkModel::winding_shift_deg(x.conn_primary);
+        join(x.bus_primary, x.bus_secondary, p - NetworkModel::winding_shift_deg(x.conn_secondary));
+        join(x.bus_primary, x.bus_tertiary, p - NetworkModel::winding_shift_deg(x.conn_tertiary));
+    }
+
+    std::vector<std::size_t> order(n);
+    for (std::size_t i = 0; i < n; ++i) order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return net.buses()[a].base_kv > net.buses()[b].base_kv; });
+    std::vector<Real> angle(n, 0.0);
+    std::vector<bool> seen(n, false);
+    for (const std::size_t root : order) {
+        if (seen[root]) continue;
+        seen[root] = true;
+        std::vector<std::size_t> open{root};
+        while (!open.empty()) {
+            const std::size_t at = open.back();
+            open.pop_back();
+            for (const Link& l : links[at]) {
+                if (seen[l.to]) continue;
+                seen[l.to] = true;
+                angle[l.to] = angle[at] + l.lead;
+                open.push_back(l.to);
+            }
+        }
+    }
+    for (std::size_t i = 0; i < n; ++i) v[i] *= phasor_deg(1.0, angle[i]);
+    return v;
+}
+
+/// Sequence currents into a fault, given the Thevenin voltage and impedance in each sequence. There is a
+/// negative-sequence voltage before the fault current flows only when inverters inject negative sequence.
+Seq012 solve_fault_currents(FaultType type, Complex e1, Complex e2, Complex z0, Complex z1, Complex z2, Complex zf) noexcept {
+    const auto ratio = [](Complex a, Complex b) { return std::abs(b) > 1e-15 ? a / b : Complex{0.0, 0.0}; };
+    // Rotate so the odd phase out is the reference.
+    Complex rot1{1.0, 0.0};
+    Complex rot2{1.0, 0.0};
+    switch (type) {
+        case FaultType::LG_B: case FaultType::LL_CA: case FaultType::LLG_CA: rot1 = kAlpha2; rot2 = kAlpha; break;
+        case FaultType::LG_C: case FaultType::LL_AB: case FaultType::LLG_AB: rot1 = kAlpha; rot2 = kAlpha2; break;
+        default: break;
+    }
+    e1 *= rot1;
+    e2 *= rot2;
+    Seq012 i{};
+    switch (type) {
+        case FaultType::LG_A: case FaultType::LG_B: case FaultType::LG_C:
+            i.v0 = i.v1 = i.v2 = ratio(e1 + e2, z0 + z1 + z2 + 3.0 * zf);
+            break;
+        case FaultType::LL_BC: case FaultType::LL_CA: case FaultType::LL_AB:
+            i.v1 = ratio(e1 - e2, z1 + z2 + zf);
+            i.v2 = -i.v1;
+            break;
+        case FaultType::LLG_BC: case FaultType::LLG_CA: case FaultType::LLG_AB: {
+            const Complex zg = z0 + 3.0 * zf;
+            const Complex v = ratio(e1 * z2 * zg + e2 * z1 * zg, z2 * zg + z1 * zg + z1 * z2); // common to V1 and V2
+            i.v1 = ratio(e1 - v, z1);
+            i.v2 = ratio(e2 - v, z2);
+            i.v0 = -i.v1 - i.v2;
+            break;
+        }
+        default:
+            i.v1 = ratio(e1, z1 + zf);
+            i.v2 = ratio(e2, z2 + zf);
+            break;
+    }
+    i.v1 *= rot2;
+    i.v2 *= rot1;
+    return i;
+}
+
 /// Populate branch fault current contributions for all lines (including zero-sequence mutual coupling) and 2W transformers.
 void compute_branch_contributions(
     const NetworkModel& net,
-    const std::vector<BusFaultState>& bus_states,
-    bool include_phase_shifts,
+    std::vector<BusFaultState> bus_states,
+    const ShortCircuitOptions& options,
     int exclude_line_id,
-    std::vector<BranchFaultContribution>& out_branches) {
+    FaultResult& res) {
+    const bool include_phase_shifts = options.include_transformer_phase_shift;
+    auto& out_branches = res.branch_contributions;
     out_branches.clear();
     const Real s_base = net.base_mva();
+
+    // With a flat profile no current flows before the fault, so only the change in voltage drives current.
+    const std::vector<BusFaultState> actual = bus_states;
+    if (options.pre_fault == PreFaultCondition::FlatStart) {
+        for (auto& b : bus_states) b.v_012_pu.v1 -= b.v1_pre_pu;
+    }
 
     // Pre-collect active lines for zero-sequence mutual branch current calculation
     std::vector<const TransmissionLine*> active_lines;
@@ -263,7 +382,7 @@ void compute_branch_contributions(
         };
 
         if (std::abs(br.i_from_012_pu.v1) > 1e-12) {
-            br.z1_apparent_from_pu = bf.v_012_pu.v1 / br.i_from_012_pu.v1;
+            br.z1_apparent_from_pu = actual[*i_f].v_012_pu.v1 / br.i_from_012_pu.v1;
         }
         out_branches.push_back(std::move(br));
     }
@@ -315,9 +434,48 @@ void compute_branch_contributions(
         };
 
         if (std::abs(br.i_from_012_pu.v1) > 1e-12) {
-            br.z1_apparent_from_pu = bp.v_012_pu.v1 / br.i_from_012_pu.v1;
+            br.z1_apparent_from_pu = actual[*i_p].v_012_pu.v1 / br.i_from_012_pu.v1;
         }
         out_branches.push_back(std::move(br));
+    }
+
+    // 3. Three-Winding Transformers
+    res.transformer3_contributions.clear();
+    for (const auto& x : net.transformers_3w()) {
+        const std::array idx{net.bus_index(x.bus_primary), net.bus_index(x.bus_secondary), net.bus_index(x.bus_tertiary)};
+        if (!x.in_service || !idx[0] || !idx[1] || !idx[2]) continue;
+        const auto y0 = NetworkModel::compute_xfmr3w_nodal_stamp(x, 0, include_phase_shifts);
+        const auto y1 = NetworkModel::compute_xfmr3w_nodal_stamp(x, 1, include_phase_shifts);
+        const auto y2 = NetworkModel::compute_xfmr3w_nodal_stamp(x, 2, include_phase_shifts);
+        Transformer3WContribution c{};
+        c.id = x.id;
+        for (std::size_t i = 0; i < 3; ++i) {
+            for (std::size_t j = 0; j < 3; ++j) {
+                const Seq012& v = bus_states[*idx[j]].v_012_pu;
+                c.i_012_pu[i].v0 += y0[i][j] * v.v0;
+                c.i_012_pu[i].v1 += y1[i][j] * v.v1;
+                c.i_012_pu[i].v2 += y2[i][j] * v.v2;
+            }
+            c.i_abc_amps[i] = to_amps(c.i_012_pu[i].to_abc(), s_base, bus_states[*idx[i]].base_kv);
+        }
+        res.transformer3_contributions.push_back(c);
+    }
+
+    // 4. Generators
+    res.source_contributions.clear();
+    if (options.pre_fault != PreFaultCondition::FlatStart) return;
+    for (const auto& g : net.generators()) {
+        const auto idx = net.bus_index(g.bus_id);
+        if (!g.in_service || !idx) continue;
+        const auto current = [](Complex v, Complex z) { return -v / (std::abs(z) < 1e-12 ? Complex{0.0, 1e-6} : z); };
+        const BusFaultState& b = bus_states[*idx];
+        SourceContribution c{};
+        c.id = g.id;
+        c.bus_id = g.bus_id;
+        c.i_012_pu = {g.grounded ? current(b.v_012_pu.v0, g.z0_fault_pu()) : Complex{},
+                      current(b.v_012_pu.v1, g.z1_fault_pu()), current(b.v_012_pu.v2, g.z2_fault_pu())};
+        c.i_abc_amps = to_amps(c.i_012_pu.to_abc(), s_base, b.base_kv);
+        res.source_contributions.push_back(c);
     }
 }
 
@@ -372,10 +530,9 @@ FaultResult ShortCircuitSolver::simulate_fault(
         const Complex z2_port = (z2_col[*idx_f] - z2_col[*idx_t]) + target_line->z2_pu();
         const Complex z0_port = (z0_col[*idx_f] - z0_col[*idx_t]) + target_line->z0_pu();
 
-        const Complex v_pre_f = (options.pre_fault == PreFaultCondition::PowerFlow)
-            ? net.buses()[*idx_f].v_phasor_pu() : Complex{1.0, 0.0};
-        const Complex v_pre_t = (options.pre_fault == PreFaultCondition::PowerFlow)
-            ? net.buses()[*idx_t].v_phasor_pu() : Complex{1.0, 0.0};
+        const auto v_pre = pre_fault_voltages(net, options);
+        const Complex v_pre_f = v_pre[*idx_f];
+        const Complex v_pre_t = v_pre[*idx_t];
         // Pre-fault current on closed line
         const Complex dv_pre = v_pre_f - v_pre_t;
 
@@ -432,10 +589,7 @@ FaultResult ShortCircuitSolver::simulate_fault(
     const Real s_base = work_net.base_mva();
     const Real fault_kv = work_net.buses()[f_idx].base_kv;
 
-    Complex zf_pu = spec.z_fault_pu;
-    if (spec.use_physical_ohms) {
-        zf_pu = units::ohms_to_pu(Complex{spec.r_fault_ohms, spec.x_fault_ohms}, s_base, fault_kv);
-    }
+    const Complex zf_pu = fault_impedance_pu(spec, s_base, fault_kv);
 
     const auto y1 = compute::NetworkAdmittanceBuilder::build_shortcircuit_ybus(
         work_net, 1, options.include_transformer_phase_shift, spec.outage_line_id);
@@ -461,12 +615,7 @@ FaultResult ShortCircuitSolver::simulate_fault(
     const Complex z0_th = z0_col_f[f_idx];
 
     // Establish pre-fault positive-sequence bus voltages
-    std::vector<Complex> v1_pre(n, Complex{1.0, 0.0});
-    if (options.pre_fault == PreFaultCondition::PowerFlow) {
-        for (std::size_t i = 0; i < n; ++i) {
-            v1_pre[i] = work_net.buses()[i].v_phasor_pu();
-        }
-    }
+    const std::vector<Complex> v1_pre = pre_fault_voltages(work_net, options);
 
     // Iterative loop if IEEE 2800 Inverter-Based Resources (IBRs) are active
     const bool has_ibrs = options.include_ibr_contributions && !work_net.ibrs().empty();
@@ -475,27 +624,16 @@ FaultResult ShortCircuitSolver::simulate_fault(
     std::vector<Complex> dv1_ibr(n, Complex{0.0, 0.0});
     std::vector<Complex> dv2_ibr(n, Complex{0.0, 0.0});
 
-    compute::BatchedFaultOutput f_out{};
+    Seq012 i_fault{};
+    std::vector<SourceContribution> ibr_currents;
     std::vector<Complex> v1_post(n), v2_post(n), v0_post(n);
 
     for (int iter = 0; iter < max_iters; ++iter) {
-        compute::BatchedFaultTask task{};
-        task.fault_bus_idx = static_cast<int>(f_idx);
-        task.fault_type_code = fault_type_to_gpu_code(spec.fault_type);
-        task.v_pre_pu = v1_pre[f_idx] + dv1_ibr[f_idx];
-        task.z0_th_pu = z0_th;
-        task.z1_th_pu = z1_th;
-        task.z2_th_pu = z2_th;
-        task.z_fault_pu = zf_pu;
-
-        compute::GpuComputeBackend cpu_eval;
-        f_out = cpu_eval.execute_batched_faults({task}, false)[0];
-
-        const Complex z2_scale = (std::abs(z2_th) > 1e-12) ? (dv2_ibr[f_idx] / z2_th) : Complex{0.0, 0.0};
+        i_fault = solve_fault_currents(spec.fault_type, v1_pre[f_idx] + dv1_ibr[f_idx], dv2_ibr[f_idx], z0_th, z1_th, z2_th, zf_pu);
         for (std::size_t i = 0; i < n; ++i) {
-            v1_post[i] = (v1_pre[i] + dv1_ibr[i]) - z1_col_f[i] * f_out.i_fault_012_pu.v1;
-            v2_post[i] = (dv2_ibr[i] - z2_col_f[i] * z2_scale) - z2_col_f[i] * f_out.i_fault_012_pu.v2;
-            v0_post[i] = -z0_col_f[i] * f_out.i_fault_012_pu.v0;
+            v1_post[i] = v1_pre[i] + dv1_ibr[i] - z1_col_f[i] * i_fault.v1;
+            v2_post[i] = dv2_ibr[i] - z2_col_f[i] * i_fault.v2;
+            v0_post[i] = -z0_col_f[i] * i_fault.v0;
         }
 
         if (!has_ibrs) break;
@@ -503,6 +641,7 @@ FaultResult ShortCircuitSolver::simulate_fault(
         // Evaluate IEEE 2800 voltage-dependent fault current injections for each IBR
         std::vector<Complex> i1_ibr_inj(n, Complex{0.0, 0.0});
         std::vector<Complex> i2_ibr_inj(n, Complex{0.0, 0.0});
+        std::vector<SourceContribution> next_currents;
 
         for (const auto& ibr : work_net.ibrs()) {
             if (!ibr.in_service) continue;
@@ -533,9 +672,19 @@ FaultResult ShortCircuitSolver::simulate_fault(
             }
 
             // I1 = (Ip1 - j*Iq1) aligned with terminal positive-sequence voltage phasor
-            i1_ibr_inj[*b_idx] += Complex{ip1_pu, -iq1_pu} * v1_unit;
+            const Complex i1 = Complex{ip1_pu, -iq1_pu} * v1_unit;
             // Negative sequence reactive current opposes V2
-            i2_ibr_inj[*b_idx] += Complex{0.0, iq2_pu} * v2_unit;
+            const Complex i2 = Complex{0.0, iq2_pu} * v2_unit;
+            i1_ibr_inj[*b_idx] += i1;
+            i2_ibr_inj[*b_idx] += i2;
+
+            SourceContribution c{};
+            c.id = ibr.id;
+            c.is_inverter = true;
+            c.bus_id = ibr.bus_id;
+            c.i_012_pu = {{0.0, 0.0}, i1, i2};
+            c.i_abc_amps = to_amps(c.i_012_pu.to_abc(), s_base, work_net.buses()[*b_idx].base_kv);
+            next_currents.push_back(c);
         }
 
         const auto next_dv1 = lu1.solve(i1_ibr_inj);
@@ -543,11 +692,13 @@ FaultResult ShortCircuitSolver::simulate_fault(
 
         Real max_diff = 0.0;
         for (std::size_t i = 0; i < n; ++i) {
-            max_diff = std::max(max_diff, std::abs(next_dv1[i] - dv1_ibr[i]));
-            dv1_ibr[i] = next_dv1[i];
-            dv2_ibr[i] = next_dv2[i];
+            max_diff = std::max({max_diff, std::abs(next_dv1[i] - dv1_ibr[i]), std::abs(next_dv2[i] - dv2_ibr[i])});
         }
-        if (max_diff < 1e-6) break;
+        // The voltages above belong to the previous injection, so stop before replacing it.
+        if (iter + 1 == max_iters || (iter > 0 && max_diff < 1e-9)) break;
+        dv1_ibr = next_dv1;
+        dv2_ibr = next_dv2;
+        ibr_currents = std::move(next_currents);
     }
 
     res.success = true;
@@ -558,13 +709,9 @@ FaultResult ShortCircuitSolver::simulate_fault(
     res.z2_thevenin_pu = z2_th;
     res.xr_ratio = (std::abs(z1_th.real()) > 1e-9) ? std::abs(z1_th.imag() / z1_th.real()) : 999.0;
 
-    res.i_fault_012_pu = f_out.i_fault_012_pu;
-    res.i_fault_abc_pu = f_out.i_fault_abc_pu;
-    res.i_fault_abc_amps = {
-        units::pu_to_amps(f_out.i_fault_abc_pu.a, s_base, fault_kv),
-        units::pu_to_amps(f_out.i_fault_abc_pu.b, s_base, fault_kv),
-        units::pu_to_amps(f_out.i_fault_abc_pu.c, s_base, fault_kv)
-    };
+    res.i_fault_012_pu = i_fault;
+    res.i_fault_abc_pu = i_fault.to_abc();
+    res.i_fault_abc_amps = to_amps(res.i_fault_abc_pu, s_base, fault_kv);
     res.max_phase_fault_amps = std::max({
         std::abs(res.i_fault_abc_amps.a),
         std::abs(res.i_fault_abc_amps.b),
@@ -583,6 +730,7 @@ FaultResult ShortCircuitSolver::simulate_fault(
         bs.bus_name = b.name;
         bs.base_kv = b.base_kv;
         bs.v_012_pu = {v0_post[i], v1_post[i], v2_post[i]};
+        bs.v1_pre_pu = v1_pre[i];
         bs.v_abc_pu = bs.v_012_pu.to_abc();
         bs.v_abc_kv_ln = {
             units::pu_to_kv_ln(bs.v_abc_pu.a, b.base_kv),
@@ -594,8 +742,10 @@ FaultResult ShortCircuitSolver::simulate_fault(
 
     // Populate branch fault current contributions
     compute_branch_contributions(
-        work_net, res.bus_states, options.include_transformer_phase_shift,
-        spec.outage_line_id, res.branch_contributions);
+        work_net, res.bus_states, options, spec.outage_line_id, res);
+    if (options.pre_fault == PreFaultCondition::FlatStart) {
+        res.source_contributions.insert(res.source_contributions.end(), ibr_currents.begin(), ibr_currents.end());
+    }
 
     // For a sliding fault on target_line_id, unify seg1 (from-side) and seg2 (to-side) terminal contributions
     // under the original branch_id so relays on either terminal of target_line_id read their true terminal currents!
@@ -682,6 +832,8 @@ FaultResult ShortCircuitSolver::simulate_simultaneous_faults(
     const auto z2_cols = lu2.solve_unit_columns(port_bus_indices);
     const auto z0_cols = lu0.solve_unit_columns(port_bus_indices);
 
+    const auto v1_pre = pre_fault_voltages(work_net, options);
+
     // Build 3m x 3m Phase-Domain (ABC) Multi-Port Thevenin + Fault Impedance System
     // For each port k, we solve in Phase ABC coordinates: V_abc_pre = (Z_abc_port + Z_fault_abc) * I_abc_fault
     // with open-phase penalty impedance (1e8 pu) on unfaulted phases!
@@ -691,9 +843,7 @@ FaultResult ShortCircuitSolver::simulate_simultaneous_faults(
 
     for (std::size_t p = 0; p < m; ++p) {
         const std::size_t bus_p = port_bus_indices[p];
-        const Complex v1_pre = (options.pre_fault == PreFaultCondition::PowerFlow)
-            ? work_net.buses()[bus_p].v_phasor_pu() : Complex{1.0, 0.0};
-        const PhaseABC v_abc_pre = Seq012{{0.0, 0.0}, v1_pre, {0.0, 0.0}}.to_abc();
+        const PhaseABC v_abc_pre = Seq012{{0.0, 0.0}, v1_pre[bus_p], {0.0, 0.0}}.to_abc();
 
         rhs[3 * p + 0] = v_abc_pre.a;
         rhs[3 * p + 1] = v_abc_pre.b;
@@ -710,41 +860,31 @@ FaultResult ShortCircuitSolver::simulate_simultaneous_faults(
             }
         }
 
-        // Stamp fault boundary impedance on diagonal 3x3 block of port p
+        // Stamp the fault itself on the diagonal 3x3 block of port p: which phases it joins, and through what.
         const FaultType ft = specs[p].fault_type;
-        const Complex zf = specs[p].z_fault_pu;
+        const Complex zf = fault_impedance_pu(specs[p], work_net.base_mva(), work_net.buses()[bus_p].base_kv);
         constexpr Real kOpenZ = 1e8;
-
-        if (ft == FaultType::LLLG || ft == FaultType::LLL) {
-            sys_builder.add(3 * p + 0, 3 * p + 0, zf);
-            sys_builder.add(3 * p + 1, 3 * p + 1, zf);
-            sys_builder.add(3 * p + 2, 3 * p + 2, zf);
-        } else if (ft == FaultType::LG_A) {
-            sys_builder.add(3 * p + 0, 3 * p + 0, zf);
-            sys_builder.add(3 * p + 1, 3 * p + 1, kOpenZ);
-            sys_builder.add(3 * p + 2, 3 * p + 2, kOpenZ);
-        } else if (ft == FaultType::LG_B) {
-            sys_builder.add(3 * p + 0, 3 * p + 0, kOpenZ);
-            sys_builder.add(3 * p + 1, 3 * p + 1, zf);
-            sys_builder.add(3 * p + 2, 3 * p + 2, kOpenZ);
-        } else if (ft == FaultType::LG_C) {
-            sys_builder.add(3 * p + 0, 3 * p + 0, kOpenZ);
-            sys_builder.add(3 * p + 1, 3 * p + 1, kOpenZ);
-            sys_builder.add(3 * p + 2, 3 * p + 2, zf);
-        } else {
-            // Default general ground fault stamp for 2LG
-            if (ft == FaultType::LLG_BC) {
-                sys_builder.add(3 * p + 0, 3 * p + 0, kOpenZ);
-                sys_builder.add(3 * p + 1, 3 * p + 1, zf);
-                sys_builder.add(3 * p + 2, 3 * p + 2, zf);
-            } else if (ft == FaultType::LLG_CA) {
-                sys_builder.add(3 * p + 0, 3 * p + 0, zf);
-                sys_builder.add(3 * p + 1, 3 * p + 1, kOpenZ);
-                sys_builder.add(3 * p + 2, 3 * p + 2, zf);
-            } else if (ft == FaultType::LLG_AB) {
-                sys_builder.add(3 * p + 0, 3 * p + 0, zf);
-                sys_builder.add(3 * p + 1, 3 * p + 1, zf);
-                sys_builder.add(3 * p + 2, 3 * p + 2, kOpenZ);
+        const auto joined = [ft](FaultType ab, FaultType bc, FaultType ca) -> std::array<bool, 3> {
+            return {ft == ab || ft == ca, ft == ab || ft == bc, ft == bc || ft == ca};
+        };
+        const bool one = ft == FaultType::LG_A || ft == FaultType::LG_B || ft == FaultType::LG_C;
+        const bool two = ft == FaultType::LL_AB || ft == FaultType::LL_BC || ft == FaultType::LL_CA;
+        const bool two_ground = ft == FaultType::LLG_AB || ft == FaultType::LLG_BC || ft == FaultType::LLG_CA;
+        std::array<bool, 3> in{true, true, true};
+        if (one) in = {ft == FaultType::LG_A, ft == FaultType::LG_B, ft == FaultType::LG_C};
+        if (two) in = joined(FaultType::LL_AB, FaultType::LL_BC, FaultType::LL_CA);
+        if (two_ground) in = joined(FaultType::LLG_AB, FaultType::LLG_BC, FaultType::LLG_CA);
+        for (std::size_t r = 0; r < 3; ++r) {
+            if (!in[r]) {
+                sys_builder.add(3 * p + r, 3 * p + r, kOpenZ);
+                continue;
+            }
+            if (!two && !two_ground) sys_builder.add(3 * p + r, 3 * p + r, zf);
+            if (two) sys_builder.add(3 * p + r, 3 * p + r, 0.5 * zf);
+            for (std::size_t c = 0; c < 3; ++c) {
+                // Current returning through a shared path: the ground impedance, or no path at all.
+                if (in[c] && two_ground) sys_builder.add(3 * p + r, 3 * p + c, zf);
+                if (in[c] && two) sys_builder.add(3 * p + r, 3 * p + c, kOpenZ);
             }
         }
     }
@@ -785,7 +925,7 @@ FaultResult ShortCircuitSolver::simulate_simultaneous_faults(
     res.bus_states.resize(n);
     for (std::size_t i = 0; i < n; ++i) {
         const auto& b = work_net.buses()[i];
-        Complex v1 = (options.pre_fault == PreFaultCondition::PowerFlow) ? b.v_phasor_pu() : Complex{1.0, 0.0};
+        Complex v1 = v1_pre[i];
         Complex v2{0.0, 0.0};
         Complex v0{0.0, 0.0};
         for (std::size_t p = 0; p < m; ++p) {
@@ -798,6 +938,7 @@ FaultResult ShortCircuitSolver::simulate_simultaneous_faults(
         bs.bus_name = b.name;
         bs.base_kv = b.base_kv;
         bs.v_012_pu = {v0, v1, v2};
+        bs.v1_pre_pu = v1_pre[i];
         bs.v_abc_pu = bs.v_012_pu.to_abc();
         bs.v_abc_kv_ln = {
             units::pu_to_kv_ln(bs.v_abc_pu.a, b.base_kv),
@@ -811,8 +952,7 @@ FaultResult ShortCircuitSolver::simulate_simultaneous_faults(
     res.v_fault_abc_pu = res.bus_states[f0].v_abc_pu;
 
     compute_branch_contributions(
-        work_net, res.bus_states, options.include_transformer_phase_shift,
-        -1, res.branch_contributions);
+        work_net, res.bus_states, options, -1, res);
     return res;
 }
 

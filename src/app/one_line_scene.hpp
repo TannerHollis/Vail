@@ -19,7 +19,7 @@ class OneLineScene : public QGraphicsScene {
     Q_OBJECT
 
 public:
-    enum class Tool { Select, Bus, Line, Transformer2W, Transformer3W, Generator, Inverter, Load, Shunt };
+    enum class Tool { Select, Bus, Line, Transformer2W, Transformer3W, Generator, Inverter, Load, Shunt, Fault };
     Q_ENUM(Tool)
 
     /// Lets the user edit one piece of equipment inside a draft study. Returns false if they cancel.
@@ -43,13 +43,23 @@ public:
     void rotate_selected();
     void remove_bends();
 
+    /// Power flow and fault results replace each other.
     void set_results(std::optional<powerflow::PowerFlowResult> results);
+    void set_fault(std::optional<shortcircuit::FaultResult> fault);
+    [[nodiscard]] const shortcircuit::FaultResult* fault() const { return ctx_.fault; }
+    void set_quantity(FaultQuantity quantity);
+
+    void set_colors(const DiagramColors& colors);
+    /// Give a new view the pointer and drag behavior of the current tool.
+    void prepare_view(QGraphicsView* view) const;
     void set_grid_visible(bool visible);
     [[nodiscard]] bool grid_visible() const { return grid_visible_; }
 
 signals:
     void tool_changed(vale::app::OneLineScene::Tool tool);
     void hint(const QString& text);
+    /// The fault tool was used on a bus, or on a line at a percentage from its first bus.
+    void fault_requested(vale::edit::Ref at, double percent);
 
 protected:
     void mousePressEvent(QGraphicsSceneMouseEvent* event) override;
@@ -79,6 +89,7 @@ private:
     void compute_lanes();
     void refresh_all();
     void update_handles();
+    void update_marker();
     [[nodiscard]] EquipmentItem* equipment_at(QPointF pos) const;
     [[nodiscard]] const Bus* bus_near(QPointF pos) const;
 
@@ -91,6 +102,7 @@ private:
 
     void place(QPointF pos);
     void place_branch_point(QPointF pos);
+    void place_fault(QPointF pos);
     void finish_branch(const Bus& to, QPointF pos);
     void update_preview(QPointF pos);
     void cancel_placement();
@@ -106,11 +118,13 @@ private:
     DrawContext ctx_;
     NetworkModel working_; // what is drawn during a drag
     std::optional<powerflow::PowerFlowResult> results_;
+    std::optional<shortcircuit::FaultResult> fault_;
     std::map<Ref, EquipmentItem*> items_;
     std::vector<Ref> select_after_rebuild_;
     std::vector<QGraphicsItem*> handles_;
     Drag drag_;
 
+    QGraphicsPathItem* marker_{nullptr}; // where the fault is
     QGraphicsPathItem* preview_{nullptr};
     std::vector<int> chosen_buses_; // ends picked so far by a branch tool
     Real start_offset_{0.0};
@@ -128,6 +142,10 @@ public:
     explicit OneLineView(OneLineScene* scene, QWidget* parent = nullptr);
     void zoom_by(Real factor);
     void zoom_to_fit();
+
+signals:
+    void activated(); // the user is working in this view
+    void pointer_moved(const QPointF& scene_position);
 
 protected:
     void wheelEvent(QWheelEvent* event) override;

@@ -1,0 +1,38 @@
+<RCC>
+  <qresource prefix="/">
+    <file>icons/bus.svg</file>
+    <file>icons/check.svg</file>
+    <file>icons/clear.svg</file>
+    <file>icons/copy.svg</file>
+    <file>icons/delete.svg</file>
+    <file>icons/fault.svg</file>
+    <file>icons/generator.svg</file>
+    <file>icons/grid.svg</file>
+    <file>icons/inverter.svg</file>
+    <file>icons/line.svg</file>
+    <file>icons/load.svg</file>
+    <file>icons/new.svg</file>
+    <file>icons/open.svg</file>
+    <file>icons/paste.svg</file>
+    <file>icons/pdf.svg</file>
+    <file>icons/properties.svg</file>
+    <file>icons/redo.svg</file>
+    <file>icons/rotate.svg</file>
+    <file>icons/save.svg</file>
+    <file>icons/search.svg</file>
+    <file>icons/select.svg</file>
+    <file>icons/shunt.svg</file>
+    <file>icons/solve.svg</file>
+    <file>icons/split_side.svg</file>
+    <file>icons/split_stack.svg</file>
+    <file>icons/summary.svg</file>
+    <file>icons/transformer.svg</file>
+    <file>icons/transformer3.svg</file>
+    <file>icons/undo.svg</file>
+    <file>icons/unsplit.svg</file>
+    <file>icons/vale.svg</file>
+    <file>icons/zoom_fit.svg</file>
+    <file>icons/zoom_in.svg</file>
+    <file>icons/zoom_out.svg</file>
+  </qresource>
+</RCC>

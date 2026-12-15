@@ -3,11 +3,14 @@
 #include "../src/app/equipment_dialog.hpp"
 #include "../src/app/main_window.hpp"
 #include "../src/app/one_line_scene.hpp"
+#include "../src/app/panels.hpp"
+#include "../src/app/split_view.hpp"
 
 #include <vale/core/benchmarks.hpp>
 #include <vale/edit/diagram.hpp>
 
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QFormLayout>
@@ -290,6 +293,113 @@ private slots:
         scene->select({{Kind::Line, 1}, {Kind::Bus, 2}});
         QCOMPARE(scene->selected().size(), std::size_t{2});
         window.reset(); // must not react to items being deselected on the way out
+    }
+
+    void pulling_a_handle_opens_a_second_view() {
+        SplitView split(scene_.get());
+        split.resize(900, 700);
+        split.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&split));
+        for (const char* name : {"pull_side", "pull_down"}) {
+            const bool side = std::string(name) == "pull_side";
+            auto* handle = split.findChild<QWidget*>(name);
+            QVERIFY(handle && handle->isVisible());
+            const auto pull_to = [&](QPoint in_split) {
+                const QPoint from = handle->rect().center();
+                QTest::mousePress(handle, Qt::LeftButton, {}, from);
+                for (const QPoint to : {split.rect().center() / 2, in_split}) {
+                    const QPoint local = handle->mapFrom(&split, to);
+                    QMouseEvent move(QEvent::MouseMove, local, handle->mapToGlobal(local), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+                    QCoreApplication::sendEvent(handle, &move);
+                }
+                QTest::mouseRelease(handle, Qt::LeftButton, {}, handle->mapFrom(&split, in_split));
+                QCoreApplication::processEvents();
+            };
+            pull_to({450, 350});
+            QCOMPARE(split.views().size(), std::size_t{2});
+            QVERIFY(side ? std::abs(split.views()[0]->width() - 450) < 20 : std::abs(split.views()[0]->height() - 350) < 20);
+            QVERIFY(!handle->isVisible());
+
+            // A tool chosen before or after the split works in both views, and each view keeps its own zoom.
+            scene_->set_tool(Tool::Bus);
+            QCOMPARE(split.views()[1]->dragMode(), QGraphicsView::NoDrag);
+            scene_->set_tool(Tool::Select);
+            split.views()[1]->zoom_by(2.0);
+            QVERIFY(split.views()[0]->transform() != split.views()[1]->transform());
+            QTest::mouseClick(split.views()[1]->viewport(), Qt::LeftButton);
+            QCOMPARE(split.active(), split.views()[1]);
+            const Real zoom = split.active()->transform().m11();
+            split.unsplit();
+            QCoreApplication::processEvents();
+            QCOMPARE(split.views().size(), std::size_t{1});
+            QCOMPARE(split.active()->transform().m11(), zoom); // what the user was working in stays
+            QVERIFY(handle->isVisible());
+
+            pull_to(side ? QPoint(10, 350) : QPoint(450, 10)); // let go at the edge: nothing opens
+            QCOMPARE(split.views().size(), std::size_t{1});
+        }
+    }
+
+    void fault_tool_reports_where_it_was_used() {
+        draw_two_buses();
+        QSignalSpy faults(scene_.get(), &OneLineScene::fault_requested);
+        scene_->set_tool(Tool::Fault);
+        click(-30, 2);
+        QCOMPARE(faults.last()[0].value<Ref>(), (Ref{Kind::Bus, 1}));
+        click(0, 50);
+        QCOMPARE(faults.last()[0].value<Ref>(), (Ref{Kind::Line, 1}));
+        QVERIFY(std::abs(faults.last()[1].toDouble() - 25.0) < 1.0);
+        click(300, 100);
+        QCOMPARE(faults.count(), 2);
+    }
+
+    void faults_follow_the_panel_and_the_model() {
+        MainWindow window;
+        window.load_sample({benchmarks::create_aspen_benchmark_6bus(), {}, {}});
+        auto* scene = window.findChild<OneLineScene*>();
+        auto* panel = window.findChild<FaultPanel*>();
+        emit scene->fault_requested({Kind::Line, 1}, 30.0);
+        QVERIFY(scene->fault());
+        QCOMPARE(scene->fault()->spec.line_location_pct, 30.0);
+        const Real bolted = scene->fault()->max_phase_fault_amps;
+        for (auto* box : panel->findChildren<QDoubleSpinBox*>()) {
+            if (box->suffix().contains("ohm")) { box->setValue(20.0); break; }
+        }
+        QVERIFY(scene->fault()->max_phase_fault_amps < bolted);
+
+        // At either end, moving the fault along the line approaches the fault on that bus.
+        panel->set_bolted(shortcircuit::FaultType::LG_A);
+        emit scene->fault_requested({Kind::Bus, 2}, 0.0);
+        const Real at_bus = scene->fault()->max_phase_fault_amps;
+        emit scene->fault_requested({Kind::Line, 1}, 0.1);
+        QVERIFY(std::abs(scene->fault()->max_phase_fault_amps / at_bus - 1.0) < 0.01);
+
+        // Deleting what is faulted clears the fault, and undo does not bring back a stale one.
+        scene->set_tool(Tool::Select);
+        scene->select({{Kind::Line, 1}});
+        scene->delete_selected();
+        QVERIFY(!scene->fault());
+        QVERIFY(!panel->has_location());
+    }
+
+    void fault_labels_survive_every_quantity_and_type() {
+        MainWindow window;
+        Study s{benchmarks::create_aspen_benchmark_6bus(), {}, {}};
+        Transformer3W x3{};
+        x3.bus_primary = 4; x3.bus_secondary = 3; x3.bus_tertiary = 1;
+        s.network.add_transformer_3w(x3);
+        diagram::place_missing(s.network);
+        window.load_sample(std::move(s));
+        auto* scene = window.findChild<OneLineScene*>();
+        auto* panel = window.findChild<FaultPanel*>();
+        for (int type = 0; type <= static_cast<int>(shortcircuit::FaultType::LLG_AB); ++type) {
+            panel->set_bolted(static_cast<shortcircuit::FaultType>(type));
+            emit scene->fault_requested({Kind::Bus, 3}, 0.0);
+            QVERIFY(scene->fault());
+            if (type != static_cast<int>(shortcircuit::FaultType::LLL)) QCOMPARE(static_cast<int>(scene->fault()->spec.fault_type), type);
+            for (int q = 0; q < 6; ++q) scene->set_quantity(static_cast<FaultQuantity>(q));
+        }
+        QVERIFY(!window.grab().isNull());
     }
 
     void saves_and_reopens() {

@@ -279,6 +279,62 @@ void NetworkModel::compute_line_pi_params(
     y_shunt_to = y_total * 0.5;
 }
 
+Real NetworkModel::winding_shift_deg(WindingConnection connection) noexcept {
+    if (connection == WindingConnection::DeltaLagging) return -30.0;
+    if (connection == WindingConnection::DeltaLeading) return 30.0;
+    return 0.0;
+}
+
+Real NetworkModel::xfmr2w_shift_deg(const Transformer2W& xfmr) noexcept {
+    if (std::abs(xfmr.phase_shift_deg) >= 1e-6) return xfmr.phase_shift_deg;
+    const auto is_delta = [](WindingConnection c) {
+        return c == WindingConnection::DeltaLagging || c == WindingConnection::DeltaLeading;
+    };
+    if (is_delta(xfmr.conn_primary) == is_delta(xfmr.conn_secondary)) return 0.0;
+    return winding_shift_deg(xfmr.conn_primary) - winding_shift_deg(xfmr.conn_secondary);
+}
+
+std::array<std::array<Complex, 3>, 3> NetworkModel::compute_xfmr3w_nodal_stamp(
+    const Transformer3W& xfmr,
+    int seq,
+    bool include_phase_shift) noexcept {
+    std::array<std::array<Complex, 3>, 3> y{};
+    if (!xfmr.in_service) return y;
+
+    const std::array<WindingConnection, 3> conn{xfmr.conn_primary, xfmr.conn_secondary, xfmr.conn_tertiary};
+    const std::array<Real, 3> taps{xfmr.tap_primary_pu, xfmr.tap_secondary_pu, xfmr.tap_tertiary_pu};
+    const std::array<Complex, 3> z = seq == 0
+        ? std::array<Complex, 3>{xfmr.z0_p_pu + 3.0 * xfmr.zg_primary_pu, xfmr.z0_s_pu + 3.0 * xfmr.zg_secondary_pu,
+                                 xfmr.z0_t_pu + 3.0 * xfmr.zg_tertiary_pu}
+        : std::array<Complex, 3>{xfmr.z1_p_pu, xfmr.z1_s_pu, xfmr.z1_t_pu};
+
+    // Each winding is one leg of a star. In zero sequence a grounded wye joins its bus to the star point, a delta
+    // ties the star point to ground, and an ungrounded wye is open.
+    std::array<Complex, 3> leg{};  // admittance into the star point
+    std::array<Complex, 3> ratio{}; // terminal voltage = ratio * star-side voltage; 0 where no bus is joined
+    Complex total{0.0, 0.0};
+    for (std::size_t i = 0; i < 3; ++i) {
+        const bool delta = conn[i] == WindingConnection::DeltaLagging || conn[i] == WindingConnection::DeltaLeading;
+        if (seq == 0 && conn[i] == WindingConnection::WyeUngrounded) continue;
+        leg[i] = Complex{1.0, 0.0} / (std::abs(z[i]) < 1e-6 ? Complex{0.0, 1e-6} : z[i]);
+        total += leg[i];
+        if (seq == 0 && delta) continue;
+        Real shift = include_phase_shift && seq != 0 ? winding_shift_deg(conn[i]) : 0.0;
+        if (seq == 2) shift = -shift;
+        ratio[i] = phasor_deg(taps[i] > 0.0 ? taps[i] : 1.0, shift);
+    }
+    if (std::abs(total) < 1e-12) return y;
+
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            if (ratio[i] == Complex{} || ratio[j] == Complex{}) continue;
+            const Complex inner = (i == j ? leg[i] : Complex{}) - leg[i] * leg[j] / total;
+            y[i][j] = inner / (std::conj(ratio[i]) * ratio[j]);
+        }
+    }
+    return y;
+}
+
 void NetworkModel::compute_xfmr2w_nodal_stamp(
     const Transformer2W& xfmr,
     int seq,
@@ -303,23 +359,7 @@ void NetworkModel::compute_xfmr2w_nodal_stamp(
         const Complex y_leak = Complex{1.0, 0.0} / z_leak;
         const Complex y_mag{xfmr.g_mag_pu, xfmr.b_mag_pu};
 
-        // Determine total phase shift angle (primary leads secondary)
-        Real shift_deg = xfmr.phase_shift_deg;
-        if ( std::abs(shift_deg) < 1e-6 ) {
-            // Check winding connection induced +/- 30 deg shift if requested
-            if (xfmr.conn_primary == WindingConnection::WyeGrounded ||
-                xfmr.conn_primary == WindingConnection::WyeUngrounded) {
-                if (xfmr.conn_secondary == WindingConnection::DeltaLagging) shift_deg = 30.0;
-                else if (xfmr.conn_secondary == WindingConnection::DeltaLeading) shift_deg = -30.0;
-            } else if (xfmr.conn_secondary == WindingConnection::WyeGrounded ||
-                       xfmr.conn_secondary == WindingConnection::WyeUngrounded) {
-                if (xfmr.conn_primary == WindingConnection::DeltaLagging) shift_deg = -30.0;
-                else if (xfmr.conn_primary == WindingConnection::DeltaLeading) shift_deg = 30.0;
-            }
-        }
-        if (!include_phase_shift) {
-            shift_deg = 0.0;
-        }
+        Real shift_deg = include_phase_shift ? xfmr2w_shift_deg(xfmr) : 0.0;
         // Negative sequence undergoes opposite phase shift (-shift_deg)
         if (seq == 2) {
             shift_deg = -shift_deg;

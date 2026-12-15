@@ -47,4 +47,7 @@ struct Issue {
 /// Problems that would stop a power flow or quietly give wrong answers.
 [[nodiscard]] std::vector<Issue> check(const NetworkModel& net);
 
+/// Missing data that would make fault currents meaningless. Zero-sequence data only matters for ground faults.
+[[nodiscard]] std::vector<Issue> check_fault_data(const NetworkModel& net, bool ground_fault);
+
 } // namespace vale::edit

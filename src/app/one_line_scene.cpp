@@ -135,6 +135,35 @@ Real distance_to_run(QPointF a, QPointF b, QPointF p) {
     return std::hypot(off.x(), off.y());
 }
 
+/// How far along a path the point nearest to p lies, in percent.
+Real percent_along(const std::vector<DiagramPoint>& path, QPointF p) {
+    Real total = 0.0;
+    Real at = 0.0;
+    Real best = 1e18;
+    for (std::size_t i = 1; i < path.size(); ++i) {
+        const QPointF a = to_qt(path[i - 1]);
+        const QPointF d = to_qt(path[i]) - a;
+        const Real length = std::hypot(d.x(), d.y());
+        if (length <= 0.0) continue;
+        const Real t = std::clamp(QPointF::dotProduct(p - a, d) / (length * length), 0.0, 1.0);
+        const QPointF off = p - (a + d * t);
+        if (const Real distance = std::hypot(off.x(), off.y()); distance < best) {
+            best = distance;
+            at = total + t * length;
+        }
+        total += length;
+    }
+    return total > 0.0 ? 100.0 * at / total : 50.0;
+}
+
+QPainterPath drawn(const std::vector<DiagramPoint>& points) {
+    QPainterPath path;
+    if (points.empty()) return path;
+    path.moveTo(to_qt(points.front()));
+    for (const auto& p : points) path.lineTo(to_qt(p));
+    return path;
+}
+
 DiagramPoint snapped(QPointF p) { return {diagram::snap(p.x()), diagram::snap(p.y())}; }
 
 /// Hold a new bend level with, or directly above or below, the point before it.
@@ -146,13 +175,13 @@ DiagramPoint square_to(DiagramPoint last, QPointF p) {
 /// Small square that stays the same size on screen at any zoom.
 class Handle : public QGraphicsRectItem {
 public:
-    Handle(QPointF at, Ref owner, int drag_kind, int number)
+    Handle(QPointF at, Ref owner, int drag_kind, int number, const DiagramColors& colors)
         : QGraphicsRectItem(-4, -4, 8, 8), ref(owner), kind(drag_kind), index(number) {
         setPos(at);
         setFlag(ItemIgnoresTransformations);
         setZValue(10);
-        setPen(QPen(QColor(0x25, 0x63, 0xeb), 1.2));
-        setBrush(Qt::white);
+        setPen(QPen(colors.accent, 1.2));
+        setBrush(colors.canvas);
         setCursor(Qt::SizeAllCursor);
     }
 
@@ -170,8 +199,14 @@ bool is_branch_tool(OneLineScene::Tool t) {
 OneLineScene::OneLineScene(Document& doc, Editor editor, QObject* parent)
     : QGraphicsScene(parent), doc_(doc), editor_(std::move(editor)) {
     setSceneRect(-2000, -2000, 4000, 4000);
+    ctx_.colors = ThemeManager::instance().current().diagram;
+    connect(&ThemeManager::instance(), &ThemeManager::changed, this,
+            [this] { set_colors(ThemeManager::instance().current().diagram); });
     connect(&doc_, &Document::changed, this, [this](Document::Change change) {
-        if (change == Document::Change::Network) results_.reset();
+        if (change == Document::Change::Network) {
+            results_.reset();
+            fault_.reset();
+        }
         rebuild();
     });
     connect(this, &QGraphicsScene::selectionChanged, this, &OneLineScene::update_handles);
@@ -201,6 +236,7 @@ void OneLineScene::rebuild() {
         const NetworkModel& net = doc_.network();
         ctx_.network = &net;
         ctx_.results = results_ ? &*results_ : nullptr;
+        ctx_.fault = fault_ ? &*fault_ : nullptr;
         compute_lanes();
 
         const auto add = [this](Kind kind, const auto& equipment) {
@@ -219,8 +255,15 @@ void OneLineScene::rebuild() {
         add(Kind::Load, net.loads());
         add(Kind::Shunt, net.shunts());
 
+        marker_ = new QGraphicsPathItem;
+        marker_->setZValue(8);
+        marker_->setFlag(QGraphicsItem::ItemIgnoresTransformations); // easy to find at any zoom
+        marker_->setAcceptedMouseButtons(Qt::NoButton);
+        addItem(marker_);
+        update_marker();
+
         preview_ = new QGraphicsPathItem;
-        preview_->setPen(QPen(QColor(0x25, 0x63, 0xeb), 1.5, Qt::DashLine));
+        preview_->setPen(QPen(ctx_.colors.accent, 1.5, Qt::DashLine));
         preview_->setZValue(9);
         preview_->setAcceptedMouseButtons(Qt::NoButton);
         addItem(preview_);
@@ -241,6 +284,39 @@ void OneLineScene::compute_lanes() {
 void OneLineScene::refresh_all() {
     for (const auto& [ref, it] : items_) it->refresh();
     update_handles();
+    update_marker();
+}
+
+/// A lightning bolt with its tip on the fault.
+void OneLineScene::update_marker() {
+    marker_->setVisible(fault_.has_value());
+    if (!fault_) return;
+    const auto& spec = fault_->spec;
+    QPointF tip;
+    QPointF aside; // keeps the bolt off a bus bar
+    if (spec.location_kind == shortcircuit::FaultLocationKind::Bus) {
+        const Bus& b = ctx_.network->bus_by_id(spec.target_bus_id);
+        tip = to_qt(diagram::bar_point(b, b.bar_length));
+        aside = b.bar_vertical ? QPointF(10.0, 0.0) : QPointF(0.0, -5.0);
+    } else {
+        const QPainterPath path = drawn(branch_path(ctx_, {Kind::Line, spec.target_line_id}));
+        Real percent = spec.line_location_pct;
+        if (spec.location_kind == shortcircuit::FaultLocationKind::LineEndFrom) percent = 0.0;
+        if (spec.location_kind == shortcircuit::FaultLocationKind::LineEndTo) percent = 100.0;
+        // Just clear of the bar when the fault is at an end.
+        const Real length = std::max(path.length(), 1.0);
+        const Real clear = std::min(10.0, 0.5 * length);
+        tip = path.pointAtPercent(path.percentAtLength(std::clamp(percent / 100.0 * length, clear, length - clear)));
+    }
+    QPainterPath bolt;
+    bolt.addPolygon(QPolygonF({{0, 0}, {1.5, -8.5}, {-4.5, -8.5}, {4, -20}, {3, -12}, {9.5, -12}}));
+    bolt.closeSubpath();
+    marker_->setPath(bolt.translated(aside));
+    marker_->setPos(tip);
+    marker_->setBrush(ctx_.colors.fault);
+    QPen edge(ctx_.colors.canvas, 1.5);
+    edge.setJoinStyle(Qt::RoundJoin);
+    marker_->setPen(edge);
 }
 
 EquipmentItem* OneLineScene::item(Ref ref) const {
@@ -277,7 +353,7 @@ void OneLineScene::update_handles() {
     const Ref ref = refs.front();
     const NetworkModel& net = *ctx_.network;
     const auto add = [&](DiagramPoint at, DragKind kind, int index) {
-        auto* h = new Handle(to_qt(at), ref, static_cast<int>(kind), index);
+        auto* h = new Handle(to_qt(at), ref, static_cast<int>(kind), index, ctx_.colors);
         addItem(h);
         handles_.push_back(h);
     };
@@ -303,8 +379,30 @@ void OneLineScene::update_handles() {
 
 void OneLineScene::set_results(std::optional<powerflow::PowerFlowResult> results) {
     results_ = std::move(results);
+    if (results_) fault_.reset();
     ctx_.results = results_ ? &*results_ : nullptr;
+    ctx_.fault = fault_ ? &*fault_ : nullptr;
     refresh_all();
+}
+
+void OneLineScene::set_fault(std::optional<shortcircuit::FaultResult> fault) {
+    fault_ = std::move(fault);
+    if (fault_) results_.reset();
+    ctx_.results = results_ ? &*results_ : nullptr;
+    ctx_.fault = fault_ ? &*fault_ : nullptr;
+    refresh_all();
+}
+
+void OneLineScene::set_quantity(FaultQuantity quantity) {
+    ctx_.quantity = quantity;
+    refresh_all();
+}
+
+void OneLineScene::set_colors(const DiagramColors& colors) {
+    ctx_.colors = colors;
+    preview_->setPen(QPen(colors.accent, 1.5, Qt::DashLine));
+    refresh_all();
+    update();
 }
 
 void OneLineScene::set_grid_visible(bool visible) {
@@ -313,11 +411,11 @@ void OneLineScene::set_grid_visible(bool visible) {
 }
 
 void OneLineScene::drawBackground(QPainter* painter, const QRectF& rect) {
-    painter->fillRect(rect, Qt::white);
+    painter->fillRect(rect, ctx_.colors.canvas);
     const Real scale = painter->worldTransform().m11();
     if (!grid_visible_ || scale < 0.5) return;
     const Real step = 2.0 * diagram::kGrid;
-    QPen pen(QColor(0xc5, 0xcc, 0xd6), 1.2);
+    QPen pen(ctx_.colors.grid, 1.2);
     pen.setCosmetic(true);
     painter->setPen(pen);
     QPolygonF dots;
@@ -607,6 +705,7 @@ void OneLineScene::update_drag(QPointF pos) {
         case DragKind::None: break;
     }
     for (auto* it : drag_.affected) it->refresh();
+    update_marker();
 }
 
 /// Slide one straight run of a branch sideways, keeping its neighbors at right angles.
@@ -692,18 +791,21 @@ void OneLineScene::set_tool(Tool tool) {
     tool_ = tool;
     if (tool_ != Tool::Select) clearSelection();
     update_handles();
-    for (QGraphicsView* v : views()) {
-        v->setDragMode(tool_ == Tool::Select ? QGraphicsView::RubberBandDrag : QGraphicsView::NoDrag);
-        v->viewport()->setCursor(tool_ == Tool::Select ? Qt::ArrowCursor : Qt::CrossCursor);
-    }
+    for (QGraphicsView* v : views()) prepare_view(v);
     show_tool_hint();
     if (is_new) emit tool_changed(tool_);
+}
+
+void OneLineScene::prepare_view(QGraphicsView* view) const {
+    view->setDragMode(tool_ == Tool::Select ? QGraphicsView::RubberBandDrag : QGraphicsView::NoDrag);
+    view->viewport()->setCursor(tool_ == Tool::Select ? Qt::ArrowCursor : Qt::CrossCursor);
 }
 
 void OneLineScene::show_tool_hint() {
     QString text;
     switch (tool_) {
         case Tool::Select: break;
+        case Tool::Fault: text = tr("Click a bus, or anywhere along a line, to fault it. Press Esc when you are done."); break;
         case Tool::Bus: text = tr("Click where the bus should go. Press Esc when you are done."); break;
         case Tool::Line:
         case Tool::Transformer2W:
@@ -749,6 +851,10 @@ void OneLineScene::place(QPointF pos) {
         place_branch_point(pos);
         return;
     }
+    if (tool_ == Tool::Fault) {
+        place_fault(pos);
+        return;
+    }
 
     const Bus* bus = bus_near(pos);
     if (!bus) {
@@ -792,6 +898,20 @@ void OneLineScene::place(QPointF pos) {
             break;
         default: break;
     }
+}
+
+void OneLineScene::place_fault(QPointF pos) {
+    if (const Bus* bus = bus_near(pos)) {
+        emit fault_requested({Kind::Bus, bus->id}, 0.0);
+        return;
+    }
+    for (QGraphicsItem* it : items(pos)) {
+        const auto* e = dynamic_cast<EquipmentItem*>(it);
+        if (!e || e->ref().kind != Kind::Line) continue;
+        emit fault_requested(e->ref(), percent_along(branch_path(ctx_, e->ref()), pos));
+        return;
+    }
+    emit hint(tr("Click a bus, or anywhere along a line."));
 }
 
 void OneLineScene::place_branch_point(QPointF pos) {
@@ -1040,12 +1160,12 @@ void OneLineScene::remove_bends() {
 
 OneLineView::OneLineView(OneLineScene* scene, QWidget* parent) : QGraphicsView(scene, parent) {
     setRenderHint(QPainter::Antialiasing);
-    setDragMode(RubberBandDrag);
     setTransformationAnchor(AnchorUnderMouse);
     setResizeAnchor(AnchorViewCenter);
     setViewportUpdateMode(SmartViewportUpdate);
     setMouseTracking(true);
     setFrameShape(NoFrame);
+    scene->prepare_view(this);
 }
 
 void OneLineView::zoom_by(Real factor) {
@@ -1070,11 +1190,13 @@ void OneLineView::zoom_to_fit() {
 }
 
 void OneLineView::wheelEvent(QWheelEvent* event) {
+    emit activated();
     zoom_by(std::pow(1.0015, event->angleDelta().y()));
     event->accept();
 }
 
 void OneLineView::mousePressEvent(QMouseEvent* event) {
+    emit activated();
     if (event->button() == Qt::MiddleButton) {
         panning_ = true;
         pan_from_ = event->pos();
@@ -1086,6 +1208,7 @@ void OneLineView::mousePressEvent(QMouseEvent* event) {
 }
 
 void OneLineView::mouseMoveEvent(QMouseEvent* event) {
+    emit pointer_moved(mapToScene(event->pos()));
     if (panning_) {
         const QPoint d = event->pos() - pan_from_;
         pan_from_ = event->pos();
@@ -1100,8 +1223,7 @@ void OneLineView::mouseMoveEvent(QMouseEvent* event) {
 void OneLineView::mouseReleaseEvent(QMouseEvent* event) {
     if (event->button() == Qt::MiddleButton && panning_) {
         panning_ = false;
-        const auto* s = static_cast<OneLineScene*>(scene());
-        viewport()->setCursor(s->tool() == OneLineScene::Tool::Select ? Qt::ArrowCursor : Qt::CrossCursor);
+        static_cast<OneLineScene*>(scene())->prepare_view(this);
         event->accept();
         return;
     }

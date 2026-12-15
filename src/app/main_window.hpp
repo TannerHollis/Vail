@@ -1,6 +1,8 @@
 #pragma once
 
 #include "one_line_scene.hpp"
+#include "panels.hpp"
+#include "split_view.hpp"
 
 #include <QMainWindow>
 
@@ -9,6 +11,7 @@ class QDockWidget;
 class QLabel;
 class QListWidget;
 class QMenu;
+class QTabWidget;
 
 namespace vale::app {
 
@@ -27,7 +30,10 @@ protected:
     void closeEvent(QCloseEvent* event) override;
 
 private:
+    void build_panels();
     void build_actions();
+    void refresh_icons();
+    QAction* with_icon(QAction* action, const QString& icon);
     void update_title();
     void update_actions();
     void update_recent(const QString& added = {});
@@ -38,19 +44,35 @@ private:
     bool save();
     bool save_as();
     void export_pdf();
-    void find_bus();
+    void show_equipment(Ref ref);
     void edit_system();
-    bool check_model(bool report_success);
+    /// List problems for the user. Returns false if any of them stops a solution.
+    bool show_issues(const std::vector<edit::Issue>& found);
+    void check_model();
     void solve_power_flow();
+    void run_fault();
+    void clear_fault();
+    void show_fault_levels();
 
     Document doc_;
     OneLineScene* scene_;
-    OneLineView* view_;
+    SplitView* split_;
     QLabel* counts_;
+    QLabel* position_;
+    EquipmentList* equipment_;
+    PropertiesPanel* properties_panel_;
+    FaultPanel* fault_panel_;
+    FaultSummary* fault_levels_;
+    QTabWidget* inspector_;
+    QDockWidget* equipment_dock_;
+    QDockWidget* inspector_dock_;
     QDockWidget* issues_dock_;
+    QDockWidget* levels_dock_;
     QListWidget* issues_;
     std::vector<std::vector<Ref>> issue_refs_;
 
+    std::vector<std::pair<QAction*, QString>> icons_;
+    QByteArray default_layout_;
     QMenu* recent_menu_{nullptr};
     QActionGroup* tool_group_{nullptr};
     QAction* copy_{nullptr};

@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 namespace vale::app {
 
@@ -71,6 +72,50 @@ QString power_text(Real p, Real q) {
     return QString("%1 %2 j%3").arg(p, 0, 'f', 1).arg(q < 0.0 ? "-" : "+").arg(std::abs(q), 0, 'f', 1);
 }
 
+Complex pick(const Seq012& v, FaultQuantity quantity) {
+    const PhaseABC abc = v.to_abc();
+    switch (quantity) {
+        case FaultQuantity::PhaseA: return abc.a;
+        case FaultQuantity::PhaseB: return abc.b;
+        case FaultQuantity::PhaseC: return abc.c;
+        case FaultQuantity::Ground: return 3.0 * v.v0;
+        case FaultQuantity::Positive: return v.v1;
+        case FaultQuantity::Negative: return v.v2;
+    }
+    return {};
+}
+
+/// Magnitude and angle of a sequence current on the bus's own base, in amps.
+QString current_text(const DrawContext& ctx, const Seq012& pu, const Bus& bus) {
+    const Complex i = pick(pu, ctx.quantity) * units::base_current_amps(ctx.network->base_mva(), bus.base_kv);
+    if (std::abs(i) < 0.5) return "0 A";
+    return QString("%1 A ∠%2°").arg(std::abs(i), 0, 'f', 0).arg(angle_deg(i), 0, 'f', 0);
+}
+
+/// Fault current leaving each end of a line or two-winding transformer.
+std::pair<QString, QString> fault_flow(const DrawContext& ctx, Ref ref, const Bus& from, const Bus& to) {
+    using shortcircuit::FaultLocationKind;
+    const auto& f = *ctx.fault;
+    const bool transformer = ref.kind == Kind::Transformer2W;
+    const bool faulted = !transformer && f.spec.location_kind != FaultLocationKind::Bus && f.spec.target_line_id == ref.id;
+    std::pair<QString, QString> text;
+    for (const auto& b : f.branch_contributions) {
+        if (b.is_transformer != transformer || b.branch_id != ref.id) continue;
+        text = {current_text(ctx, b.i_from_012_pu, from), current_text(ctx, b.i_to_012_pu, to)};
+    }
+    if (!faulted) return text;
+    if (f.spec.location_kind == FaultLocationKind::LineEndFrom) text.first = QObject::tr("open");
+    if (f.spec.location_kind == FaultLocationKind::LineEndTo) text.second = QObject::tr("open");
+    if (f.spec.location_kind == FaultLocationKind::SlidingLine) {
+        // The solver splits the line at the fault; the far half runs from the fault point to the second bus.
+        text.second.clear();
+        for (const auto& b : f.branch_contributions) {
+            if (!b.is_transformer && b.bus_from == f.effective_fault_bus_id) text.second = current_text(ctx, b.i_to_012_pu, to);
+        }
+    }
+    return text;
+}
+
 void add_ground(QPainterPath& path, QPointF at, QPointF out) {
     const QPointF across(-out.y(), out.x());
     for (int i = 0; i < 3; ++i) {
@@ -82,15 +127,6 @@ void add_ground(QPainterPath& path, QPointF at, QPointF out) {
 }
 
 } // namespace
-
-QColor voltage_color(Real kv) {
-    if (kv >= 345.0) return {0xb0, 0x1e, 0x2d};
-    if (kv >= 200.0) return {0xb3, 0x5c, 0x00};
-    if (kv >= 100.0) return {0x1f, 0x4e, 0x9e};
-    if (kv >= 50.0) return {0x1b, 0x7a, 0x43};
-    if (kv >= 20.0) return {0x6a, 0x3d, 0x9a};
-    return {0x37, 0x41, 0x51};
-}
 
 std::vector<DiagramPoint> branch_path(const DrawContext& ctx, Ref ref) {
     const NetworkModel& net = *ctx.network;
@@ -130,7 +166,7 @@ void EquipmentItem::set_label(std::size_t slot, const QString& text, QPointF at,
     }
     label->setVisible(true);
     label->setText(text);
-    label->setBrush(slot == 0 ? QColor(0x1f, 0x29, 0x37) : QColor(0x0b, 0x6b, 0x53));
+    label->setBrush(slot == 0 ? ctx_.colors.text : (ctx_.fault ? ctx_.colors.fault : ctx_.colors.result));
     const QRectF box = label->boundingRect();
     const Real dx = align == Align::Left ? 0.0 : (align == Align::Center ? -0.5 * box.width() : -box.width());
     label->setRotation(vertical ? -90.0 : 0.0);
@@ -172,7 +208,7 @@ void EquipmentItem::refresh() {
 }
 
 void EquipmentItem::refresh_bus(const Bus& bus) {
-    color_ = voltage_color(bus.base_kv);
+    color_ = ctx_.colors.voltage_color(bus.base_kv);
     width_ = 5.0;
     in_service_ = true;
     const Real half = 0.5 * std::max(bus.bar_length, diagram::kMinBarLength);
@@ -190,6 +226,14 @@ void EquipmentItem::refresh_bus(const Bus& bus) {
                 break;
             }
         }
+    } else if (ctx_.fault) {
+        for (const auto& r : ctx_.fault->bus_states) {
+            if (r.bus_id != bus.id) continue;
+            const Complex v = pick(r.v_012_pu, ctx_.quantity);
+            solved = QString("%1 pu").arg(std::abs(v), 0, 'f', 3);
+            if (std::abs(v) >= 0.0005) solved += QString(" ∠%1°").arg(angle_deg(v), 0, 'f', 0);
+            break;
+        }
     }
     if (bus.bar_vertical) {
         // Above the bar, clear of anything leaving its sides.
@@ -204,7 +248,7 @@ void EquipmentItem::refresh_bus(const Bus& bus) {
 
 void EquipmentItem::refresh_branch(const std::string& name, int from, int to, bool in_service, bool transformer) {
     const NetworkModel& net = *ctx_.network;
-    color_ = voltage_color(std::max(net.bus_by_id(from).base_kv, net.bus_by_id(to).base_kv));
+    color_ = ctx_.colors.voltage_color(std::max(net.bus_by_id(from).base_kv, net.bus_by_id(to).base_kv));
     in_service_ = in_service;
     const auto path = branch_path(ctx_, ref_);
     strokes_ = polyline(path);
@@ -235,30 +279,36 @@ void EquipmentItem::refresh_branch(const std::string& name, int from, int to, bo
             }
         }
     }
-    // Power leaving each bus, written along the run next to it.
-    const auto end_label = [&](std::size_t slot, const QString& text, QPointF at, QPointF next) {
-        const QPointF d = next - at;
-        if (is_vertical(d)) {
-            set_label(slot, text, at + QPointF(-13.0, d.y() > 0 ? 6.0 : -6.0), d.y() > 0 ? Align::Right : Align::Left, true);
-        } else {
-            set_label(slot, text, at + QPointF(d.x() > 0 ? 6.0 : -6.0, -13.0), d.x() > 0 ? Align::Left : Align::Right);
-        }
-    };
-    if (path.size() >= 2) {
-        end_label(1, from_text, to_qt(path.front()), to_qt(path[1]));
-        end_label(2, to_text, to_qt(path.back()), to_qt(path[path.size() - 2]));
+    if (ctx_.fault && in_service) std::tie(from_text, to_text) = fault_flow(ctx_, ref_, net.bus_by_id(from), net.bus_by_id(to));
+    set_end_label(1, from_text, path, true);
+    set_end_label(2, to_text, path, false);
+}
+
+/// Power or current leaving a bus, written along the run next to it.
+void EquipmentItem::set_end_label(std::size_t slot, const QString& text, const std::vector<DiagramPoint>& path, bool at_start) {
+    if (path.size() < 2) return;
+    const QPointF at = to_qt(at_start ? path.front() : path.back());
+    const QPointF d = to_qt(at_start ? path[1] : path[path.size() - 2]) - at;
+    if (is_vertical(d)) {
+        set_label(slot, text, at + QPointF(-13.0, d.y() > 0 ? 6.0 : -6.0), d.y() > 0 ? Align::Right : Align::Left, true);
+    } else {
+        set_label(slot, text, at + QPointF(d.x() > 0 ? 6.0 : -6.0, -13.0), d.x() > 0 ? Align::Left : Align::Right);
     }
 }
 
 void EquipmentItem::refresh_transformer3(const Transformer3W& x) {
     const NetworkModel& net = *ctx_.network;
-    color_ = voltage_color(net.bus_by_id(x.bus_primary).base_kv);
+    color_ = ctx_.colors.voltage_color(net.bus_by_id(x.bus_primary).base_kv);
     in_service_ = x.in_service;
+    const shortcircuit::Transformer3WContribution* currents = nullptr;
+    if (ctx_.fault) currents = find_id(ctx_.fault->transformer3_contributions, x.id);
     const int buses[] = {x.bus_primary, x.bus_secondary, x.bus_tertiary};
     for (std::size_t i = 0; i < 3; ++i) {
         const Bus& b = net.bus_by_id(buses[i]);
-        strokes_.addPath(polyline(diagram::route(diagram::bar_point(b, x.graphic.offsets[i]), b.bar_vertical,
-                                                 x.graphic.center, !b.bar_vertical, {})));
+        const auto path = diagram::route(diagram::bar_point(b, x.graphic.offsets[i]), b.bar_vertical, x.graphic.center,
+                                         !b.bar_vertical, {});
+        strokes_.addPath(polyline(path));
+        set_end_label(i + 1, currents ? current_text(ctx_, currents->i_012_pu[i], b) : QString(), path, true);
     }
     const QPointF c = to_qt(x.graphic.center);
     for (const QPointF d : {QPointF(-6, -4), QPointF(6, -4), QPointF(0, 6)}) {
@@ -273,7 +323,7 @@ void EquipmentItem::refresh_hanging() {
     const NetworkModel& net = *ctx_.network;
     const auto place = [&](const auto& e, const QString& rating) {
         const Bus& bus = net.bus_by_id(e.bus_id);
-        color_ = voltage_color(bus.base_kv);
+        color_ = ctx_.colors.voltage_color(bus.base_kv);
         in_service_ = e.in_service;
         const QPointF at = to_qt(diagram::bar_point(bus, e.graphic.offset));
         const QPointF out = bus.bar_vertical ? QPointF(e.graphic.side, 0) : QPointF(0, e.graphic.side);
@@ -282,10 +332,21 @@ void EquipmentItem::refresh_hanging() {
 
         const QString text = (e.name.empty() ? QString() : name_text(e.name) + "\n") + rating;
         const QPointF end = at + out * (kStem + 2.0 * kSymbol + 5.0);
+        QString current; // what a source feeds into the fault
+        if (ctx_.fault) {
+            for (const auto& c : ctx_.fault->source_contributions) {
+                if (c.id == ref_.id && c.is_inverter == (ref_.kind == Kind::Inverter) && (ref_.kind == Kind::Inverter || ref_.kind == Kind::Generator)) {
+                    current = current_text(ctx_, c.i_012_pu, bus);
+                }
+            }
+        }
         if (bus.bar_vertical) {
-            set_label(0, text, end + QPointF(0, -13), e.graphic.side > 0 ? Align::Left : Align::Right);
+            const Align align = e.graphic.side > 0 ? Align::Left : Align::Right;
+            set_label(0, text, end + QPointF(0, -13), align);
+            set_label(1, current, end + QPointF(0, 14), align);
         } else {
             set_label(0, text, end + QPointF(0, e.graphic.side > 0 ? 0 : -27), Align::Center);
+            set_label(1, current, end + QPointF(0, e.graphic.side > 0 ? 27 : -40), Align::Center);
         }
         return std::pair{at + out * kStem, out};
     };
@@ -340,9 +401,11 @@ void EquipmentItem::refresh_hanging() {
 
 void EquipmentItem::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*) {
     p->setRenderHint(QPainter::Antialiasing);
-    const QColor color = in_service_ ? color_ : QColor(0x9c, 0xa3, 0xaf);
+    const QColor color = in_service_ ? color_ : ctx_.colors.out_of_service;
     if (isSelected()) {
-        QPen halo(QColor(0x3b, 0x82, 0xf6, 110), width_ + 6.0);
+        QColor glow = ctx_.colors.accent;
+        glow.setAlpha(110);
+        QPen halo(glow, width_ + 6.0);
         halo.setCapStyle(Qt::RoundCap);
         halo.setJoinStyle(Qt::RoundJoin);
         p->setPen(halo);

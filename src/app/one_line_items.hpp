@@ -1,8 +1,10 @@
 #pragma once
 
 #include "document.hpp"
+#include "theme.hpp"
 
 #include <vale/powerflow/power_flow_solver.hpp>
+#include <vale/shortcircuit/short_circuit_solver.hpp>
 
 #include <QColor>
 #include <QGraphicsItem>
@@ -15,12 +17,16 @@
 
 namespace vale::app {
 
-[[nodiscard]] QColor voltage_color(Real kv);
+/// Which part of the fault currents and voltages the diagram shows. Ground is three times the zero sequence.
+enum class FaultQuantity { PhaseA, PhaseB, PhaseC, Ground, Positive, Negative };
 
 /// What the items draw from. During a drag the network is a working copy that follows the mouse.
 struct DrawContext {
     const NetworkModel* network{nullptr};
     const powerflow::PowerFlowResult* results{nullptr};
+    const shortcircuit::FaultResult* fault{nullptr};
+    FaultQuantity quantity{FaultQuantity::PhaseA};
+    DiagramColors colors;
     std::map<Ref, int> lanes; // separates parallel branches between the same two buses
 };
 
@@ -49,6 +55,7 @@ private:
     void refresh_branch(const std::string& name, int from, int to, bool in_service, bool transformer);
     void refresh_transformer3(const Transformer3W& x);
     void refresh_hanging();
+    void set_end_label(std::size_t slot, const QString& text, const std::vector<DiagramPoint>& path, bool at_start);
     void set_label(std::size_t slot, const QString& text, QPointF at, Align align, bool vertical = false);
 
     Ref ref_;
@@ -62,7 +69,7 @@ private:
     QColor color_;
     Real width_{1.5};
     bool in_service_{true};
-    std::array<QGraphicsSimpleTextItem*, 3> labels_{};
+    std::array<QGraphicsSimpleTextItem*, 4> labels_{};
 };
 
 } // namespace vale::app

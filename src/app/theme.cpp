@@ -1,0 +1,210 @@
+#include "theme.hpp"
+
+#include <QApplication>
+#include <QFile>
+#include <QGuiApplication>
+#include <QPainter>
+#include <QPalette>
+#include <QPixmap>
+#include <QStyleFactory>
+#include <QStyleHints>
+#include <QSvgRenderer>
+
+#include <iterator>
+
+// Resources in a static library are dropped by the linker unless something asks for them.
+static void load_resources() { Q_INIT_RESOURCE(vale); }
+
+namespace vale::app {
+
+namespace {
+
+std::vector<QColor> dark_voltages() {
+    return {QColor("#e06c75"), QColor("#e5a15b"), QColor("#61afef"), QColor("#98c379"), QColor("#c678dd"), QColor("#a9b4c4")};
+}
+
+std::vector<QColor> light_voltages() {
+    return {QColor("#b01e2d"), QColor("#b35c00"), QColor("#1f4e9e"), QColor("#1b7a43"), QColor("#6a3d9a"), QColor("#374151")};
+}
+
+DiagramColors dark_diagram(const char* canvas, const char* grid, const char* text, const char* accent) {
+    return {QColor(canvas), QColor(grid), QColor(text), QColor("#56c8b0"), QColor("#ff5f57"), QColor("#6b7280"), QColor(accent), dark_voltages()};
+}
+
+QString style_sheet(const Theme& t) {
+    QString css = R"(
+QMainWindow, QDialog { background: @window; }
+QMenuBar { background: @surface; border-bottom: 1px solid @border; padding: 1px 4px; }
+QMenuBar::item { padding: 5px 10px; border-radius: 4px; background: transparent; }
+QMenuBar::item:selected { background: @hover; }
+QMenu { background: @surface; border: 1px solid @border; padding: 5px; }
+QMenu::item { padding: 6px 28px 6px 10px; border-radius: 4px; }
+QMenu::item:selected { background: @selection; }
+QMenu::item:disabled { color: @muted; }
+QMenu::separator { height: 1px; background: @border; margin: 5px 6px; }
+QMenu::icon { padding-left: 6px; }
+
+QToolBar { background: @surface; border: none; border-bottom: 1px solid @border; padding: 4px 6px; spacing: 2px; }
+QToolBar::separator { background: @border; width: 1px; margin: 5px 6px; }
+QToolBar QToolButton { border: 1px solid transparent; border-radius: 5px; padding: 5px; }
+QToolBar QToolButton:hover { background: @hover; }
+QToolBar QToolButton:pressed { background: @window; }
+QToolBar QToolButton:checked { background: @selection; border-color: @accent; }
+QToolBar QLabel { color: @muted; padding: 0 2px 0 4px; }
+
+QDockWidget { color: @muted; font-weight: 600; }
+QDockWidget::title { background: @surface; padding: 7px 10px; border-bottom: 1px solid @border; }
+QMainWindow::separator { background: @border; width: 1px; height: 1px; }
+QMainWindow::separator:hover { background: @accent; }
+QTabWidget::pane { border: none; border-top: 1px solid @border; }
+QTabBar { background: transparent; qproperty-drawBase: 0; }
+QTabBar::tab { padding: 7px 14px; color: @muted; background: transparent; border-bottom: 2px solid transparent; }
+QTabBar::tab:hover { color: @text; }
+QTabBar::tab:selected { color: @text; border-bottom-color: @accent; }
+
+QStatusBar { background: @surface; border-top: 1px solid @border; color: @muted; }
+QStatusBar::item { border: none; }
+QStatusBar QLabel { color: @muted; padding: 0 8px; }
+
+QLineEdit, QAbstractSpinBox { background: @field; border: 1px solid @border; border-radius: 4px; padding: 4px 6px; selection-background-color: @accent; }
+QLineEdit:focus, QAbstractSpinBox:focus { border-color: @accent; }
+QLineEdit:disabled, QAbstractSpinBox:disabled { color: @muted; background: @window; }
+
+QPushButton { background: @raised; border: 1px solid @border; border-radius: 4px; padding: 5px 14px; }
+QPushButton:hover { background: @hover; }
+QPushButton:default { border-color: @accent; }
+QPushButton:pressed { background: @window; }
+QPushButton:disabled { color: @muted; }
+QToolButton[segment="true"] { background: @raised; border: 1px solid @border; border-radius: 4px; padding: 5px 4px; }
+QToolButton[segment="true"]:hover { background: @hover; }
+QToolButton[segment="true"]:checked { background: @selection; border-color: @accent; }
+
+QAbstractItemView { background: @window; alternate-background-color: @surface; border: none; selection-background-color: @selection; selection-color: @text; outline: none; }
+QTreeView::item, QListView::item { padding: 4px 2px; }
+QTreeView::item:hover, QListView::item:hover { background: @hover; }
+QTreeView::item:selected, QListView::item:selected { background: @selection; }
+QHeaderView::section { background: @surface; color: @muted; border: none; border-bottom: 1px solid @border; padding: 6px 8px; font-weight: 600; }
+QTableView { gridline-color: @border; }
+QTableCornerButton::section { background: @surface; border: none; }
+QScrollArea, QScrollArea > QWidget > QWidget { background: @window; border: none; }
+QLabel[role="heading"] { color: @muted; font-weight: 600; }
+QLabel[role="big"] { font-size: 20px; font-weight: 600; }
+QLabel[role="muted"] { color: @muted; }
+
+QScrollBar:vertical { background: @window; width: 13px; margin: 0; }
+QScrollBar:horizontal { background: @window; height: 13px; margin: 0; }
+QScrollBar::handle { background: @thumb; border-radius: 4px; margin: 3px; }
+QScrollBar::handle:vertical { min-height: 28px; }
+QScrollBar::handle:horizontal { min-width: 28px; }
+QScrollBar::handle:hover { background: @muted; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+QAbstractScrollArea::corner { background: @window; }
+QToolTip { background: @raised; color: @text; border: 1px solid @border; padding: 4px; }
+)";
+    const QColor hover = t.dark ? t.raised.lighter(125) : t.raised.darker(106);
+    const QColor thumb = t.dark ? t.border.lighter(125) : t.border.darker(112);
+    const std::pair<const char*, QColor> values[] = {
+        {"@window", t.window}, {"@surface", t.surface}, {"@raised", t.raised}, {"@border", t.border}, {"@text", t.text},
+        {"@muted", t.muted}, {"@accent", t.accent}, {"@selection", t.selection}, {"@hover", hover}, {"@thumb", thumb},
+        {"@field", t.dark ? t.window.darker(112) : t.surface},
+    };
+    for (const auto& [key, color] : values) css.replace(key, color.name());
+    return css;
+}
+
+} // namespace
+
+QColor DiagramColors::voltage_color(Real kv) const {
+    constexpr Real limits[] = {345.0, 200.0, 100.0, 50.0, 20.0};
+    std::size_t i = 0;
+    while (i < std::size(limits) && kv < limits[i]) ++i;
+    return voltage[i];
+}
+
+DiagramColors DiagramColors::print() {
+    return {Qt::white, QColor("#c5ccd6"), QColor("#1f2937"), QColor("#0b6b53"), QColor("#c62828"), QColor("#9ca3af"), QColor("#2563eb"),
+            light_voltages()};
+}
+
+ThemeManager& ThemeManager::instance() {
+    static ThemeManager manager;
+    return manager;
+}
+
+ThemeManager::ThemeManager() {
+    load_resources();
+    DiagramColors light = DiagramColors::print();
+    light.canvas = QColor("#fafbfc");
+    themes_ = {
+        {"dark", tr("Dark"), true, QColor("#1e1e1e"), QColor("#252526"), QColor("#2d2d30"), QColor("#3e3e42"), QColor("#e0e0e0"),
+         QColor("#9e9e9e"), QColor("#1c97ea"), QColor("#094771"), dark_diagram("#202124", "#3c3f46", "#d7dae0", "#1c97ea")},
+        {"slate_blue", tr("Slate Blue"), true, QColor("#1a2230"), QColor("#212c3d"), QColor("#29384e"), QColor("#3b4e6b"), QColor("#e2e8f0"),
+         QColor("#94a3b8"), QColor("#5393ff"), QColor("#1a4b8c"), dark_diagram("#1b2433", "#3a4c66", "#dbe4f0", "#5393ff")},
+        {"nordic_frost", tr("Nordic Frost"), true, QColor("#242933"), QColor("#2e3440"), QColor("#3b4252"), QColor("#4c566a"), QColor("#eceff4"),
+         QColor("#a7b1c2"), QColor("#88c0d0"), QColor("#43607a"), dark_diagram("#232731", "#444d5f", "#e5e9f0", "#88c0d0")},
+        {"light", tr("Light"), false, QColor("#f5f6f8"), QColor("#ffffff"), QColor("#eceef1"), QColor("#d1d5db"), QColor("#1f2328"),
+         QColor("#57606a"), QColor("#0066cc"), QColor("#cfe4fb"), light},
+    };
+}
+
+void ThemeManager::apply(const QString& id) {
+    current_ = 0;
+    for (std::size_t i = 0; i < themes_.size(); ++i) {
+        if (themes_[i].id == id) current_ = i;
+    }
+    const Theme& t = current();
+
+    QApplication::setStyle(QStyleFactory::create("Fusion"));
+    QGuiApplication::styleHints()->setColorScheme(t.dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light); // title bar
+    QPalette p;
+    p.setColor(QPalette::Window, t.window);
+    p.setColor(QPalette::WindowText, t.text);
+    p.setColor(QPalette::Base, t.dark ? t.window.darker(112) : t.surface);
+    p.setColor(QPalette::AlternateBase, t.surface);
+    p.setColor(QPalette::Text, t.text);
+    p.setColor(QPalette::PlaceholderText, t.muted);
+    p.setColor(QPalette::Button, t.raised);
+    p.setColor(QPalette::ButtonText, t.text);
+    p.setColor(QPalette::ToolTipBase, t.raised);
+    p.setColor(QPalette::ToolTipText, t.text);
+    p.setColor(QPalette::Highlight, t.selection);
+    p.setColor(QPalette::HighlightedText, t.text);
+    p.setColor(QPalette::Accent, t.accent);
+    p.setColor(QPalette::Link, t.accent);
+    for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText}) p.setColor(QPalette::Disabled, role, t.muted);
+    QApplication::setPalette(p);
+    qApp->setStyleSheet(style_sheet(t));
+    emit changed();
+}
+
+QIcon themed_icon(const QString& name) { return themed_icon(name, ThemeManager::instance().current().text); }
+
+QIcon themed_icon(const QString& name, const QColor& color) {
+    QFile file(QString(":/icons/%1.svg").arg(name));
+    if (!file.open(QIODevice::ReadOnly)) return {};
+    QByteArray svg = file.readAll();
+    svg.replace("currentColor", color.name().toLatin1());
+    QSvgRenderer renderer(svg);
+    QIcon icon;
+    for (const int size : {16, 18, 24, 32, 36, 48, 64}) {
+        QPixmap pixmap(size, size);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        painter.setRenderHint(QPainter::Antialiasing);
+        renderer.render(&painter);
+        painter.end();
+        icon.addPixmap(pixmap);
+
+        QPixmap faded(size, size);
+        faded.fill(Qt::transparent);
+        QPainter fade(&faded);
+        fade.setOpacity(0.32);
+        fade.drawPixmap(0, 0, pixmap);
+        fade.end();
+        icon.addPixmap(faded, QIcon::Disabled);
+    }
+    return icon;
+}
+
+} // namespace vale::app

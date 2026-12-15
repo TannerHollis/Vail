@@ -1,6 +1,7 @@
 #include <vale/compute/sparse_solver.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <thread>
 #include <unordered_map>
@@ -227,69 +228,15 @@ void stamp_xfmr_3w(
     const NetworkModel& net,
     const Transformer3W& x3,
     int seq,
+    bool include_phase_shift,
     SparseMatrixBuilder<Complex>& builder) {
-    if (!x3.in_service) return;
-    auto idx_p = net.bus_index(x3.bus_primary);
-    auto idx_s = net.bus_index(x3.bus_secondary);
-    auto idx_t = net.bus_index(x3.bus_tertiary);
-    if (!idx_p || !idx_s || !idx_t) return;
-
-    const Real tp = (x3.tap_primary_pu > 0.0) ? x3.tap_primary_pu : 1.0;
-    const Real ts = (x3.tap_secondary_pu > 0.0) ? x3.tap_secondary_pu : 1.0;
-    const Real tt = (x3.tap_tertiary_pu > 0.0) ? x3.tap_tertiary_pu : 1.0;
-
-    if (seq == 1 || seq == 2) {
-        const Complex zp = (std::abs(x3.z1_p_pu) > 1e-12) ? x3.z1_p_pu : Complex{0.0, 1e-5};
-        const Complex zs = (std::abs(x3.z1_s_pu) > 1e-12) ? x3.z1_s_pu : Complex{0.0, 1e-5};
-        const Complex zt = (std::abs(x3.z1_t_pu) > 1e-12) ? x3.z1_t_pu : Complex{0.0, 1e-5};
-
-        const Complex z_sum = zp * zs + zs * zt + zt * zp;
-        const Complex y_ps = zt / z_sum;
-        const Complex y_st = zp / z_sum;
-        const Complex y_tp = zs / z_sum;
-
-        builder.add(*idx_p, *idx_p, (y_ps + y_tp) / (tp * tp));
-        builder.add(*idx_s, *idx_s, (y_ps + y_st) / (ts * ts));
-        builder.add(*idx_t, *idx_t, (y_st + y_tp) / (tt * tt));
-
-        builder.add(*idx_p, *idx_s, -y_ps / (tp * ts));
-        builder.add(*idx_s, *idx_p, -y_ps / (tp * ts));
-        builder.add(*idx_s, *idx_t, -y_st / (ts * tt));
-        builder.add(*idx_t, *idx_s, -y_st / (ts * tt));
-        builder.add(*idx_t, *idx_p, -y_tp / (tt * tp));
-        builder.add(*idx_p, *idx_t, -y_tp / (tt * tp));
-        return;
-    }
-
-    // Zero-sequence (seq == 0) 3-winding transformer
-    const Complex zp = x3.z0_p_pu + x3.zg_primary_pu * 3.0;
-    const Complex zs = x3.z0_s_pu + x3.zg_secondary_pu * 3.0;
-    const Complex zt = x3.z0_t_pu + x3.zg_tertiary_pu * 3.0;
-
-    const bool p_gnd = (x3.conn_primary == WindingConnection::WyeGrounded || x3.conn_primary == WindingConnection::Auto);
-    const bool s_gnd = (x3.conn_secondary == WindingConnection::WyeGrounded || x3.conn_secondary == WindingConnection::Auto);
-    const bool t_gnd = (x3.conn_tertiary == WindingConnection::WyeGrounded || x3.conn_tertiary == WindingConnection::Auto);
-    const bool t_delta = (x3.conn_tertiary == WindingConnection::DeltaLagging || x3.conn_tertiary == WindingConnection::DeltaLeading);
-
-    if (p_gnd && s_gnd && (t_gnd || t_delta)) {
-        const Complex z_sum = zp * zs + zs * zt + zt * zp;
-        const Complex y_ps = zt / z_sum;
-        const Complex y_st = zp / z_sum;
-        const Complex y_tp = zs / z_sum;
-
-        builder.add(*idx_p, *idx_p, (y_ps + y_tp) / (tp * tp));
-        builder.add(*idx_s, *idx_s, (y_ps + y_st) / (ts * ts));
-        builder.add(*idx_p, *idx_s, -y_ps / (tp * ts));
-        builder.add(*idx_s, *idx_p, -y_ps / (tp * ts));
-
-        if (t_gnd) {
-            builder.add(*idx_t, *idx_t, (y_st + y_tp) / (tt * tt));
-            builder.add(*idx_s, *idx_t, -y_st / (ts * tt));
-            builder.add(*idx_t, *idx_s, -y_st / (ts * tt));
-            builder.add(*idx_t, *idx_p, -y_tp / (tt * tp));
-            builder.add(*idx_p, *idx_t, -y_tp / (tt * tp));
+    const std::array idx{net.bus_index(x3.bus_primary), net.bus_index(x3.bus_secondary), net.bus_index(x3.bus_tertiary)};
+    if (!x3.in_service || !idx[0] || !idx[1] || !idx[2]) return;
+    const auto y = NetworkModel::compute_xfmr3w_nodal_stamp(x3, seq, include_phase_shift);
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            if (y[i][j] != Complex{}) builder.add(*idx[i], *idx[j], y[i][j]);
         }
-        // When tertiary is Delta, the tertiary star leg is grounded internally (shunt to reference)!
     }
 }
 
@@ -345,7 +292,7 @@ SparseMatrixCSR<Complex> NetworkAdmittanceBuilder::build_powerflow_ybus(
 
     // 3. Three-Winding Transformers
     for (const auto& x3 : net.transformers_3w()) {
-        stamp_xfmr_3w(net, x3, 1, builder);
+        stamp_xfmr_3w(net, x3, 1, false, builder);
     }
 
     // 4. Shunt Capacitors / Reactors
@@ -499,7 +446,7 @@ SparseMatrixCSR<Complex> NetworkAdmittanceBuilder::build_shortcircuit_ybus(
 
     // 3. Three-Winding Transformers
     for (const auto& x3 : net.transformers_3w()) {
-        stamp_xfmr_3w(net, x3, seq, builder);
+        stamp_xfmr_3w(net, x3, seq, include_phase_shifts, builder);
     }
 
     // 4. Synchronous Generators (Subtransient / Negative / Zero-Sequence Norton Admittances)
