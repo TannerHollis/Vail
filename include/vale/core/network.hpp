@@ -27,6 +27,36 @@ enum class WindingConnection : std::uint8_t {
     Auto = 4           // Autotransformer common/series winding
 };
 
+/// Point on the one-line diagram, in scene units.
+struct DiagramPoint {
+    Real x{0.0};
+    Real y{0.0};
+    bool operator==(const DiagramPoint&) const = default;
+};
+
+/// How a two-terminal branch is drawn: where it lands along each bus bar, and any user-placed bends.
+struct BranchGraphic {
+    Real from_offset{0.0};
+    Real to_offset{0.0};
+    std::vector<DiagramPoint> bends; // empty = routed automatically
+    bool placed{false};
+};
+
+/// How bus-connected equipment is drawn: position along the bar and which side it hangs from
+/// (+1 = right of a vertical bar / below a horizontal bar, -1 = the opposite side).
+struct EquipmentGraphic {
+    Real offset{0.0};
+    int side{1};
+    bool placed{false};
+};
+
+/// A three-winding transformer is drawn as a symbol joined to each of its buses.
+struct Xfmr3Graphic {
+    DiagramPoint center;
+    std::array<Real, 3> offsets{0.0, 0.0, 0.0};
+    bool placed{false};
+};
+
 struct Substation {
     int id{0};
     std::string name;
@@ -53,6 +83,8 @@ struct Bus {
     Real pos_x{0.0};
     Real pos_y{0.0};
     bool has_position{false};
+    Real bar_length{0.0}; // 0 = not drawn yet
+    bool bar_vertical{false};
 
     [[nodiscard]] Complex v_phasor_pu() const noexcept {
         return phasor_deg(v_mag_pu, v_ang_deg);
@@ -90,6 +122,8 @@ struct TransmissionLine {
     std::array<bool, 3> breaker_from_closed{true, true, true};
     std::array<bool, 3> breaker_to_closed{true, true, true};
     bool in_service{true};
+
+    BranchGraphic graphic;
 
     [[nodiscard]] Complex z1_pu() const noexcept { return {r1_pu, x1_pu}; }
     [[nodiscard]] Complex z2_pu() const noexcept {
@@ -162,6 +196,9 @@ struct Transformer2W {
 
     Real rate_a_mva{100.0};
     bool in_service{true};
+
+    Real mva_base{100.0}; // Nameplate base used for data entry; impedances above stay on the system base
+    BranchGraphic graphic;
 };
 
 struct Transformer3W {
@@ -192,6 +229,8 @@ struct Transformer3W {
     Real tap_secondary_pu{1.0};
     Real tap_tertiary_pu{1.0};
     bool in_service{true};
+
+    Xfmr3Graphic graphic;
 };
 
 struct Generator {
@@ -222,6 +261,8 @@ struct Generator {
     bool grounded{true};
     bool in_service{true};
 
+    EquipmentGraphic graphic;
+
     [[nodiscard]] Complex z1_fault_pu() const noexcept { return {ra_pu, xd_sub_pu}; }
     [[nodiscard]] Complex z2_fault_pu() const noexcept { return {r2_pu, x2_pu}; }
     [[nodiscard]] Complex z0_fault_pu() const noexcept {
@@ -251,6 +292,8 @@ struct InverterBasedResource {
     bool inject_negative_sequence{true};
     bool reactive_priority{true};    // True = Q-priority, False = P-priority
     bool in_service{true};
+
+    EquipmentGraphic graphic;
 };
 
 struct Load {
@@ -269,6 +312,8 @@ struct Load {
     bool include_in_short_circuit{false};
     bool grounded_wye{true};
     bool in_service{true};
+
+    EquipmentGraphic graphic;
 };
 
 struct Shunt {
@@ -281,6 +326,8 @@ struct Shunt {
     Real b_mvar{0.0};
     bool grounded_wye{true};
     bool in_service{true};
+
+    EquipmentGraphic graphic;
 };
 
 /// Thread-safe, cloneable power network model supporting both Power Flow and Short-Circuit analysis.
@@ -310,6 +357,10 @@ public:
     bool remove_bus(int bus_id);
     bool remove_line(int line_id);
     bool remove_transformer_2w(int xfmr_id);
+    bool remove_transformer_3w(int xfmr_id);
+
+    /// Change a bus number and every reference to it. Fails if old_id is missing or new_id is taken or < 1.
+    bool renumber_bus(int old_id, int new_id);
 
     [[nodiscard]] std::optional<std::size_t> bus_index(int bus_id) const noexcept;
     [[nodiscard]] const Bus& bus_by_id(int bus_id) const;
@@ -326,6 +377,7 @@ public:
     [[nodiscard]] const std::vector<Transformer2W>& transformers_2w() const noexcept { return transformers_2w_; }
     [[nodiscard]] std::vector<Transformer2W>& transformers_2w_mut() noexcept { return transformers_2w_; }
     [[nodiscard]] const std::vector<Transformer3W>& transformers_3w() const noexcept { return transformers_3w_; }
+    [[nodiscard]] std::vector<Transformer3W>& transformers_3w_mut() noexcept { return transformers_3w_; }
     [[nodiscard]] const std::vector<Generator>& generators() const noexcept { return generators_; }
     [[nodiscard]] std::vector<Generator>& generators_mut() noexcept { return generators_; }
     [[nodiscard]] const std::vector<InverterBasedResource>& ibrs() const noexcept { return ibrs_; }

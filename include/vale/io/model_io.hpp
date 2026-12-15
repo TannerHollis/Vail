@@ -12,9 +12,12 @@ namespace vale::io {
 struct SystemStudyBundle {
     NetworkModel network;
     std::vector<protection::RelayGroup> relay_groups;
+    std::vector<std::string> warnings; // anything the reader could not recover; not saved
 };
 
-/// Git-friendly, human-readable JSON serializer & deserializer for NetworkModel + RelayGroups.
+/// Lossless, human-readable JSON study files (one piece of equipment per line).
+/// Reading throws std::runtime_error on malformed files, duplicate IDs or references to missing equipment.
+/// File paths are UTF-8.
 class JsonModelIO {
 public:
     [[nodiscard]] static std::string to_json_string(

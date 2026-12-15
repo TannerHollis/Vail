@@ -31,4 +31,6 @@ void run_powerflow_tests();
 void run_shortcircuit_tests();
 void run_gpu_compute_tests();
 void run_protection_and_io_tests();
+void run_study_file_tests();
+void run_edit_tests();
 } // namespace vale::tests

@@ -240,7 +240,11 @@ VALE_API int32_t vale_get_line_count(ValeSessionHandle session) {
 
 VALE_API int32_t vale_save_json(ValeSessionHandle session, const char* filepath) {
     if (!session || !filepath) return 0;
-    return vale::io::JsonModelIO::save_file(filepath, session->net, session->relays) ? 1 : 0;
+    try {
+        return vale::io::JsonModelIO::save_file(filepath, session->net, session->relays) ? 1 : 0;
+    } catch (...) {
+        return 0;
+    }
 }
 
 VALE_API int32_t vale_load_json(ValeSessionHandle session, const char* filepath) {

@@ -6,6 +6,19 @@
 namespace vale::tests {
 
 void run_powerflow_tests() {
+    // Published IEEE 14-bus solution (three-decimal voltages, two-decimal angles).
+    {
+        const double v[] = {1.060, 1.045, 1.010, 1.019, 1.020, 1.070, 1.062, 1.090, 1.056, 1.051, 1.057, 1.055, 1.050, 1.036};
+        const double a[] = {0.0, -4.98, -12.72, -10.33, -8.78, -14.22, -13.37, -13.36, -14.94, -15.10, -14.79, -15.07, -15.16, -16.04};
+        NetworkModel ieee14 = benchmarks::create_ieee14_protection_benchmark();
+        const auto r = powerflow::PowerFlowSolver::solve(ieee14);
+        VALE_CHECK(r.converged);
+        for (std::size_t i = 0; i < 14; ++i) {
+            VALE_CHECK_NEAR(r.bus_results[i].v_mag_pu, v[i], 0.002);
+            VALE_CHECK_NEAR(r.bus_results[i].v_ang_deg, a[i], 0.03);
+        }
+    }
+
     // 1. Analytical 2-Bus Transmission Line Power Flow Test
     NetworkModel net2(100.0, 60.0);
     net2.add_bus({1, "SLACK_BUS", 138.0, BusType::Slack, 1, 1, 0, 1.00, 0.0});

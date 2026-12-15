@@ -112,7 +112,6 @@ int NetworkModel::add_shunt(Shunt shunt) {
 }
 
 bool NetworkModel::remove_bus(int bus_id) {
-    if (buses_.size() <= 1) return false; // Prevent emptying network completely
     auto it = std::remove_if(buses_.begin(), buses_.end(),
                              [bus_id](const Bus& b) { return b.id == bus_id; });
     if (it == buses_.end()) return false;
@@ -135,6 +134,13 @@ bool NetworkModel::remove_bus(int bus_id) {
         std::remove_if(transformers_2w_.begin(), transformers_2w_.end(),
                        [bus_id](const Transformer2W& x) { return x.bus_primary == bus_id || x.bus_secondary == bus_id; }),
         transformers_2w_.end());
+
+    std::erase_if(transformers_3w_, [bus_id](const Transformer3W& x) {
+        return x.bus_primary == bus_id || x.bus_secondary == bus_id || x.bus_tertiary == bus_id;
+    });
+    for (auto& x : transformers_2w_) {
+        if (x.controlled_bus == bus_id) x.controlled_bus = 0;
+    }
 
     generators_.erase(
         std::remove_if(generators_.begin(), generators_.end(),
@@ -177,6 +183,33 @@ bool NetworkModel::remove_transformer_2w(int xfmr_id) {
                              [xfmr_id](const Transformer2W& x) { return x.id == xfmr_id; });
     if (it == transformers_2w_.end()) return false;
     transformers_2w_.erase(it, transformers_2w_.end());
+    return true;
+}
+
+bool NetworkModel::remove_transformer_3w(int xfmr_id) {
+    return std::erase_if(transformers_3w_, [xfmr_id](const Transformer3W& x) { return x.id == xfmr_id; }) > 0;
+}
+
+bool NetworkModel::renumber_bus(int old_id, int new_id) {
+    const auto idx = bus_index(old_id);
+    if (!idx) return false;
+    if (old_id == new_id) return true;
+    if (new_id < 1 || bus_index(new_id)) return false;
+
+    buses_[*idx].id = new_id;
+    bus_id_to_idx_.erase(old_id);
+    bus_id_to_idx_[new_id] = *idx;
+
+    const auto fix = [old_id, new_id](int& id) {
+        if (id == old_id) id = new_id;
+    };
+    for (auto& l : lines_) { fix(l.bus_from); fix(l.bus_to); }
+    for (auto& x : transformers_2w_) { fix(x.bus_primary); fix(x.bus_secondary); fix(x.controlled_bus); }
+    for (auto& x : transformers_3w_) { fix(x.bus_primary); fix(x.bus_secondary); fix(x.bus_tertiary); }
+    for (auto& g : generators_) fix(g.bus_id);
+    for (auto& i : ibrs_) fix(i.bus_id);
+    for (auto& l : loads_) fix(l.bus_id);
+    for (auto& sh : shunts_) fix(sh.bus_id);
     return true;
 }
 

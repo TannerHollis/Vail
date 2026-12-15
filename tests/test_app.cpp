@@ -1,0 +1,395 @@
+// Drives the one-line editor with real mouse and key events, without showing a window.
+
+#include "../src/app/equipment_dialog.hpp"
+#include "../src/app/main_window.hpp"
+#include "../src/app/one_line_scene.hpp"
+
+#include <vale/core/benchmarks.hpp>
+#include <vale/edit/diagram.hpp>
+
+#include <QComboBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QFormLayout>
+#include <QSettings>
+#include <QSignalSpy>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <memory>
+
+using namespace vale;
+using namespace vale::app;
+using Tool = OneLineScene::Tool;
+
+class AppTest : public QObject {
+    Q_OBJECT
+
+private:
+    std::unique_ptr<Document> doc_;
+    std::unique_ptr<OneLineScene> scene_;
+    std::unique_ptr<OneLineView> view_;
+    bool accept_{true};
+
+    QPoint at(Real x, Real y) const { return view_->mapFromScene(x, y); }
+    void click(Real x, Real y) {
+        QTest::mouseMove(view_->viewport(), at(x, y));
+        QTest::mouseClick(view_->viewport(), Qt::LeftButton, {}, at(x, y));
+        QCoreApplication::processEvents();
+    }
+    void drag(QPointF from, QPointF to) {
+        QWidget* w = view_->viewport();
+        const auto send = [&](QEvent::Type type, QPointF p, Qt::MouseButton button, Qt::MouseButtons buttons) {
+            const QPoint local = at(p.x(), p.y());
+            QMouseEvent e(type, local, w->mapToGlobal(local), button, buttons, Qt::NoModifier);
+            QCoreApplication::sendEvent(w, &e);
+        };
+        send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseMove, 0.5 * (from + to), Qt::NoButton, Qt::LeftButton);
+        send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+        QCoreApplication::processEvents();
+    }
+    const NetworkModel& net() const { return doc_->network(); }
+    std::string saved() const { return io::JsonModelIO::to_json_string(net(), doc_->study().relay_groups); }
+
+    /// Two 138 kV buses, one above the other, joined by a line.
+    void draw_two_buses() {
+        scene_->set_tool(Tool::Bus);
+        click(0, 0);
+        click(0, 200);
+        scene_->set_tool(Tool::Line);
+        click(0, 0);
+        click(0, 200);
+        scene_->set_tool(Tool::Select);
+    }
+
+private slots:
+    void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
+
+    void init() {
+        accept_ = true;
+        doc_ = std::make_unique<Document>();
+        scene_ = std::make_unique<OneLineScene>(*doc_, [this](Study&, Ref&, bool) { return accept_; });
+        view_ = std::make_unique<OneLineView>(scene_.get());
+        view_->resize(1000, 800);
+        view_->show();
+        view_->centerOn(0, 100);
+        QVERIFY(QTest::qWaitForWindowExposed(view_.get()));
+    }
+    void cleanup() {
+        view_.reset();
+        scene_.reset();
+        doc_.reset();
+    }
+
+    void draws_a_network() {
+        draw_two_buses();
+        QCOMPARE(net().buses().size(), 2u);
+        QCOMPARE(net().buses()[0].type, BusType::Slack);
+        QCOMPARE(net().buses()[1].type, BusType::PQ);
+        QCOMPARE(net().buses()[1].pos_y, 200.0);
+        QCOMPARE(net().lines().size(), 1u);
+        QCOMPARE(net().lines()[0].bus_from, 1);
+        QCOMPARE(net().lines()[0].bus_to, 2);
+
+        scene_->set_tool(Tool::Generator);
+        click(30, -3);
+        scene_->set_tool(Tool::Load);
+        click(-40, 203);
+        scene_->set_tool(Tool::Shunt);
+        click(40, 203);
+        scene_->set_tool(Tool::Inverter);
+        click(0, 197);
+        QCOMPARE(net().generators().size(), 1u);
+        QCOMPARE(net().generators()[0].graphic.side, -1);
+        QCOMPARE(net().loads()[0].bus_id, 2);
+        QCOMPARE(net().loads()[0].graphic.side, 1);
+        QCOMPARE(net().shunts()[0].graphic.offset, 40.0);
+        QCOMPARE(net().ibrs().size(), 1u);
+        QCOMPARE(net().buses()[1].type, BusType::PV); // the inverter regulates it
+
+        // Everything can be undone back to an empty diagram, and redone.
+        const std::string full = saved();
+        while (doc_->undo_stack().canUndo()) doc_->undo_stack().undo();
+        QVERIFY(net().buses().empty());
+        while (doc_->undo_stack().canRedo()) doc_->undo_stack().redo();
+        QCOMPARE(saved(), full);
+    }
+
+    void cancelling_a_dialog_adds_nothing() {
+        accept_ = false;
+        scene_->set_tool(Tool::Bus);
+        click(0, 0);
+        QVERIFY(net().buses().empty());
+        QVERIFY(!doc_->modified());
+    }
+
+    void lines_need_matching_voltages() {
+        draw_two_buses();
+        Study s = doc_->study();
+        edit::remove(s, {{Kind::Line, 1}});
+        s.network.buses_mut()[1].base_kv = 69.0;
+        doc_->commit("setup", s);
+        QSignalSpy hints(scene_.get(), &OneLineScene::hint);
+        scene_->set_tool(Tool::Line);
+        click(0, 0);
+        click(0, 200);
+        QVERIFY(net().lines().empty());
+        QVERIFY(hints.last().first().toString().contains("69"));
+        scene_->set_tool(Tool::Transformer2W);
+        click(0, 0);
+        click(0, 200);
+        QCOMPARE(net().transformers_2w().size(), 1u);
+    }
+
+    void three_winding_transformer() {
+        scene_->set_tool(Tool::Bus);
+        click(-200, 0);
+        click(200, 0);
+        click(0, 300);
+        scene_->set_tool(Tool::Transformer3W);
+        click(-200, 0);
+        click(200, 0);
+        click(0, 300);
+        QCOMPARE(net().transformers_3w().size(), 1u);
+        QCOMPARE(net().transformers_3w()[0].bus_tertiary, 3);
+        QVERIFY(scene_->item({Kind::Transformer3W, 1}));
+    }
+
+    void line_with_hand_placed_bends() {
+        scene_->set_tool(Tool::Bus);
+        click(0, 0);
+        click(200, 200);
+        scene_->set_tool(Tool::Line);
+        click(0, 0);
+        click(0, 120);
+        click(200, 120);
+        click(200, 200);
+        QCOMPARE(net().lines().size(), 1u);
+        const std::vector<DiagramPoint> expected{{0, 120}, {200, 120}};
+        QVERIFY(net().lines()[0].graphic.bends == expected);
+    }
+
+    void dragging_a_bus_is_one_undo_step() {
+        draw_two_buses();
+        const int steps = doc_->undo_stack().count();
+        const std::string before = saved();
+        drag({-30, 0}, {70, -50});
+        QCOMPARE(net().buses()[0].pos_x, 100.0);
+        QCOMPARE(net().buses()[0].pos_y, -50.0);
+        QCOMPARE(doc_->undo_stack().count(), steps + 1);
+        doc_->undo_stack().undo();
+        QCOMPARE(saved(), before);
+    }
+
+    void dragging_a_run_reroutes_the_line() {
+        scene_->set_tool(Tool::Bus);
+        click(0, 0);
+        click(200, 200);
+        scene_->set_tool(Tool::Line);
+        click(0, 0);
+        click(200, 200);
+        scene_->set_tool(Tool::Select);
+        drag({100, 100}, {100, 60}); // the level run halfway between the buses
+        const std::vector<DiagramPoint> expected{{0, 60}, {200, 60}};
+        QVERIFY(net().lines()[0].graphic.bends == expected);
+
+        // Moving one end keeps the runs square.
+        scene_->clearSelection();
+        drag({160, 200}, {260, 200});
+        QCOMPARE(net().buses()[1].pos_x, 300.0);
+        const std::vector<DiagramPoint> followed{{0, 60}, {300, 60}};
+        QVERIFY(net().lines()[0].graphic.bends == followed);
+    }
+
+    void moving_both_ends_carries_the_bends() {
+        scene_->set_tool(Tool::Bus);
+        click(0, 0);
+        click(200, 200);
+        scene_->set_tool(Tool::Line);
+        click(0, 0);
+        click(0, 120);
+        click(200, 200);
+        scene_->set_tool(Tool::Select);
+        const auto bends = net().lines()[0].graphic.bends;
+        QVERIFY(!bends.empty());
+        scene_->select({{Kind::Bus, 1}, {Kind::Bus, 2}});
+        drag({-30, 0}, {-10, 40});
+        QCOMPARE(net().buses()[1].pos_y, 240.0);
+        for (std::size_t i = 0; i < bends.size(); ++i) {
+            QCOMPARE(net().lines()[0].graphic.bends[i].x, bends[i].x + 20.0);
+            QCOMPARE(net().lines()[0].graphic.bends[i].y, bends[i].y + 40.0);
+        }
+    }
+
+    void sliding_equipment_and_resizing_a_bus() {
+        draw_two_buses();
+        scene_->set_tool(Tool::Load);
+        click(40, 203);
+        scene_->set_tool(Tool::Select);
+        drag({40, 227}, {-40, 170});
+        QCOMPARE(net().loads()[0].graphic.offset, -40.0);
+        QCOMPARE(net().loads()[0].graphic.side, -1);
+
+        scene_->select({{Kind::Bus, 2}});
+        drag({50, 200}, {150, 200});
+        QCOMPARE(net().bus_by_id(2).bar_length, 300.0);
+        // It cannot shrink past what is connected to it.
+        drag({150, 200}, {5, 200});
+        QCOMPARE(net().bus_by_id(2).bar_length, 80.0);
+    }
+
+    void escape_abandons_a_drag() {
+        draw_two_buses();
+        const std::string before = saved();
+        QWidget* w = view_->viewport();
+        QTest::mousePress(w, Qt::LeftButton, {}, at(-30, 0));
+        QMouseEvent move(QEvent::MouseMove, at(100, 50), w->mapToGlobal(at(100, 50)), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(w, &move);
+        QTest::keyClick(view_.get(), Qt::Key_Escape);
+        QTest::mouseRelease(w, Qt::LeftButton, {}, at(100, 50));
+        QCOMPARE(saved(), before);
+    }
+
+    void delete_copy_and_paste() {
+        draw_two_buses();
+        scene_->select({{Kind::Bus, 1}, {Kind::Bus, 2}});
+        scene_->copy_selected();
+        scene_->paste();
+        scene_->paste();
+        QCOMPARE(net().buses().size(), 6u);
+        QCOMPARE(net().lines().size(), 3u);
+        QVERIFY(net().buses()[2].pos_x != net().buses()[4].pos_x);
+        QCOMPARE(scene_->selected().size(), 3u); // the newest copy
+        scene_->delete_selected();
+        QCOMPARE(net().buses().size(), 4u);
+        scene_->select({{Kind::Bus, 1}});
+        scene_->delete_selected();
+        QCOMPARE(net().lines().size(), 1u);
+    }
+
+    void every_sample_item_draws_and_survives_rotation() {
+        doc_->reset({benchmarks::create_aspen_benchmark_6bus(), benchmarks::create_aspen_benchmark_relays(), {}});
+        view_->zoom_to_fit();
+        QVERIFY(!view_->grab().isNull());
+        std::vector<Ref> buses;
+        for (const auto& b : net().buses()) buses.push_back({Kind::Bus, b.id});
+        scene_->select(buses);
+        scene_->rotate_selected();
+        QVERIFY(!net().buses()[0].bar_vertical);
+        QVERIFY(!view_->grab().isNull());
+    }
+
+    void closing_with_a_selection() {
+        auto window = std::make_unique<MainWindow>();
+        window->load_sample({benchmarks::create_aspen_benchmark_6bus(), {}, {}});
+        auto* scene = window->findChild<OneLineScene*>();
+        QVERIFY(scene);
+        scene->select({{Kind::Line, 1}, {Kind::Bus, 2}});
+        QCOMPARE(scene->selected().size(), std::size_t{2});
+        window.reset(); // must not react to items being deselected on the way out
+    }
+
+    void saves_and_reopens() {
+        draw_two_buses();
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QString::fromUtf8("st\xC3\xBC""dy.json"));
+        QVERIFY(doc_->modified());
+        doc_->save(path);
+        QVERIFY(!doc_->modified());
+        const std::string text = saved();
+        doc_->reset({});
+        doc_->open(path);
+        QCOMPARE(saved(), text);
+
+        // A bad file leaves the open study alone.
+        QFile bad(dir.filePath("bad.json"));
+        QVERIFY(bad.open(QIODevice::WriteOnly));
+        bad.write("{\"buses\": [");
+        bad.close();
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, doc_->open(bad.fileName()));
+        QCOMPARE(saved(), text);
+    }
+
+    // --- Dialogs ---------------------------------------------------------
+
+    static QLineEdit* field(QDialog& dialog, const QString& label, int nth = 0) {
+        for (auto* form : dialog.findChildren<QFormLayout*>()) {
+            for (int row = 0; row < form->rowCount(); ++row) {
+                auto* l = form->itemAt(row, QFormLayout::LabelRole);
+                auto* f = form->itemAt(row, QFormLayout::FieldRole);
+                auto* text = l ? qobject_cast<QLabel*>(l->widget()) : nullptr;
+                if (!text || !f || !text->text().startsWith(label)) continue;
+                if (auto* e = qobject_cast<QLineEdit*>(f->widget())) return e;
+                if (!f->layout()) continue;
+                for (int i = 0, seen = 0; i < f->layout()->count(); ++i) {
+                    if (auto* e = qobject_cast<QLineEdit*>(f->layout()->itemAt(i)->widget()); e && seen++ == nth) return e;
+                }
+            }
+        }
+        return nullptr;
+    }
+
+    void accepting_an_untouched_dialog_changes_nothing() {
+        Study s{benchmarks::create_aspen_benchmark_6bus(), benchmarks::create_aspen_benchmark_relays(), {}};
+        s.network.lines_mut()[0].r1_pu = 0.1 + 0.2;
+        s.network.transformers_2w_mut()[0].controlled_bus = 1;
+        s.network.transformers_2w_mut()[1].controlled_bus = 3;
+        Transformer3W x3{};
+        x3.bus_primary = 4; x3.bus_secondary = 3; x3.bus_tertiary = 1;
+        x3.z1_p_pu = {0.0011, 0.0333};
+        s.network.add_transformer_3w(x3);
+        const std::string before = io::JsonModelIO::to_json_string(s.network, s.relay_groups);
+        for (const int units : {0, 1}) {
+            QSettings().setValue("line_units", units);
+            for (Ref r : {Ref{Kind::Bus, 3}, Ref{Kind::Line, 1}, Ref{Kind::Transformer2W, 1}, Ref{Kind::Transformer2W, 2},
+                          Ref{Kind::Transformer3W, 1}, Ref{Kind::Generator, 1}, Ref{Kind::Inverter, 1}, Ref{Kind::Load, 1},
+                          Ref{Kind::Shunt, 1}}) {
+                EquipmentDialog dialog(s, r, false);
+                dialog.accept();
+                QCOMPARE(dialog.result(), static_cast<int>(QDialog::Accepted));
+                QCOMPARE(io::JsonModelIO::to_json_string(s.network, s.relay_groups), before);
+            }
+        }
+    }
+
+    void line_impedance_in_ohms() {
+        QSettings().setValue("line_units", 0);
+        Study s{benchmarks::create_aspen_benchmark_6bus(), {}, {}};
+        Ref r{Kind::Line, 1};
+        EquipmentDialog dialog(s, r, false);
+        dialog.findChildren<QComboBox*>().first()->setCurrentIndex(1);
+        field(dialog, "Positive sequence", 1)->setText("19.044"); // 0.1 pu at 138 kV, 100 MVA
+        dialog.accept();
+        QVERIFY(std::abs(s.network.lines()[0].x1_pu - 0.1) < 1e-12);
+        QCOMPARE(s.network.lines()[0].x2_pu, s.network.lines()[0].x1_pu);
+        QCOMPARE(s.network.lines()[0].r1_pu, 0.012);
+    }
+
+    void nameplate_impedance_follows_its_base() {
+        Study s{benchmarks::create_aspen_benchmark_6bus(), {}, {}};
+        Ref r{Kind::Transformer2W, 1};
+        EquipmentDialog dialog(s, r, false);
+        field(dialog, "Nameplate base")->setText("50");
+        field(dialog, "Positive sequence", 1)->setText("0.08");
+        dialog.accept();
+        const auto& x = s.network.transformers_2w()[0];
+        QVERIFY(std::abs(x.x1_pu - 0.16) < 1e-12); // typed on 50 MVA, stored on 100
+        QVERIFY(std::abs(x.x0_pu - 0.13) < 1e-12); // left alone, so its nameplate value now means twice as much
+    }
+
+    void renumbering_a_bus() {
+        Study s{benchmarks::create_aspen_benchmark_6bus(), {}, {}};
+        Ref r{Kind::Bus, 6};
+        EquipmentDialog dialog(s, r, false);
+        field(dialog, "Number")->setText("600");
+        dialog.accept();
+        QCOMPARE(r.id, 600);
+        QCOMPARE(s.network.lines()[3].bus_from, 600);
+    }
+};
+
+QTEST_MAIN(AppTest)
+#include "test_app.moc"

@@ -248,19 +248,19 @@ namespace vale::benchmarks {
     add_gen(5, "COND_B8",      8,   0.0,  17.4, 1.090, 0.180);
 
     // 2W Transformers (138/69 kV and 69/13.8 kV)
-    auto add_xfmr = [&](int id, const std::string& name, int bp, int bs, Real x1) {
+    auto add_xfmr = [&](int id, const std::string& name, int bp, int bs, Real x1, Real tap) {
         Transformer2W x{};
         x.id = id; x.name = name; x.bus_primary = bp; x.bus_secondary = bs;
-        x.r1_pu = 0.002; x.x1_pu = x1; x.r0_pu = 0.002; x.x0_pu = x1;
+        x.x1_pu = x1; x.x0_pu = x1; x.tap_primary_pu = tap;
         x.conn_primary = WindingConnection::WyeGrounded;
         x.conn_secondary = WindingConnection::WyeGrounded;
         x.has_buried_tertiary_delta = true;
         net.add_transformer_2w(x);
     };
-    add_xfmr(1, "XFMR_5_6", 5, 6, 0.25202);
-    add_xfmr(2, "XFMR_4_7", 4, 7, 0.20912);
-    add_xfmr(3, "XFMR_4_9", 4, 9, 0.55618);
-    add_xfmr(4, "XFMR_7_8", 7, 8, 0.17615);
+    add_xfmr(1, "XFMR_5_6", 5, 6, 0.25202, 0.932);
+    add_xfmr(2, "XFMR_4_7", 4, 7, 0.20912, 0.978);
+    add_xfmr(3, "XFMR_4_9", 4, 9, 0.55618, 0.969);
+    add_xfmr(4, "XFMR_7_8", 7, 8, 0.17615, 1.0);
 
     // Transmission Lines
     auto add_ln = [&](int id, const std::string& name, int f, int t, Real r1, Real x1, Real b1, Real mi) {
@@ -279,7 +279,7 @@ namespace vale::benchmarks {
     add_ln( 5, "L05_2_5",      2,  5, 0.05695, 0.17388, 0.0346, 31.0);
     add_ln( 6, "L06_3_4",      3,  4, 0.06701, 0.17103, 0.0128, 29.0);
     add_ln( 7, "L07_4_5",      4,  5, 0.01335, 0.04211, 0.0000,  9.0);
-    add_ln( 8, "L08_7_9",      7,  9, 0.00500, 0.11001, 0.0000, 14.0);
+    add_ln( 8, "L08_7_9",      7,  9, 0.00000, 0.11001, 0.0000, 14.0);
     add_ln( 9, "L09_6_11",     6, 11, 0.09498, 0.19890, 0.0000, 16.0);
     add_ln(10, "L10_6_12",     6, 12, 0.12291, 0.25581, 0.0000, 20.0);
     add_ln(11, "L11_6_13",     6, 13, 0.06615, 0.13027, 0.0000, 12.0);
@@ -301,6 +301,7 @@ namespace vale::benchmarks {
     net.add_load({ 9, "LD_B12",12,  6.1,  1.6});
     net.add_load({10, "LD_B13",13, 13.5,  5.8});
     net.add_load({11, "LD_B14",14, 14.9,  5.0});
+    net.add_shunt({1, "CAP_B9", 9, 0.0, 19.0});
 
     return net;
 }

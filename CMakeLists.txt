@@ -8,6 +8,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(VALE_BUILD_TESTS "Build Vale C++ unit and benchmark tests" ON)
 option(VALE_BUILD_CLI "Build Vale command-line interface" ON)
+option(VALE_BUILD_APP "Build the Vale desktop application" ON)
 option(VALE_ENABLE_GPU "Enable cross-platform dynamic GPU (OpenCL/CUDA) compute backend" ON)
 
 # Platform-portable compiler flags (Windows MSVC/Clang, macOS AppleClang, Linux GCC/Clang)
@@ -33,6 +34,10 @@ set(VALE_CORE_SOURCES
     src/shortcircuit/breaker_duty.cpp
     src/protection/protection_engine.cpp
     src/io/model_io.cpp
+    src/io/json.cpp
+    src/io/study_json.cpp
+    src/edit/diagram.cpp
+    src/edit/study_edit.cpp
 )
 
 add_library(vale_core STATIC ${VALE_CORE_SOURCES})
@@ -58,38 +63,48 @@ endif()
 add_library(vale_c_api SHARED src/c_api/vale_c_api.cpp)
 target_link_libraries(vale_c_api PRIVATE vale_core)
 
-# CLI & Qt 6 Studio Desktop Executables
+# Command-line interface
 if(VALE_BUILD_CLI)
     add_executable(vale_cli src/cli/main.cpp)
     target_link_libraries(vale_cli PRIVATE vale_core)
+endif()
 
-    # Auto-detect local Qt 6 installation paths on Windows / macOS / Linux if CMAKE_PREFIX_PATH not explicitly passed
+# Desktop application (needs Qt 6; pass -DCMAKE_PREFIX_PATH=/path/to/Qt6 if it is not found)
+if(VALE_BUILD_APP)
     if(WIN32 AND EXISTS "C:/Qt/6.9.0/msvc2022_64")
         list(APPEND CMAKE_PREFIX_PATH "C:/Qt/6.9.0/msvc2022_64")
     elseif(APPLE AND EXISTS "/opt/homebrew/opt/qt")
         list(APPEND CMAKE_PREFIX_PATH "/opt/homebrew/opt/qt")
     endif()
-
-    find_package(Qt6 COMPONENTS Core Gui Widgets QUIET)
+    find_package(Qt6 COMPONENTS Core Gui Widgets Test QUIET)
     if(Qt6_FOUND)
-        message(STATUS "Found Qt6 (${Qt6_VERSION}) — Building native Qt6 Desktop Vale Studio")
-        add_executable(vale_studio src/app/studio_main.cpp)
-        target_link_libraries(vale_studio PRIVATE vale_core Qt6::Core Qt6::Gui Qt6::Widgets)
+        add_library(vale_app STATIC
+            src/app/document.cpp src/app/document.hpp
+            src/app/one_line_items.cpp src/app/one_line_items.hpp
+            src/app/one_line_scene.cpp src/app/one_line_scene.hpp
+            src/app/equipment_dialog.cpp src/app/equipment_dialog.hpp
+            src/app/main_window.cpp src/app/main_window.hpp
+        )
+        set_target_properties(vale_app PROPERTIES AUTOMOC ON)
+        target_link_libraries(vale_app PUBLIC vale_core Qt6::Core Qt6::Gui Qt6::Widgets)
 
-        # On Windows, automatically run windeployqt so vale_studio.exe launches out-of-the-box
+        add_executable(vale_studio WIN32 src/app/main.cpp)
+        target_link_libraries(vale_studio PRIVATE vale_app)
+
         if(WIN32)
+            # Put the Qt runtime beside the program so it starts without Qt on PATH.
             get_target_property(_qmake_executable Qt6::qmake IMPORTED_LOCATION)
             get_filename_component(_qt_bin_dir "${_qmake_executable}" DIRECTORY)
             find_program(WINDEPLOYQT_EXECUTABLE windeployqt HINTS "${_qt_bin_dir}")
             if(WINDEPLOYQT_EXECUTABLE)
                 add_custom_command(TARGET vale_studio POST_BUILD
                     COMMAND "${WINDEPLOYQT_EXECUTABLE}" --no-translations --no-system-d3d-compiler --no-opengl-sw "$<TARGET_FILE:vale_studio>"
-                    COMMENT "Deploying Qt6 runtime DLLs and platform plugins for vale_studio.exe..."
+                    COMMENT "Copying the Qt runtime next to vale_studio"
                 )
             endif()
         endif()
     else()
-        message(WARNING "Qt6 not found — Skipping vale_studio GUI target (pass -DCMAKE_PREFIX_PATH=/path/to/Qt6)")
+        message(WARNING "Qt6 not found; skipping the desktop application")
     endif()
 endif()
 
@@ -102,7 +117,22 @@ if(VALE_BUILD_TESTS)
         tests/test_shortcircuit.cpp
         tests/test_gpu_compute.cpp
         tests/test_protection.cpp
+        tests/test_study_file.cpp
+        tests/test_edit.cpp
     )
     target_link_libraries(vale_tests PRIVATE vale_core vale_c_api)
     add_test(NAME vale_unit_tests COMMAND vale_tests)
+
+    if(TARGET vale_app)
+        add_executable(vale_app_tests tests/test_app.cpp)
+        set_target_properties(vale_app_tests PROPERTIES AUTOMOC ON)
+        target_link_libraries(vale_app_tests PRIVATE vale_app Qt6::Test)
+        add_test(NAME vale_app_tests COMMAND vale_app_tests)
+        get_target_property(_qt_core_location Qt6::Core LOCATION)
+        get_filename_component(_qt_runtime_dir "${_qt_core_location}" DIRECTORY)
+        set_tests_properties(vale_app_tests PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=${_qt_runtime_dir}/../plugins"
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_runtime_dir}"
+        )
+    endif()
 endif()

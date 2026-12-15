@@ -16,7 +16,13 @@ int main() {
         std::cout << "Running Phase 2 & Phase 3 Protection, Stepped-Event, Breaker Duty, I/O & C ABI unit tests...\n";
         vale::tests::run_protection_and_io_tests();
 
-        std::cout << "ALL PHASE 1, PHASE 2 & PHASE 3 TESTS PASSED SUCCESSFULLY!\n";
+        std::cout << "Running study file tests...\n";
+        vale::tests::run_study_file_tests();
+
+        std::cout << "Running editing tests...\n";
+        vale::tests::run_edit_tests();
+
+        std::cout << "All tests passed.\n";
         return 0;
     } catch (const std::exception& ex) {
         std::cerr << "TEST FAILURE: " << ex.what() << "\n";
