@@ -1,0 +1,375 @@
+#pragma once
+
+#include <vale/core/types.hpp>
+#include <vale/core/units.hpp>
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace vale {
+
+enum class BusType : std::uint8_t {
+    PQ = 0,
+    PV = 1,
+    Slack = 2,
+    Isolated = 3
+};
+
+enum class WindingConnection : std::uint8_t {
+    WyeGrounded = 0,   // YG
+    WyeUngrounded = 1, // Y
+    DeltaLagging = 2,  // D1 (-30 deg phase shift)
+    DeltaLeading = 3,  // D11 (+30 deg phase shift)
+    Auto = 4           // Autotransformer common/series winding
+};
+
+struct Substation {
+    int id{0};
+    std::string name;
+    Real latitude{0.0};
+    Real longitude{0.0};
+};
+
+struct Bus {
+    int id{0};
+    std::string name;
+    Real base_kv{138.0};
+    BusType type{BusType::PQ};
+    int area{1};
+    int zone{1};
+    int substation_id{0};
+
+    // Power Flow state / initial condition
+    Real v_mag_pu{1.0};
+    Real v_ang_deg{0.0};
+    Real v_min_pu{0.95};
+    Real v_max_pu{1.05};
+
+    // Schematic One-Line Coordinates (CAD scene units)
+    Real pos_x{0.0};
+    Real pos_y{0.0};
+    bool has_position{false};
+
+    [[nodiscard]] Complex v_phasor_pu() const noexcept {
+        return phasor_deg(v_mag_pu, v_ang_deg);
+    }
+};
+
+struct TransmissionLine {
+    int id{0};
+    std::string name;
+    std::string circuit_id{"1"};
+    int bus_from{0};
+    int bus_to{0};
+
+    // Positive, negative, and zero-sequence impedances & charging susceptances in pu on system MVA base
+    Real r1_pu{0.0};
+    Real x1_pu{0.01};
+    Real b1_pu{0.0};
+
+    Real r2_pu{0.0};
+    Real x2_pu{0.01};
+    Real b2_pu{0.0};
+
+    Real r0_pu{0.0};
+    Real x0_pu{0.03};
+    Real b0_pu{0.0};
+
+    Real length_miles{1.0};
+    bool use_long_line_correction{false};
+
+    Real rate_a_mva{100.0};
+    Real rate_b_mva{120.0};
+    Real rate_c_mva{150.0};
+
+    // Per-pole terminal breaker status (A, B, C) for close-in, line-end, and stepped-event simulation
+    std::array<bool, 3> breaker_from_closed{true, true, true};
+    std::array<bool, 3> breaker_to_closed{true, true, true};
+    bool in_service{true};
+
+    [[nodiscard]] Complex z1_pu() const noexcept { return {r1_pu, x1_pu}; }
+    [[nodiscard]] Complex z2_pu() const noexcept {
+        return (r2_pu == 0.0 && x2_pu == 0.0) ? Complex{r1_pu, x1_pu} : Complex{r2_pu, x2_pu};
+    }
+    [[nodiscard]] Complex z0_pu() const noexcept { return {r0_pu, x0_pu}; }
+};
+
+/// Zero-sequence mutual coupling between two transmission lines (supports partial-line sections like ASPEN).
+struct MutualCouplingPair {
+    int id{0};
+    int line1_id{0};
+    int line2_id{0};
+    // Section percentages along line 1 and line 2 [0, 100]
+    Real from_pct_1{0.0};
+    Real to_pct_1{100.0};
+    Real from_pct_2{0.0};
+    Real to_pct_2{100.0};
+    // Total zero-sequence mutual impedance across the coupled section in pu on system MVA base
+    Real rm0_pu{0.0};
+    Real xm0_pu{0.0};
+
+    [[nodiscard]] Complex zm0_pu() const noexcept { return {rm0_pu, xm0_pu}; }
+};
+
+struct Transformer2W {
+    int id{0};
+    std::string name;
+    std::string circuit_id{"1"};
+    int bus_primary{0};
+    int bus_secondary{0};
+
+    // Leakage impedances in pu on system MVA base
+    Real r1_pu{0.0};
+    Real x1_pu{0.05};
+    Real r0_pu{0.0};
+    Real x0_pu{0.05};
+
+    // Magnetizing branch in pu on system MVA base
+    Real g_mag_pu{0.0};
+    Real b_mag_pu{0.0};
+
+    WindingConnection conn_primary{WindingConnection::WyeGrounded};
+    WindingConnection conn_secondary{WindingConnection::WyeGrounded};
+
+    // Neutral grounding impedances in pu on system MVA base (3*Zg enters zero-sequence path)
+    Real rg_primary_pu{0.0};
+    Real xg_primary_pu{0.0};
+    Real rg_secondary_pu{0.0};
+    Real xg_secondary_pu{0.0};
+
+    // Optional buried delta tertiary (provides zero-sequence ground path in Yg-Y or Yg-Yg units)
+    bool has_buried_tertiary_delta{false};
+    Real r0_tertiary_pu{0.0};
+    Real x0_tertiary_pu{0.10};
+
+    // Off-nominal tap ratios (pu) and phase shift angle (degrees: V_primary leads V_secondary by phase_shift_deg)
+    Real tap_primary_pu{1.0};
+    Real tap_secondary_pu{1.0};
+    Real phase_shift_deg{0.0};
+
+    // Under-Load Tap Changer (ULTC) control parameters
+    bool ultc_enabled{false};
+    int controlled_bus{0};
+    Real v_target_pu{1.0};
+    Real v_deadband_pu{0.01};
+    Real tap_min_pu{0.90};
+    Real tap_max_pu{1.10};
+    Real tap_step_pu{0.00625}; // 5/8% standard step
+
+    Real rate_a_mva{100.0};
+    bool in_service{true};
+};
+
+struct Transformer3W {
+    int id{0};
+    std::string name;
+    int bus_primary{0};
+    int bus_secondary{0};
+    int bus_tertiary{0};
+
+    // Star-equivalent branch impedances in pu on system MVA base
+    Complex z1_p_pu{0.0, 0.03};
+    Complex z1_s_pu{0.0, 0.03};
+    Complex z1_t_pu{0.0, 0.03};
+
+    Complex z0_p_pu{0.0, 0.03};
+    Complex z0_s_pu{0.0, 0.03};
+    Complex z0_t_pu{0.0, 0.03};
+
+    WindingConnection conn_primary{WindingConnection::WyeGrounded};
+    WindingConnection conn_secondary{WindingConnection::WyeGrounded};
+    WindingConnection conn_tertiary{WindingConnection::DeltaLagging};
+
+    Complex zg_primary_pu{0.0, 0.0};
+    Complex zg_secondary_pu{0.0, 0.0};
+    Complex zg_tertiary_pu{0.0, 0.0};
+
+    Real tap_primary_pu{1.0};
+    Real tap_secondary_pu{1.0};
+    Real tap_tertiary_pu{1.0};
+    bool in_service{true};
+};
+
+struct Generator {
+    int id{0};
+    std::string name;
+    int bus_id{0};
+
+    Real p_mw{0.0};
+    Real q_mvar{0.0};
+    Real q_min_mvar{-9999.0};
+    Real q_max_mvar{9999.0};
+    Real v_set_pu{1.0};
+    Real mva_base{100.0};
+
+    // Impedances in pu on system MVA base
+    Real ra_pu{0.0};
+    Real xd_sub_pu{0.15}; // Subtransient X''d (default for short-circuit)
+    Real xd_tran_pu{0.22}; // Transient X'd
+    Real xd_sync_pu{1.20}; // Synchronous Xd
+    Real r2_pu{0.0};
+    Real x2_pu{0.15};
+    Real r0_pu{0.0};
+    Real x0_pu{0.05};
+
+    // Neutral grounding impedance in pu on system MVA base
+    Real rn_pu{0.0};
+    Real xn_pu{0.0};
+    bool grounded{true};
+    bool in_service{true};
+
+    [[nodiscard]] Complex z1_fault_pu() const noexcept { return {ra_pu, xd_sub_pu}; }
+    [[nodiscard]] Complex z2_fault_pu() const noexcept { return {r2_pu, x2_pu}; }
+    [[nodiscard]] Complex z0_fault_pu() const noexcept {
+        if (!grounded) return {1e9, 1e9};
+        return {r0_pu + 3.0 * rn_pu, x0_pu + 3.0 * xn_pu};
+    }
+};
+
+/// IEEE 2800 Inverter-Based Resource (Type 3 / Type 4 Wind, Solar PV, BESS)
+/// Modeled as a voltage-dependent current source during short-circuit studies.
+struct InverterBasedResource {
+    int id{0};
+    std::string name;
+    int bus_id{0};
+
+    Real p_mw{0.0};
+    Real q_mvar{0.0};
+    Real v_set_pu{1.0};
+    Real q_min_mvar{-50.0};
+    Real q_max_mvar{50.0};
+    Real mva_rating{100.0};
+
+    // Short-circuit current limit parameters (IEEE 2800)
+    Real i_max_pu{1.20};             // Max total phase current in pu of inverter MVA rating
+    Real k_v1{2.0};                  // Positive-sequence reactive current factor: dIq1 = k_v1 * (0.9 - V1)
+    Real k_v2{2.0};                  // Negative-sequence current factor: Iq2 = k_v2 * V2
+    bool inject_negative_sequence{true};
+    bool reactive_priority{true};    // True = Q-priority, False = P-priority
+    bool in_service{true};
+};
+
+struct Load {
+    int id{0};
+    std::string name;
+    int bus_id{0};
+
+    Real p_mw{0.0};
+    Real q_mvar{0.0};
+
+    // ZIP fractions (sum = 1.0): Constant-Z, Constant-I, Constant-P
+    Real zip_z_frac{0.0};
+    Real zip_i_frac{0.0};
+    Real zip_p_frac{1.0};
+
+    bool include_in_short_circuit{false};
+    bool grounded_wye{true};
+    bool in_service{true};
+};
+
+struct Shunt {
+    int id{0};
+    std::string name;
+    int bus_id{0};
+
+    // Nominal MW conductance and MVar susceptance at V = 1.0 pu (positive B = capacitor)
+    Real g_mw{0.0};
+    Real b_mvar{0.0};
+    bool grounded_wye{true};
+    bool in_service{true};
+};
+
+/// Thread-safe, cloneable power network model supporting both Power Flow and Short-Circuit analysis.
+class NetworkModel {
+public:
+    NetworkModel() = default;
+    explicit NetworkModel(Real base_mva, Real freq_hz = 60.0)
+        : base_mva_(base_mva), frequency_hz_(freq_hz) {}
+
+    [[nodiscard]] Real base_mva() const noexcept { return base_mva_; }
+    void set_base_mva(Real mva) noexcept { base_mva_ = mva; }
+
+    [[nodiscard]] Real frequency_hz() const noexcept { return frequency_hz_; }
+    void set_frequency_hz(Real freq) noexcept { frequency_hz_ = freq; }
+
+    int add_substation(Substation sub);
+    int add_bus(Bus bus);
+    int add_line(TransmissionLine line);
+    int add_mutual_coupling(MutualCouplingPair mutual);
+    int add_transformer_2w(Transformer2W xfmr);
+    int add_transformer_3w(Transformer3W xfmr);
+    int add_generator(Generator gen);
+    int add_ibr(InverterBasedResource ibr);
+    int add_load(Load load);
+    int add_shunt(Shunt shunt);
+
+    bool remove_bus(int bus_id);
+    bool remove_line(int line_id);
+    bool remove_transformer_2w(int xfmr_id);
+
+    [[nodiscard]] std::optional<std::size_t> bus_index(int bus_id) const noexcept;
+    [[nodiscard]] const Bus& bus_by_id(int bus_id) const;
+    [[nodiscard]] Bus& bus_by_id(int bus_id);
+
+    [[nodiscard]] const std::vector<Substation>& substations() const noexcept { return substations_; }
+    [[nodiscard]] std::vector<Substation>& substations_mut() noexcept { return substations_; }
+    [[nodiscard]] const std::vector<Bus>& buses() const noexcept { return buses_; }
+    [[nodiscard]] std::vector<Bus>& buses_mut() noexcept { return buses_; }
+    [[nodiscard]] const std::vector<TransmissionLine>& lines() const noexcept { return lines_; }
+    [[nodiscard]] std::vector<TransmissionLine>& lines_mut() noexcept { return lines_; }
+    [[nodiscard]] const std::vector<MutualCouplingPair>& mutuals() const noexcept { return mutuals_; }
+    [[nodiscard]] std::vector<MutualCouplingPair>& mutuals_mut() noexcept { return mutuals_; }
+    [[nodiscard]] const std::vector<Transformer2W>& transformers_2w() const noexcept { return transformers_2w_; }
+    [[nodiscard]] std::vector<Transformer2W>& transformers_2w_mut() noexcept { return transformers_2w_; }
+    [[nodiscard]] const std::vector<Transformer3W>& transformers_3w() const noexcept { return transformers_3w_; }
+    [[nodiscard]] const std::vector<Generator>& generators() const noexcept { return generators_; }
+    [[nodiscard]] std::vector<Generator>& generators_mut() noexcept { return generators_; }
+    [[nodiscard]] const std::vector<InverterBasedResource>& ibrs() const noexcept { return ibrs_; }
+    [[nodiscard]] std::vector<InverterBasedResource>& ibrs_mut() noexcept { return ibrs_; }
+    [[nodiscard]] const std::vector<Load>& loads() const noexcept { return loads_; }
+    [[nodiscard]] std::vector<Load>& loads_mut() noexcept { return loads_; }
+    [[nodiscard]] const std::vector<Shunt>& shunts() const noexcept { return shunts_; }
+    [[nodiscard]] std::vector<Shunt>& shunts_mut() noexcept { return shunts_; }
+
+    /// Compute exact two-port pi-equivalent (y_series, y_shunt_from, y_shunt_to) for a line in sequence s (0,1,2)
+    static void compute_line_pi_params(
+        const TransmissionLine& line,
+        int seq,
+        Complex& y_series,
+        Complex& y_shunt_from,
+        Complex& y_shunt_to) noexcept;
+
+    /// Compute 2x2 nodal admittance stamp (Y_pp, Y_ps, Y_sp, Y_ss) for a 2W transformer in sequence s (0,1,2)
+    /// For short-circuit zero-sequence (seq == 0), accurately handles Yg-Yg, Yg-D, Yg-Y, buried delta, and 3*Zg.
+    static void compute_xfmr2w_nodal_stamp(
+        const Transformer2W& xfmr,
+        int seq,
+        bool include_phase_shift,
+        Complex& y_pp,
+        Complex& y_ps,
+        Complex& y_sp,
+        Complex& y_ss) noexcept;
+
+private:
+    Real base_mva_{100.0};
+    Real frequency_hz_{60.0};
+
+    std::vector<Substation> substations_;
+    std::vector<Bus> buses_;
+    std::unordered_map<int, std::size_t> bus_id_to_idx_;
+
+    std::vector<TransmissionLine> lines_;
+    std::vector<MutualCouplingPair> mutuals_;
+    std::vector<Transformer2W> transformers_2w_;
+    std::vector<Transformer3W> transformers_3w_;
+    std::vector<Generator> generators_;
+    std::vector<InverterBasedResource> ibrs_;
+    std::vector<Load> loads_;
+    std::vector<Shunt> shunts_;
+};
+
+} // namespace vale

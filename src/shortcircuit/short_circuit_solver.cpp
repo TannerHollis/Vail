@@ -1,0 +1,1012 @@
+#include <vale/compute/sparse_solver.hpp>
+#include <vale/shortcircuit/short_circuit_solver.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <unordered_map>
+
+namespace vale::shortcircuit {
+
+namespace {
+
+int fault_type_to_gpu_code(FaultType ft) noexcept {
+    switch (ft) {
+        case FaultType::LLLG:
+        case FaultType::LLL:    return 0;
+        case FaultType::LG_A:   return 1;
+        case FaultType::LG_B:   return 2;
+        case FaultType::LG_C:   return 3;
+        case FaultType::LL_BC:  return 4;
+        case FaultType::LL_CA:  return 5;
+        case FaultType::LL_AB:  return 6;
+        case FaultType::LLG_BC: return 7;
+        case FaultType::LLG_CA: return 8;
+        case FaultType::LLG_AB: return 9;
+        default:                return 0;
+    }
+}
+
+/// Augment a NetworkModel for a Sliding Fault or Line-End Fault, returning the virtual fault bus ID.
+int apply_sliding_or_line_end_topology(
+    NetworkModel& work_net,
+    const FaultSpec& spec,
+    int virtual_bus_id) {
+    if (spec.location_kind == FaultLocationKind::Bus) {
+        return spec.target_bus_id;
+    }
+
+    // Locate target line
+    std::size_t line_idx = work_net.lines().size();
+    for (std::size_t i = 0; i < work_net.lines().size(); ++i) {
+        if (work_net.lines()[i].id == spec.target_line_id) {
+            line_idx = i;
+            break;
+        }
+    }
+    if (line_idx >= work_net.lines().size()) {
+        return spec.target_bus_id;
+    }
+
+    const TransmissionLine orig_line = work_net.lines()[line_idx];
+    const auto& bus_f = work_net.bus_by_id(orig_line.bus_from);
+    const auto& bus_t = work_net.bus_by_id(orig_line.bus_to);
+
+    if (spec.location_kind == FaultLocationKind::LineEndTo ||
+        spec.location_kind == FaultLocationKind::LineEndFrom) {
+        // Line-End Fault: create virtual fault bus at the open terminal end
+        Bus vbus{};
+        vbus.id = virtual_bus_id;
+        vbus.name = orig_line.name + "_LINE_END";
+        vbus.base_kv = bus_f.base_kv;
+        vbus.type = BusType::PQ;
+        vbus.v_mag_pu = (spec.location_kind == FaultLocationKind::LineEndTo) ? bus_f.v_mag_pu : bus_t.v_mag_pu;
+        vbus.v_ang_deg = (spec.location_kind == FaultLocationKind::LineEndTo) ? bus_f.v_ang_deg : bus_t.v_ang_deg;
+        work_net.add_bus(vbus);
+
+        if (spec.location_kind == FaultLocationKind::LineEndTo) {
+            work_net.lines_mut()[line_idx].bus_to = virtual_bus_id;
+        } else {
+            work_net.lines_mut()[line_idx].bus_from = virtual_bus_id;
+        }
+        return virtual_bus_id;
+    }
+
+    if (spec.location_kind == FaultLocationKind::SlidingLine) {
+        const Real alpha = std::clamp(spec.line_location_pct / 100.0, 0.001, 0.999);
+        const Real beta = 1.0 - alpha;
+
+        // Interpolate pre-fault voltage phasor along the line
+        const Complex vf_pre = bus_f.v_phasor_pu();
+        const Complex vt_pre = bus_t.v_phasor_pu();
+        const Complex v_mid = vf_pre * beta + vt_pre * alpha;
+
+        Bus vbus{};
+        vbus.id = virtual_bus_id;
+        vbus.name = orig_line.name + "_SLIDE_" + std::to_string(static_cast<int>(spec.line_location_pct));
+        vbus.base_kv = bus_f.base_kv;
+        vbus.type = BusType::PQ;
+        vbus.v_mag_pu = std::abs(v_mid);
+        vbus.v_ang_deg = angle_deg(v_mid);
+        work_net.add_bus(vbus);
+
+        // Segment 1: bus_from -> virtual_bus_id (fraction alpha)
+        TransmissionLine seg1 = orig_line;
+        seg1.bus_to = virtual_bus_id;
+        seg1.breaker_from_closed = orig_line.breaker_from_closed;
+        seg1.breaker_to_closed = {true, true, true};
+        seg1.r1_pu = orig_line.r1_pu * alpha;
+        seg1.x1_pu = orig_line.x1_pu * alpha;
+        seg1.b1_pu = orig_line.b1_pu * alpha;
+        seg1.r2_pu = orig_line.r2_pu * alpha;
+        seg1.x2_pu = orig_line.x2_pu * alpha;
+        seg1.b2_pu = orig_line.b2_pu * alpha;
+        seg1.r0_pu = orig_line.r0_pu * alpha;
+        seg1.x0_pu = orig_line.x0_pu * alpha;
+        seg1.b0_pu = orig_line.b0_pu * alpha;
+        seg1.length_miles = orig_line.length_miles * alpha;
+        work_net.lines_mut()[line_idx] = seg1;
+
+        // Segment 2: virtual_bus_id -> bus_to (fraction beta)
+        TransmissionLine seg2 = orig_line;
+        seg2.id = virtual_bus_id + 10000;
+        seg2.name = orig_line.name + "_SEG2";
+        seg2.bus_from = virtual_bus_id;
+        seg2.bus_to = orig_line.bus_to;
+        seg2.breaker_from_closed = {true, true, true};
+        seg2.breaker_to_closed = orig_line.breaker_to_closed;
+        seg2.r1_pu = orig_line.r1_pu * beta;
+        seg2.x1_pu = orig_line.x1_pu * beta;
+        seg2.b1_pu = orig_line.b1_pu * beta;
+        seg2.r2_pu = orig_line.r2_pu * beta;
+        seg2.x2_pu = orig_line.x2_pu * beta;
+        seg2.b2_pu = orig_line.b2_pu * beta;
+        seg2.r0_pu = orig_line.r0_pu * beta;
+        seg2.x0_pu = orig_line.x0_pu * beta;
+        seg2.b0_pu = orig_line.b0_pu * beta;
+        seg2.length_miles = orig_line.length_miles * beta;
+        const int seg2_id = work_net.add_line(seg2);
+
+        // Partition any zero-sequence mutual couplings attached to orig_line.id across seg1 and seg2
+        const std::size_t orig_mut_count = work_net.mutuals().size();
+        std::vector<MutualCouplingPair> extra_mutuals;
+        for (std::size_t m = 0; m < orig_mut_count; ++m) {
+            auto& mut = const_cast<MutualCouplingPair&>(work_net.mutuals()[m]);
+            if (mut.line1_id == orig_line.id || mut.line2_id == orig_line.id) {
+                MutualCouplingPair mut2 = mut;
+                mut2.id = virtual_bus_id + 20000 + static_cast<int>(m);
+                if (mut2.line1_id == orig_line.id) mut2.line1_id = seg2_id;
+                if (mut2.line2_id == orig_line.id) mut2.line2_id = seg2_id;
+
+                mut.rm0_pu *= alpha;
+                mut.xm0_pu *= alpha;
+                mut2.rm0_pu *= beta;
+                mut2.xm0_pu *= beta;
+                extra_mutuals.push_back(mut2);
+            }
+        }
+        for (const auto& em : extra_mutuals) {
+            work_net.add_mutual_coupling(em);
+        }
+        return virtual_bus_id;
+    }
+
+    return spec.target_bus_id;
+}
+
+/// Populate branch fault current contributions for all lines (including zero-sequence mutual coupling) and 2W transformers.
+void compute_branch_contributions(
+    const NetworkModel& net,
+    const std::vector<BusFaultState>& bus_states,
+    bool include_phase_shifts,
+    int exclude_line_id,
+    std::vector<BranchFaultContribution>& out_branches) {
+    out_branches.clear();
+    const Real s_base = net.base_mva();
+
+    // Pre-collect active lines for zero-sequence mutual branch current calculation
+    std::vector<const TransmissionLine*> active_lines;
+    std::unordered_map<int, std::size_t> line_to_active_idx;
+    for (const auto& line : net.lines()) {
+        if (!line.in_service || line.id == exclude_line_id) continue;
+        if (!line.breaker_from_closed[0] || !line.breaker_to_closed[0]) continue;
+        line_to_active_idx[line.id] = active_lines.size();
+        active_lines.push_back(&line);
+    }
+
+    const std::size_t m = active_lines.size();
+    std::vector<Complex> i0_series_line(m, Complex{0.0, 0.0});
+
+    if (m > 0) {
+        // Build and invert Z0_branch (m x m) to get exact mutually-coupled zero-sequence series currents
+        std::vector<Complex> z0_mat(m * m, Complex{0.0, 0.0});
+        for (std::size_t idx = 0; idx < m; ++idx) {
+            Complex y_ser{}, y_sh_f{}, y_sh_t{};
+            NetworkModel::compute_line_pi_params(*active_lines[idx], 0, y_ser, y_sh_f, y_sh_t);
+            z0_mat[idx * m + idx] = Complex{1.0, 0.0} / y_ser;
+        }
+        for (const auto& mut : net.mutuals()) {
+            auto it1 = line_to_active_idx.find(mut.line1_id);
+            auto it2 = line_to_active_idx.find(mut.line2_id);
+            if (it1 == line_to_active_idx.end() || it2 == line_to_active_idx.end()) continue;
+            const std::size_t k1 = it1->second;
+            const std::size_t k2 = it2->second;
+            if (k1 == k2) continue;
+            z0_mat[k1 * m + k2] += mut.zm0_pu();
+            z0_mat[k2 * m + k1] += mut.zm0_pu();
+        }
+
+        // Solve Z0_mat * I0_series = dV0_line
+        compute::SparseMatrixBuilder<Complex> z0_builder(m, m);
+        std::vector<Complex> dv0(m, Complex{0.0, 0.0});
+        for (std::size_t r = 0; r < m; ++r) {
+            auto i_f = net.bus_index(active_lines[r]->bus_from);
+            auto i_t = net.bus_index(active_lines[r]->bus_to);
+            if (i_f && i_t) {
+                dv0[r] = bus_states[*i_f].v_012_pu.v0 - bus_states[*i_t].v_012_pu.v0;
+            }
+            for (std::size_t c = 0; c < m; ++c) {
+                if (std::abs(z0_mat[r * m + c]) > 1e-15) {
+                    z0_builder.add(r, c, z0_mat[r * m + c]);
+                }
+            }
+        }
+        compute::SparseLUSolver<Complex> lu0;
+        if (lu0.factorize(z0_builder.build())) {
+            i0_series_line = lu0.solve(dv0);
+        }
+    }
+
+    // 1. Transmission Lines
+    for (std::size_t idx = 0; idx < m; ++idx) {
+        const auto& line = *active_lines[idx];
+        auto i_f = net.bus_index(line.bus_from);
+        auto i_t = net.bus_index(line.bus_to);
+        if (!i_f || !i_t) continue;
+
+        const auto& bf = bus_states[*i_f];
+        const auto& bt = bus_states[*i_t];
+
+        Complex y1_ser{}, y1_sh_f{}, y1_sh_t{};
+        Complex y2_ser{}, y2_sh_f{}, y2_sh_t{};
+        Complex y0_ser{}, y0_sh_f{}, y0_sh_t{};
+        NetworkModel::compute_line_pi_params(line, 1, y1_ser, y1_sh_f, y1_sh_t);
+        NetworkModel::compute_line_pi_params(line, 2, y2_ser, y2_sh_f, y2_sh_t);
+        NetworkModel::compute_line_pi_params(line, 0, y0_ser, y0_sh_f, y0_sh_t);
+
+        BranchFaultContribution br{};
+        br.branch_id = line.id;
+        br.is_transformer = false;
+        br.name = line.name;
+        br.bus_from = line.bus_from;
+        br.bus_to = line.bus_to;
+
+        br.i_from_012_pu.v1 = (bf.v_012_pu.v1 - bt.v_012_pu.v1) * y1_ser + bf.v_012_pu.v1 * y1_sh_f;
+        br.i_from_012_pu.v2 = (bf.v_012_pu.v2 - bt.v_012_pu.v2) * y2_ser + bf.v_012_pu.v2 * y2_sh_f;
+        br.i_from_012_pu.v0 = i0_series_line[idx] + bf.v_012_pu.v0 * y0_sh_f;
+
+        br.i_to_012_pu.v1 = (bt.v_012_pu.v1 - bf.v_012_pu.v1) * y1_ser + bt.v_012_pu.v1 * y1_sh_t;
+        br.i_to_012_pu.v2 = (bt.v_012_pu.v2 - bf.v_012_pu.v2) * y2_ser + bt.v_012_pu.v2 * y2_sh_t;
+        br.i_to_012_pu.v0 = -i0_series_line[idx] + bt.v_012_pu.v0 * y0_sh_t;
+
+        br.i_from_abc_pu = br.i_from_012_pu.to_abc();
+        br.i_to_abc_pu = br.i_to_012_pu.to_abc();
+
+        br.i_from_abc_amps = {
+            units::pu_to_amps(br.i_from_abc_pu.a, s_base, bf.base_kv),
+            units::pu_to_amps(br.i_from_abc_pu.b, s_base, bf.base_kv),
+            units::pu_to_amps(br.i_from_abc_pu.c, s_base, bf.base_kv)
+        };
+        br.i_to_abc_amps = {
+            units::pu_to_amps(br.i_to_abc_pu.a, s_base, bt.base_kv),
+            units::pu_to_amps(br.i_to_abc_pu.b, s_base, bt.base_kv),
+            units::pu_to_amps(br.i_to_abc_pu.c, s_base, bt.base_kv)
+        };
+
+        if (std::abs(br.i_from_012_pu.v1) > 1e-12) {
+            br.z1_apparent_from_pu = bf.v_012_pu.v1 / br.i_from_012_pu.v1;
+        }
+        out_branches.push_back(std::move(br));
+    }
+
+    // 2. Two-Winding Transformers
+    for (const auto& xfmr : net.transformers_2w()) {
+        if (!xfmr.in_service) continue;
+        auto i_p = net.bus_index(xfmr.bus_primary);
+        auto i_s = net.bus_index(xfmr.bus_secondary);
+        if (!i_p || !i_s) continue;
+
+        const auto& bp = bus_states[*i_p];
+        const auto& bs = bus_states[*i_s];
+
+        Complex y1_pp{}, y1_ps{}, y1_sp{}, y1_ss{};
+        Complex y2_pp{}, y2_ps{}, y2_sp{}, y2_ss{};
+        Complex y0_pp{}, y0_ps{}, y0_sp{}, y0_ss{};
+        NetworkModel::compute_xfmr2w_nodal_stamp(xfmr, 1, include_phase_shifts, y1_pp, y1_ps, y1_sp, y1_ss);
+        NetworkModel::compute_xfmr2w_nodal_stamp(xfmr, 2, include_phase_shifts, y2_pp, y2_ps, y2_sp, y2_ss);
+        NetworkModel::compute_xfmr2w_nodal_stamp(xfmr, 0, include_phase_shifts, y0_pp, y0_ps, y0_sp, y0_ss);
+
+        BranchFaultContribution br{};
+        br.branch_id = xfmr.id;
+        br.is_transformer = true;
+        br.name = xfmr.name;
+        br.bus_from = xfmr.bus_primary;
+        br.bus_to = xfmr.bus_secondary;
+
+        br.i_from_012_pu.v1 = y1_pp * bp.v_012_pu.v1 + y1_ps * bs.v_012_pu.v1;
+        br.i_from_012_pu.v2 = y2_pp * bp.v_012_pu.v2 + y2_ps * bs.v_012_pu.v2;
+        br.i_from_012_pu.v0 = y0_pp * bp.v_012_pu.v0 + y0_ps * bs.v_012_pu.v0;
+
+        br.i_to_012_pu.v1 = y1_sp * bp.v_012_pu.v1 + y1_ss * bs.v_012_pu.v1;
+        br.i_to_012_pu.v2 = y2_sp * bp.v_012_pu.v2 + y2_ss * bs.v_012_pu.v2;
+        br.i_to_012_pu.v0 = y0_sp * bp.v_012_pu.v0 + y0_ss * bs.v_012_pu.v0;
+
+        br.i_from_abc_pu = br.i_from_012_pu.to_abc();
+        br.i_to_abc_pu = br.i_to_012_pu.to_abc();
+
+        br.i_from_abc_amps = {
+            units::pu_to_amps(br.i_from_abc_pu.a, s_base, bp.base_kv),
+            units::pu_to_amps(br.i_from_abc_pu.b, s_base, bp.base_kv),
+            units::pu_to_amps(br.i_from_abc_pu.c, s_base, bp.base_kv)
+        };
+        br.i_to_abc_amps = {
+            units::pu_to_amps(br.i_to_abc_pu.a, s_base, bs.base_kv),
+            units::pu_to_amps(br.i_to_abc_pu.b, s_base, bs.base_kv),
+            units::pu_to_amps(br.i_to_abc_pu.c, s_base, bs.base_kv)
+        };
+
+        if (std::abs(br.i_from_012_pu.v1) > 1e-12) {
+            br.z1_apparent_from_pu = bp.v_012_pu.v1 / br.i_from_012_pu.v1;
+        }
+        out_branches.push_back(std::move(br));
+    }
+}
+
+} // namespace
+
+FaultResult ShortCircuitSolver::simulate_fault(
+    const NetworkModel& net,
+    const FaultSpec& spec,
+    const ShortCircuitOptions& options) {
+    FaultResult res{};
+    res.spec = spec;
+    if (net.buses().empty()) return res;
+
+    // Handle Series Open-Phase Faults (1LO / 2LO) on a line
+    if (spec.location_kind == FaultLocationKind::SeriesLine ||
+        (spec.fault_type >= FaultType::Open1Phase_A && spec.fault_type <= FaultType::Open2Phase_AB)) {
+        // Locate target line
+        const TransmissionLine* target_line = nullptr;
+        for (const auto& l : net.lines()) {
+            if (l.id == spec.target_line_id) {
+                target_line = &l;
+                break;
+            }
+        }
+        if (!target_line) return res;
+
+        auto idx_f = net.bus_index(target_line->bus_from);
+        auto idx_t = net.bus_index(target_line->bus_to);
+        if (!idx_f || !idx_t) return res;
+
+        const std::size_t n = net.buses().size();
+        const auto y1 = compute::NetworkAdmittanceBuilder::build_shortcircuit_ybus(
+            net, 1, options.include_transformer_phase_shift, target_line->id);
+        const auto y2 = compute::NetworkAdmittanceBuilder::build_shortcircuit_ybus(
+            net, 2, options.include_transformer_phase_shift, target_line->id);
+        const auto y0 = compute::NetworkAdmittanceBuilder::build_shortcircuit_ybus(
+            net, 0, options.include_transformer_phase_shift, target_line->id);
+
+        compute::SparseLUSolver<Complex> lu1, lu2, lu0;
+        if (!lu1.factorize(y1) || !lu2.factorize(y2) || !lu0.factorize(y0)) return res;
+
+        // Compute open-port Thevenin impedance between bus_from and bus_to with line open, plus line impedance
+        std::vector<Complex> e_diff(n, Complex{0.0, 0.0});
+        e_diff[*idx_f] = {1.0, 0.0};
+        e_diff[*idx_t] = {-1.0, 0.0};
+
+        const auto z1_col = lu1.solve(e_diff);
+        const auto z2_col = lu2.solve(e_diff);
+        const auto z0_col = lu0.solve(e_diff);
+
+        const Complex z1_port = (z1_col[*idx_f] - z1_col[*idx_t]) + target_line->z1_pu();
+        const Complex z2_port = (z2_col[*idx_f] - z2_col[*idx_t]) + target_line->z2_pu();
+        const Complex z0_port = (z0_col[*idx_f] - z0_col[*idx_t]) + target_line->z0_pu();
+
+        const Complex v_pre_f = (options.pre_fault == PreFaultCondition::PowerFlow)
+            ? net.buses()[*idx_f].v_phasor_pu() : Complex{1.0, 0.0};
+        const Complex v_pre_t = (options.pre_fault == PreFaultCondition::PowerFlow)
+            ? net.buses()[*idx_t].v_phasor_pu() : Complex{1.0, 0.0};
+        // Pre-fault current on closed line
+        const Complex dv_pre = v_pre_f - v_pre_t;
+
+        Complex rot1{1.0, 0.0}, rot2{1.0, 0.0};
+        if (spec.fault_type == FaultType::Open1Phase_B || spec.fault_type == FaultType::Open2Phase_CA) {
+            rot1 = kAlpha2; rot2 = kAlpha;
+        } else if (spec.fault_type == FaultType::Open1Phase_C || spec.fault_type == FaultType::Open2Phase_AB) {
+            rot1 = kAlpha; rot2 = kAlpha2;
+        }
+
+        Seq012 i_series_012{};
+        if (spec.fault_type >= FaultType::Open1Phase_A && spec.fault_type <= FaultType::Open1Phase_C) {
+            // 1-Phase Open: Z2_port and Z0_port in parallel with Z1_port
+            const Complex z_par = (z2_port * z0_port) / (z2_port + z0_port);
+            const Complex i1_ref = (dv_pre * rot1) / (z1_port + z_par);
+            const Complex i2_ref = -i1_ref * (z0_port / (z2_port + z0_port));
+            const Complex i0_ref = -i1_ref * (z2_port / (z2_port + z0_port));
+            i_series_012 = {i0_ref, i1_ref * rot2, i2_ref * rot1};
+        } else {
+            // 2-Phase Open: Z1_port, Z2_port, Z0_port in series (I0_ref = I1_ref = I2_ref)
+            const Complex i_seq = (dv_pre * rot1) / (z0_port + z1_port + z2_port);
+            i_series_012 = {i_seq, i_seq * rot2, i_seq * rot1};
+        }
+
+        res.success = true;
+        res.effective_fault_bus_id = target_line->bus_from;
+        res.fault_base_kv = net.buses()[*idx_f].base_kv;
+        res.z0_thevenin_pu = z0_port;
+        res.z1_thevenin_pu = z1_port;
+        res.z2_thevenin_pu = z2_port;
+        res.i_fault_012_pu = i_series_012;
+        res.i_fault_abc_pu = i_series_012.to_abc();
+        res.i_fault_abc_amps = {
+            units::pu_to_amps(res.i_fault_abc_pu.a, net.base_mva(), res.fault_base_kv),
+            units::pu_to_amps(res.i_fault_abc_pu.b, net.base_mva(), res.fault_base_kv),
+            units::pu_to_amps(res.i_fault_abc_pu.c, net.base_mva(), res.fault_base_kv)
+        };
+        res.max_phase_fault_amps = std::max({
+            std::abs(res.i_fault_abc_amps.a),
+            std::abs(res.i_fault_abc_amps.b),
+            std::abs(res.i_fault_abc_amps.c)
+        });
+        return res;
+    }
+
+    // Standard Shunt Fault (Bus, Sliding Line, or Line-End)
+    NetworkModel work_net = net;
+    const int fault_bus_id = apply_sliding_or_line_end_topology(work_net, spec, 990001);
+    auto fault_idx_opt = work_net.bus_index(fault_bus_id);
+    if (!fault_idx_opt) return res;
+
+    const std::size_t f_idx = *fault_idx_opt;
+    const std::size_t n = work_net.buses().size();
+    const Real s_base = work_net.base_mva();
+    const Real fault_kv = work_net.buses()[f_idx].base_kv;
+
+    Complex zf_pu = spec.z_fault_pu;
+    if (spec.use_physical_ohms) {
+        zf_pu = units::ohms_to_pu(Complex{spec.r_fault_ohms, spec.x_fault_ohms}, s_base, fault_kv);
+    }
+
+    const auto y1 = compute::NetworkAdmittanceBuilder::build_shortcircuit_ybus(
+        work_net, 1, options.include_transformer_phase_shift, spec.outage_line_id);
+    const auto y2 = compute::NetworkAdmittanceBuilder::build_shortcircuit_ybus(
+        work_net, 2, options.include_transformer_phase_shift, spec.outage_line_id);
+    const auto y0 = compute::NetworkAdmittanceBuilder::build_shortcircuit_ybus(
+        work_net, 0, options.include_transformer_phase_shift, spec.outage_line_id);
+
+    compute::SparseLUSolver<Complex> lu1, lu2, lu0;
+    if (!lu1.factorize(y1) || !lu2.factorize(y2) || !lu0.factorize(y0)) {
+        return res;
+    }
+
+    // Extract column f_idx of Z1, Z2, Z0
+    std::vector<Complex> e_f(n, Complex{0.0, 0.0});
+    e_f[f_idx] = {1.0, 0.0};
+    const std::vector<Complex> z1_col_f = lu1.solve(e_f);
+    const std::vector<Complex> z2_col_f = lu2.solve(e_f);
+    const std::vector<Complex> z0_col_f = lu0.solve(e_f);
+
+    const Complex z1_th = z1_col_f[f_idx];
+    const Complex z2_th = z2_col_f[f_idx];
+    const Complex z0_th = z0_col_f[f_idx];
+
+    // Establish pre-fault positive-sequence bus voltages
+    std::vector<Complex> v1_pre(n, Complex{1.0, 0.0});
+    if (options.pre_fault == PreFaultCondition::PowerFlow) {
+        for (std::size_t i = 0; i < n; ++i) {
+            v1_pre[i] = work_net.buses()[i].v_phasor_pu();
+        }
+    }
+
+    // Iterative loop if IEEE 2800 Inverter-Based Resources (IBRs) are active
+    const bool has_ibrs = options.include_ibr_contributions && !work_net.ibrs().empty();
+    const int max_iters = has_ibrs ? std::max(1, options.max_ibr_iterations) : 1;
+
+    std::vector<Complex> dv1_ibr(n, Complex{0.0, 0.0});
+    std::vector<Complex> dv2_ibr(n, Complex{0.0, 0.0});
+
+    compute::BatchedFaultOutput f_out{};
+    std::vector<Complex> v1_post(n), v2_post(n), v0_post(n);
+
+    for (int iter = 0; iter < max_iters; ++iter) {
+        compute::BatchedFaultTask task{};
+        task.fault_bus_idx = static_cast<int>(f_idx);
+        task.fault_type_code = fault_type_to_gpu_code(spec.fault_type);
+        task.v_pre_pu = v1_pre[f_idx] + dv1_ibr[f_idx];
+        task.z0_th_pu = z0_th;
+        task.z1_th_pu = z1_th;
+        task.z2_th_pu = z2_th;
+        task.z_fault_pu = zf_pu;
+
+        compute::GpuComputeBackend cpu_eval;
+        f_out = cpu_eval.execute_batched_faults({task}, false)[0];
+
+        const Complex z2_scale = (std::abs(z2_th) > 1e-12) ? (dv2_ibr[f_idx] / z2_th) : Complex{0.0, 0.0};
+        for (std::size_t i = 0; i < n; ++i) {
+            v1_post[i] = (v1_pre[i] + dv1_ibr[i]) - z1_col_f[i] * f_out.i_fault_012_pu.v1;
+            v2_post[i] = (dv2_ibr[i] - z2_col_f[i] * z2_scale) - z2_col_f[i] * f_out.i_fault_012_pu.v2;
+            v0_post[i] = -z0_col_f[i] * f_out.i_fault_012_pu.v0;
+        }
+
+        if (!has_ibrs) break;
+
+        // Evaluate IEEE 2800 voltage-dependent fault current injections for each IBR
+        std::vector<Complex> i1_ibr_inj(n, Complex{0.0, 0.0});
+        std::vector<Complex> i2_ibr_inj(n, Complex{0.0, 0.0});
+
+        for (const auto& ibr : work_net.ibrs()) {
+            if (!ibr.in_service) continue;
+            auto b_idx = work_net.bus_index(ibr.bus_id);
+            if (!b_idx) continue;
+
+            const Complex v1_term = v1_post[*b_idx];
+            const Complex v2_term = v2_post[*b_idx];
+            const Real v1_mag = std::abs(v1_term);
+            const Real v2_mag = std::abs(v2_term);
+            const Complex v1_unit = (v1_mag > 1e-6) ? (v1_term / v1_mag) : Complex{1.0, 0.0};
+            const Complex v2_unit = (v2_mag > 1e-6) ? (v2_term / v2_mag) : Complex{1.0, 0.0};
+
+            const Real mva_scale = ibr.mva_rating / s_base;
+            const Real i_max_sys = ibr.i_max_pu * mva_scale;
+
+            // Incremental reactive current boost during voltage sag (< 0.90 pu)
+            const Real iq1_pu = std::clamp(ibr.k_v1 * std::max(0.0, 0.90 - v1_mag), 0.0, ibr.i_max_pu) * mva_scale;
+            const Real iq2_pu = ibr.inject_negative_sequence
+                ? (std::clamp(ibr.k_v2 * v2_mag, 0.0, 0.5 * ibr.i_max_pu) * mva_scale)
+                : 0.0;
+
+            Real ip1_pu = 0.0;
+            if (options.pre_fault == PreFaultCondition::PowerFlow) {
+                const Real i_rem_sq = std::max(0.0, i_max_sys * i_max_sys - (iq1_pu + iq2_pu) * (iq1_pu + iq2_pu));
+                const Real ip1_nom = (ibr.p_mw / s_base) / std::max(0.5, v1_mag);
+                ip1_pu = std::min(ip1_nom, std::sqrt(i_rem_sq));
+            }
+
+            // I1 = (Ip1 - j*Iq1) aligned with terminal positive-sequence voltage phasor
+            i1_ibr_inj[*b_idx] += Complex{ip1_pu, -iq1_pu} * v1_unit;
+            // Negative sequence reactive current opposes V2
+            i2_ibr_inj[*b_idx] += Complex{0.0, iq2_pu} * v2_unit;
+        }
+
+        const auto next_dv1 = lu1.solve(i1_ibr_inj);
+        const auto next_dv2 = lu2.solve(i2_ibr_inj);
+
+        Real max_diff = 0.0;
+        for (std::size_t i = 0; i < n; ++i) {
+            max_diff = std::max(max_diff, std::abs(next_dv1[i] - dv1_ibr[i]));
+            dv1_ibr[i] = next_dv1[i];
+            dv2_ibr[i] = next_dv2[i];
+        }
+        if (max_diff < 1e-6) break;
+    }
+
+    res.success = true;
+    res.effective_fault_bus_id = fault_bus_id;
+    res.fault_base_kv = fault_kv;
+    res.z0_thevenin_pu = z0_th;
+    res.z1_thevenin_pu = z1_th;
+    res.z2_thevenin_pu = z2_th;
+    res.xr_ratio = (std::abs(z1_th.real()) > 1e-9) ? std::abs(z1_th.imag() / z1_th.real()) : 999.0;
+
+    res.i_fault_012_pu = f_out.i_fault_012_pu;
+    res.i_fault_abc_pu = f_out.i_fault_abc_pu;
+    res.i_fault_abc_amps = {
+        units::pu_to_amps(f_out.i_fault_abc_pu.a, s_base, fault_kv),
+        units::pu_to_amps(f_out.i_fault_abc_pu.b, s_base, fault_kv),
+        units::pu_to_amps(f_out.i_fault_abc_pu.c, s_base, fault_kv)
+    };
+    res.max_phase_fault_amps = std::max({
+        std::abs(res.i_fault_abc_amps.a),
+        std::abs(res.i_fault_abc_amps.b),
+        std::abs(res.i_fault_abc_amps.c)
+    });
+
+    res.v_fault_012_pu = {v0_post[f_idx], v1_post[f_idx], v2_post[f_idx]};
+    res.v_fault_abc_pu = res.v_fault_012_pu.to_abc();
+
+    // Populate bus states
+    res.bus_states.resize(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto& b = work_net.buses()[i];
+        BusFaultState bs{};
+        bs.bus_id = b.id;
+        bs.bus_name = b.name;
+        bs.base_kv = b.base_kv;
+        bs.v_012_pu = {v0_post[i], v1_post[i], v2_post[i]};
+        bs.v_abc_pu = bs.v_012_pu.to_abc();
+        bs.v_abc_kv_ln = {
+            units::pu_to_kv_ln(bs.v_abc_pu.a, b.base_kv),
+            units::pu_to_kv_ln(bs.v_abc_pu.b, b.base_kv),
+            units::pu_to_kv_ln(bs.v_abc_pu.c, b.base_kv)
+        };
+        res.bus_states[i] = std::move(bs);
+    }
+
+    // Populate branch fault current contributions
+    compute_branch_contributions(
+        work_net, res.bus_states, options.include_transformer_phase_shift,
+        spec.outage_line_id, res.branch_contributions);
+
+    // For a sliding fault on target_line_id, unify seg1 (from-side) and seg2 (to-side) terminal contributions
+    // under the original branch_id so relays on either terminal of target_line_id read their true terminal currents!
+    if (spec.location_kind == FaultLocationKind::SlidingLine) {
+        const int seg1_id = spec.target_line_id;
+        const int seg2_id = fault_bus_id + 10000;
+        BranchFaultContribution* br1_ptr = nullptr;
+        BranchFaultContribution* br2_ptr = nullptr;
+        for (auto& br : res.branch_contributions) {
+            if (!br.is_transformer && br.branch_id == seg1_id) br1_ptr = &br;
+            if (!br.is_transformer && br.branch_id == seg2_id) br2_ptr = &br;
+        }
+        if (br1_ptr && br2_ptr) {
+            br1_ptr->bus_to = br2_ptr->bus_to;
+            br1_ptr->i_to_012_pu = br2_ptr->i_to_012_pu;
+            br1_ptr->i_to_abc_pu = br2_ptr->i_to_abc_pu;
+            br1_ptr->i_to_abc_amps = br2_ptr->i_to_abc_amps;
+        } else if (!br1_ptr && br2_ptr) {
+            // Segment 1 (from-side) breaker is open, Segment 2 (to-side) breaker is closed
+            for (const auto& orig_l : net.lines()) {
+                if (orig_l.id == seg1_id) {
+                    BranchFaultContribution unified{};
+                    unified.branch_id = seg1_id;
+                    unified.is_transformer = false;
+                    unified.name = orig_l.name;
+                    unified.bus_from = orig_l.bus_from;
+                    unified.bus_to = br2_ptr->bus_to;
+                    unified.i_to_012_pu = br2_ptr->i_to_012_pu;
+                    unified.i_to_abc_pu = br2_ptr->i_to_abc_pu;
+                    unified.i_to_abc_amps = br2_ptr->i_to_abc_amps;
+                    res.branch_contributions.push_back(unified);
+                    break;
+                }
+            }
+        } else if (br1_ptr && !br2_ptr) {
+            // Segment 2 (to-side) breaker is open, Segment 1 (from-side) breaker is closed
+            for (const auto& orig_l : net.lines()) {
+                if (orig_l.id == seg1_id) {
+                    br1_ptr->bus_to = orig_l.bus_to;
+                    br1_ptr->i_to_012_pu = {};
+                    br1_ptr->i_to_abc_pu = {};
+                    br1_ptr->i_to_abc_amps = {};
+                    break;
+                }
+            }
+        }
+    }
+
+    return res;
+}
+
+FaultResult ShortCircuitSolver::simulate_simultaneous_faults(
+    const NetworkModel& net,
+    const std::vector<FaultSpec>& specs,
+    const ShortCircuitOptions& options) {
+    if (specs.empty()) return FaultResult{};
+    if (specs.size() == 1) return simulate_fault(net, specs[0], options);
+
+    NetworkModel work_net = net;
+    const std::size_t m = specs.size();
+    std::vector<int> fault_bus_ids(m);
+    for (std::size_t k = 0; k < m; ++k) {
+        fault_bus_ids[k] = apply_sliding_or_line_end_topology(work_net, specs[k], 990001 + static_cast<int>(k * 10));
+    }
+
+    const std::size_t n = work_net.buses().size();
+    const auto y1 = compute::NetworkAdmittanceBuilder::build_shortcircuit_ybus(work_net, 1, options.include_transformer_phase_shift);
+    const auto y2 = compute::NetworkAdmittanceBuilder::build_shortcircuit_ybus(work_net, 2, options.include_transformer_phase_shift);
+    const auto y0 = compute::NetworkAdmittanceBuilder::build_shortcircuit_ybus(work_net, 0, options.include_transformer_phase_shift);
+
+    compute::SparseLUSolver<Complex> lu1, lu2, lu0;
+    if (!lu1.factorize(y1) || !lu2.factorize(y2) || !lu0.factorize(y0)) {
+        return FaultResult{};
+    }
+
+    std::vector<std::size_t> port_bus_indices(m);
+    for (std::size_t k = 0; k < m; ++k) {
+        auto idx = work_net.bus_index(fault_bus_ids[k]);
+        if (!idx) return FaultResult{};
+        port_bus_indices[k] = *idx;
+    }
+
+    const auto z1_cols = lu1.solve_unit_columns(port_bus_indices);
+    const auto z2_cols = lu2.solve_unit_columns(port_bus_indices);
+    const auto z0_cols = lu0.solve_unit_columns(port_bus_indices);
+
+    // Build 3m x 3m Phase-Domain (ABC) Multi-Port Thevenin + Fault Impedance System
+    // For each port k, we solve in Phase ABC coordinates: V_abc_pre = (Z_abc_port + Z_fault_abc) * I_abc_fault
+    // with open-phase penalty impedance (1e8 pu) on unfaulted phases!
+    const std::size_t dim3 = 3 * m;
+    compute::SparseMatrixBuilder<Complex> sys_builder(dim3, dim3);
+    std::vector<Complex> rhs(dim3, Complex{0.0, 0.0});
+
+    for (std::size_t p = 0; p < m; ++p) {
+        const std::size_t bus_p = port_bus_indices[p];
+        const Complex v1_pre = (options.pre_fault == PreFaultCondition::PowerFlow)
+            ? work_net.buses()[bus_p].v_phasor_pu() : Complex{1.0, 0.0};
+        const PhaseABC v_abc_pre = Seq012{{0.0, 0.0}, v1_pre, {0.0, 0.0}}.to_abc();
+
+        rhs[3 * p + 0] = v_abc_pre.a;
+        rhs[3 * p + 1] = v_abc_pre.b;
+        rhs[3 * p + 2] = v_abc_pre.c;
+
+        for (std::size_t q = 0; q < m; ++q) {
+            const Matrix3x3 z012_pq = Matrix3x3::diagonal(
+                z0_cols[q][bus_p], z1_cols[q][bus_p], z2_cols[q][bus_p]);
+            const Matrix3x3 zabc_pq = seq_to_phase_matrix(z012_pq);
+            for (std::size_t r = 0; r < 3; ++r) {
+                for (std::size_t c = 0; c < 3; ++c) {
+                    sys_builder.add(3 * p + r, 3 * q + c, zabc_pq(r, c));
+                }
+            }
+        }
+
+        // Stamp fault boundary impedance on diagonal 3x3 block of port p
+        const FaultType ft = specs[p].fault_type;
+        const Complex zf = specs[p].z_fault_pu;
+        constexpr Real kOpenZ = 1e8;
+
+        if (ft == FaultType::LLLG || ft == FaultType::LLL) {
+            sys_builder.add(3 * p + 0, 3 * p + 0, zf);
+            sys_builder.add(3 * p + 1, 3 * p + 1, zf);
+            sys_builder.add(3 * p + 2, 3 * p + 2, zf);
+        } else if (ft == FaultType::LG_A) {
+            sys_builder.add(3 * p + 0, 3 * p + 0, zf);
+            sys_builder.add(3 * p + 1, 3 * p + 1, kOpenZ);
+            sys_builder.add(3 * p + 2, 3 * p + 2, kOpenZ);
+        } else if (ft == FaultType::LG_B) {
+            sys_builder.add(3 * p + 0, 3 * p + 0, kOpenZ);
+            sys_builder.add(3 * p + 1, 3 * p + 1, zf);
+            sys_builder.add(3 * p + 2, 3 * p + 2, kOpenZ);
+        } else if (ft == FaultType::LG_C) {
+            sys_builder.add(3 * p + 0, 3 * p + 0, kOpenZ);
+            sys_builder.add(3 * p + 1, 3 * p + 1, kOpenZ);
+            sys_builder.add(3 * p + 2, 3 * p + 2, zf);
+        } else {
+            // Default general ground fault stamp for 2LG
+            if (ft == FaultType::LLG_BC) {
+                sys_builder.add(3 * p + 0, 3 * p + 0, kOpenZ);
+                sys_builder.add(3 * p + 1, 3 * p + 1, zf);
+                sys_builder.add(3 * p + 2, 3 * p + 2, zf);
+            } else if (ft == FaultType::LLG_CA) {
+                sys_builder.add(3 * p + 0, 3 * p + 0, zf);
+                sys_builder.add(3 * p + 1, 3 * p + 1, kOpenZ);
+                sys_builder.add(3 * p + 2, 3 * p + 2, zf);
+            } else if (ft == FaultType::LLG_AB) {
+                sys_builder.add(3 * p + 0, 3 * p + 0, zf);
+                sys_builder.add(3 * p + 1, 3 * p + 1, zf);
+                sys_builder.add(3 * p + 2, 3 * p + 2, kOpenZ);
+            }
+        }
+    }
+
+    compute::SparseLUSolver<Complex> port_lu;
+    if (!port_lu.factorize(sys_builder.build())) return FaultResult{};
+    const auto i_abc_vec = port_lu.solve(rhs);
+
+    std::vector<Seq012> port_i012(m);
+    for (std::size_t p = 0; p < m; ++p) {
+        PhaseABC i_abc{i_abc_vec[3 * p + 0], i_abc_vec[3 * p + 1], i_abc_vec[3 * p + 2]};
+        port_i012[p] = i_abc.to_012();
+    }
+
+    // Superimpose all M port sequence fault currents across all buses
+    FaultResult res{};
+    res.success = true;
+    res.spec = specs[0];
+    res.effective_fault_bus_id = fault_bus_ids[0];
+    const std::size_t f0 = port_bus_indices[0];
+    res.fault_base_kv = work_net.buses()[f0].base_kv;
+    res.z0_thevenin_pu = z0_cols[0][f0];
+    res.z1_thevenin_pu = z1_cols[0][f0];
+    res.z2_thevenin_pu = z2_cols[0][f0];
+    res.i_fault_012_pu = port_i012[0];
+    res.i_fault_abc_pu = port_i012[0].to_abc();
+    res.i_fault_abc_amps = {
+        units::pu_to_amps(res.i_fault_abc_pu.a, work_net.base_mva(), res.fault_base_kv),
+        units::pu_to_amps(res.i_fault_abc_pu.b, work_net.base_mva(), res.fault_base_kv),
+        units::pu_to_amps(res.i_fault_abc_pu.c, work_net.base_mva(), res.fault_base_kv)
+    };
+    res.max_phase_fault_amps = std::max({
+        std::abs(res.i_fault_abc_amps.a),
+        std::abs(res.i_fault_abc_amps.b),
+        std::abs(res.i_fault_abc_amps.c)
+    });
+
+    res.bus_states.resize(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto& b = work_net.buses()[i];
+        Complex v1 = (options.pre_fault == PreFaultCondition::PowerFlow) ? b.v_phasor_pu() : Complex{1.0, 0.0};
+        Complex v2{0.0, 0.0};
+        Complex v0{0.0, 0.0};
+        for (std::size_t p = 0; p < m; ++p) {
+            v1 -= z1_cols[p][i] * port_i012[p].v1;
+            v2 -= z2_cols[p][i] * port_i012[p].v2;
+            v0 -= z0_cols[p][i] * port_i012[p].v0;
+        }
+        BusFaultState bs{};
+        bs.bus_id = b.id;
+        bs.bus_name = b.name;
+        bs.base_kv = b.base_kv;
+        bs.v_012_pu = {v0, v1, v2};
+        bs.v_abc_pu = bs.v_012_pu.to_abc();
+        bs.v_abc_kv_ln = {
+            units::pu_to_kv_ln(bs.v_abc_pu.a, b.base_kv),
+            units::pu_to_kv_ln(bs.v_abc_pu.b, b.base_kv),
+            units::pu_to_kv_ln(bs.v_abc_pu.c, b.base_kv)
+        };
+        res.bus_states[i] = std::move(bs);
+    }
+
+    res.v_fault_012_pu = res.bus_states[f0].v_012_pu;
+    res.v_fault_abc_pu = res.bus_states[f0].v_abc_pu;
+
+    compute_branch_contributions(
+        work_net, res.bus_states, options.include_transformer_phase_shift,
+        -1, res.branch_contributions);
+    return res;
+}
+
+std::vector<FaultSweepSummaryItem> ShortCircuitSolver::run_fault_sweep(
+    const NetworkModel& net,
+    const std::vector<FaultSpec>& sweep_specs,
+    const ShortCircuitOptions& options,
+    const compute::GpuComputeBackend* gpu_backend) {
+    const std::size_t num_specs = sweep_specs.size();
+    std::vector<FaultSweepSummaryItem> results(num_specs);
+    if (num_specs == 0 || net.buses().empty()) return results;
+
+    const std::size_t n = net.buses().size();
+    const Real s_base = net.base_mva();
+
+    // Pre-factorize base network Y1, Y2, Y0 and extract driving-point & transfer impedances for all buses
+    const auto y1 = compute::NetworkAdmittanceBuilder::build_shortcircuit_ybus(net, 1, options.include_transformer_phase_shift);
+    const auto y2 = compute::NetworkAdmittanceBuilder::build_shortcircuit_ybus(net, 2, options.include_transformer_phase_shift);
+    const auto y0 = compute::NetworkAdmittanceBuilder::build_shortcircuit_ybus(net, 0, options.include_transformer_phase_shift);
+
+    compute::SparseLUSolver<Complex> lu1, lu2, lu0;
+    if (!lu1.factorize(y1) || !lu2.factorize(y2) || !lu0.factorize(y0)) {
+        return results;
+    }
+
+    std::vector<std::size_t> all_bus_indices(n);
+    for (std::size_t i = 0; i < n; ++i) all_bus_indices[i] = i;
+
+    const auto z1_cols = lu1.solve_unit_columns(all_bus_indices);
+    const auto z2_cols = lu2.solve_unit_columns(all_bus_indices);
+    const auto z0_cols = lu0.solve_unit_columns(all_bus_indices);
+
+    // Build GPU tasks for all bus & sliding faults (using exact analytical sliding Thevenin impedance formula!)
+    std::vector<compute::BatchedFaultTask> gpu_tasks;
+    std::vector<std::size_t> gpu_spec_map;
+    gpu_tasks.reserve(num_specs);
+    gpu_spec_map.reserve(num_specs);
+
+    for (std::size_t k = 0; k < num_specs; ++k) {
+        const auto& sp = sweep_specs[k];
+        results[k].spec = sp;
+
+        if (sp.outage_line_id >= 0 ||
+            sp.location_kind == FaultLocationKind::LineEndFrom ||
+            sp.location_kind == FaultLocationKind::LineEndTo ||
+            sp.location_kind == FaultLocationKind::SeriesLine) {
+            // Solve topology-modified cases directly
+            const auto full_res = simulate_fault(net, sp, options);
+            results[k].fault_bus_id = full_res.effective_fault_bus_id;
+            results[k].base_kv = full_res.fault_base_kv;
+            results[k].z0_th_pu = full_res.z0_thevenin_pu;
+            results[k].z1_th_pu = full_res.z1_thevenin_pu;
+            results[k].z2_th_pu = full_res.z2_thevenin_pu;
+            results[k].i_fault_012_pu = full_res.i_fault_012_pu;
+            results[k].i_fault_abc_pu = full_res.i_fault_abc_pu;
+            results[k].i_fault_abc_amps = full_res.i_fault_abc_amps;
+            results[k].v_fault_abc_pu = full_res.v_fault_abc_pu;
+            results[k].max_fault_amps = full_res.max_phase_fault_amps;
+            continue;
+        }
+
+        if (sp.location_kind == FaultLocationKind::Bus) {
+            auto idx = net.bus_index(sp.target_bus_id);
+            if (!idx) continue;
+            const std::size_t b = *idx;
+            const Real kv = net.buses()[b].base_kv;
+            const Complex zf = sp.use_physical_ohms
+                ? units::ohms_to_pu({sp.r_fault_ohms, sp.x_fault_ohms}, s_base, kv)
+                : sp.z_fault_pu;
+
+            compute::BatchedFaultTask t{};
+            t.fault_bus_idx = static_cast<int>(b);
+            t.fault_type_code = fault_type_to_gpu_code(sp.fault_type);
+            t.v_pre_pu = (options.pre_fault == PreFaultCondition::PowerFlow)
+                ? net.buses()[b].v_phasor_pu() : Complex{1.0, 0.0};
+            t.z0_th_pu = z0_cols[b][b];
+            t.z1_th_pu = z1_cols[b][b];
+            t.z2_th_pu = z2_cols[b][b];
+            t.z_fault_pu = zf;
+
+            results[k].fault_bus_id = sp.target_bus_id;
+            results[k].base_kv = kv;
+            gpu_tasks.push_back(t);
+            gpu_spec_map.push_back(k);
+        } else if (sp.location_kind == FaultLocationKind::SlidingLine) {
+            // Exact analytical sliding fault Thevenin impedance along uncoupled line (i, j) at fraction alpha:
+            // Check if line has mutual coupling; if so, use full topology solver
+            bool has_mut = false;
+            for (const auto& mut : net.mutuals()) {
+                if (mut.line1_id == sp.target_line_id || mut.line2_id == sp.target_line_id) {
+                    has_mut = true;
+                    break;
+                }
+            }
+            const TransmissionLine* line_ptr = nullptr;
+            for (const auto& l : net.lines()) {
+                if (l.id == sp.target_line_id) { line_ptr = &l; break; }
+            }
+            if (!line_ptr || has_mut) {
+                const auto full_res = simulate_fault(net, sp, options);
+                results[k].fault_bus_id = full_res.effective_fault_bus_id;
+                results[k].base_kv = full_res.fault_base_kv;
+                results[k].z0_th_pu = full_res.z0_thevenin_pu;
+                results[k].z1_th_pu = full_res.z1_thevenin_pu;
+                results[k].z2_th_pu = full_res.z2_thevenin_pu;
+                results[k].i_fault_012_pu = full_res.i_fault_012_pu;
+                results[k].i_fault_abc_pu = full_res.i_fault_abc_pu;
+                results[k].i_fault_abc_amps = full_res.i_fault_abc_amps;
+                results[k].v_fault_abc_pu = full_res.v_fault_abc_pu;
+                results[k].max_fault_amps = full_res.max_phase_fault_amps;
+                continue;
+            }
+
+            auto idx_i = net.bus_index(line_ptr->bus_from);
+            auto idx_j = net.bus_index(line_ptr->bus_to);
+            if (!idx_i || !idx_j) continue;
+            const std::size_t bi = *idx_i;
+            const std::size_t bj = *idx_j;
+
+            const Real alpha = std::clamp(sp.line_location_pct / 100.0, 0.001, 0.999);
+            const Real beta = 1.0 - alpha;
+
+            // Exact sliding driving-point impedance formula along branch Z_L between buses i and j:
+            // Z_th(alpha) = beta^2 * Z_ii + 2*alpha*beta * Z_ij + alpha^2 * Z_jj + alpha*beta * Z_L
+            // combined with midpoint pi-segment charging susceptance j*B/2
+            const auto calc_sliding_z = [alpha, beta](Complex z_ii, Complex z_ij, Complex z_jj, Complex z_line, Real b_line) {
+                const Complex z_ser = (beta * beta) * z_ii + (2.0 * alpha * beta) * z_ij + (alpha * alpha) * z_jj + (alpha * beta) * z_line;
+                if (std::abs(b_line) < 1e-12 || std::abs(z_ser) < 1e-12) return z_ser;
+                const Complex y_mid_shunt{0.0, 0.5 * alpha * beta * b_line};
+                return Complex{1.0, 0.0} / ((Complex{1.0, 0.0} / z_ser) + y_mid_shunt);
+            };
+
+            const Real kv = net.buses()[bi].base_kv;
+            const Complex zf = sp.use_physical_ohms
+                ? units::ohms_to_pu({sp.r_fault_ohms, sp.x_fault_ohms}, s_base, kv)
+                : sp.z_fault_pu;
+
+            const Complex vi_pre = (options.pre_fault == PreFaultCondition::PowerFlow)
+                ? net.buses()[bi].v_phasor_pu() : Complex{1.0, 0.0};
+            const Complex vj_pre = (options.pre_fault == PreFaultCondition::PowerFlow)
+                ? net.buses()[bj].v_phasor_pu() : Complex{1.0, 0.0};
+
+            compute::BatchedFaultTask t{};
+            t.fault_bus_idx = static_cast<int>(bi);
+            t.fault_type_code = fault_type_to_gpu_code(sp.fault_type);
+            t.v_pre_pu = beta * vi_pre + alpha * vj_pre;
+            t.z0_th_pu = calc_sliding_z(z0_cols[bi][bi], z0_cols[bj][bi], z0_cols[bj][bj], line_ptr->z0_pu(), line_ptr->b0_pu);
+            t.z1_th_pu = calc_sliding_z(z1_cols[bi][bi], z1_cols[bj][bi], z1_cols[bj][bj], line_ptr->z1_pu(), line_ptr->b1_pu);
+            t.z2_th_pu = calc_sliding_z(z2_cols[bi][bi], z2_cols[bj][bi], z2_cols[bj][bj], line_ptr->z2_pu(),
+                                        (line_ptr->b2_pu == 0.0) ? line_ptr->b1_pu : line_ptr->b2_pu);
+            t.z_fault_pu = zf;
+
+            results[k].fault_bus_id = line_ptr->bus_from;
+            results[k].base_kv = kv;
+            gpu_tasks.push_back(t);
+            gpu_spec_map.push_back(k);
+        }
+    }
+
+    if (!gpu_tasks.empty()) {
+        std::unique_ptr<compute::GpuComputeBackend> local_backend;
+        const compute::GpuComputeBackend* backend = gpu_backend;
+        if (!backend) {
+            local_backend = std::make_unique<compute::GpuComputeBackend>();
+            backend = local_backend.get();
+        }
+
+        const auto gpu_outs = backend->execute_batched_faults(gpu_tasks, options.prefer_gpu);
+        for (std::size_t idx = 0; idx < gpu_tasks.size(); ++idx) {
+            const std::size_t k = gpu_spec_map[idx];
+            const auto& t = gpu_tasks[idx];
+            const auto& o = gpu_outs[idx];
+            const Real kv = results[k].base_kv;
+
+            results[k].z0_th_pu = t.z0_th_pu;
+            results[k].z1_th_pu = t.z1_th_pu;
+            results[k].z2_th_pu = t.z2_th_pu;
+            results[k].i_fault_012_pu = o.i_fault_012_pu;
+            results[k].i_fault_abc_pu = o.i_fault_abc_pu;
+            results[k].i_fault_abc_amps = {
+                units::pu_to_amps(o.i_fault_abc_pu.a, s_base, kv),
+                units::pu_to_amps(o.i_fault_abc_pu.b, s_base, kv),
+                units::pu_to_amps(o.i_fault_abc_pu.c, s_base, kv)
+            };
+            results[k].v_fault_abc_pu = o.v_bus_abc_pu;
+            results[k].max_fault_amps = std::max({
+                std::abs(results[k].i_fault_abc_amps.a),
+                std::abs(results[k].i_fault_abc_amps.b),
+                std::abs(results[k].i_fault_abc_amps.c)
+            });
+        }
+    }
+
+    return results;
+}
+
+} // namespace vale::shortcircuit

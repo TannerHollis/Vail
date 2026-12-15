@@ -1,0 +1,34 @@
+#pragma once
+
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+
+#define VALE_CHECK(cond)                                                                 \
+    do {                                                                                 \
+        if (!(cond)) {                                                                   \
+            throw std::runtime_error(std::string("Check failed: ") + #cond +             \
+                                     " at " + __FILE__ + ":" + std::to_string(__LINE__));\
+        }                                                                                \
+    } while (0)
+
+#define VALE_CHECK_NEAR(val, expected, tol)                                              \
+    do {                                                                                 \
+        const double _v = static_cast<double>(val);                                      \
+        const double _e = static_cast<double>(expected);                                 \
+        const double _t = static_cast<double>(tol);                                      \
+        if (std::abs(_v - _e) > _t) {                                                    \
+            throw std::runtime_error(std::string("Near check failed: |") + #val + " (" + \
+                                     std::to_string(_v) + ") - " + #expected + " (" +    \
+                                     std::to_string(_e) + ")| > " + std::to_string(_t) + \
+                                     " at " + __FILE__ + ":" + std::to_string(__LINE__));\
+        }                                                                                \
+    } while (0)
+
+namespace vale::tests {
+void run_powerflow_tests();
+void run_shortcircuit_tests();
+void run_gpu_compute_tests();
+void run_protection_and_io_tests();
+} // namespace vale::tests

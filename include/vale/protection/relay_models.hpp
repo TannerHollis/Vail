@@ -1,0 +1,277 @@
+#pragma once
+
+#include <vale/core/network.hpp>
+#include <vale/core/types.hpp>
+#include <vale/shortcircuit/short_circuit_solver.hpp>
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace vale::protection {
+
+/// Standard Time-Current Characteristic (TCC) curve families (IEEE C37.112, IEC 60255, US CO, Recloser/Fuse).
+enum class TCCCurveType : std::uint8_t {
+    DefiniteTime = 0,
+    IEEE_ModeratelyInverse_U1 = 1,
+    IEEE_VeryInverse_U2 = 2,
+    IEEE_ExtremelyInverse_U3 = 3,
+    IEEE_ShortTimeInverse_U4 = 4,
+    IEEE_LongTimeInverse_U5 = 5,
+    IEC_StandardInverse_A = 6,
+    IEC_VeryInverse_B = 7,
+    IEC_ExtremelyInverse_C = 8,
+    IEC_LongTimeInverse = 9,
+    US_CO8_Inverse = 10,
+    US_CO9_VeryInverse = 11,
+    Fuse_Fast_K = 12,
+    Fuse_Slow_T = 13,
+    CustomEquation = 14,
+    CustomTabular = 15
+};
+
+enum class OCQuantity : std::uint8_t {
+    PhaseMaxABC = 0,       // 50P / 51P / 67P (max of |Ia|, |Ib|, |Ic|)
+    NeutralResidual3I0 = 1,// 50N / 51N / 67N (|3*I0|)
+    NegativeSeq3I2 = 2,    // 50Q / 51Q / 67Q (|3*I2|)
+    PositiveSeqI1 = 3      // 51_I1 (|I1|)
+};
+
+enum class DirectionMode : std::uint8_t {
+    NonDirectional = 0,
+    Forward = 1,
+    Reverse = 2
+};
+
+enum class PolarizationMethod : std::uint8_t {
+    Quadrature90Deg = 0,   // Phase 67: Ia polarized by Vbc at MTA
+    ZeroSeqVoltage = 1,    // Ground 67N: 3I0 polarized by -3V0 at MTA
+    NegativeSeqVoltage = 2,// Negative-Seq 67Q: 3I2 polarized by -3V2 at MTA
+    DualPolarized = 3      // Combination of -3V0 and polarizing neutral current
+};
+
+/// Current Transformer (CT) and Voltage Transformer (VT) configuration on a branch terminal.
+struct InstrumentTransformers {
+    Real ct_primary_amps{600.0};
+    Real ct_secondary_amps{5.0};
+    Real vt_primary_kv_ll{138.0};
+    Real vt_secondary_v_ll{115.0};
+
+    [[nodiscard]] Real ct_ratio() const noexcept {
+        return (ct_secondary_amps > 0.0) ? (ct_primary_amps / ct_secondary_amps) : 1.0;
+    }
+
+    [[nodiscard]] Real vt_ratio() const noexcept {
+        return (vt_secondary_v_ll > 0.0) ? ((vt_primary_kv_ll * 1000.0) / vt_secondary_v_ll) : 1.0;
+    }
+
+    /// Secondary base impedance Z_sec = Z_pri * (CT_ratio / VT_ratio)
+    [[nodiscard]] Real z_ohms_pri_to_sec_factor() const noexcept {
+        const Real vr = vt_ratio();
+        return (vr > 0.0) ? (ct_ratio() / vr) : 1.0;
+    }
+};
+
+/// Overcurrent Element (50 / 51 / 50N / 51N / 50Q / 51Q / 67 / 67N / 67Q)
+struct OvercurrentElement {
+    std::string id{"51P"};
+    OCQuantity quantity{OCQuantity::PhaseMaxABC};
+    TCCCurveType curve{TCCCurveType::IEEE_VeryInverse_U2};
+
+    // Pickup in secondary Amps (converted to primary Amps via CT ratio)
+    Real pickup_sec_amps{4.0};
+    Real time_dial{2.0};
+    Real min_definite_time_sec{0.0};
+
+    // High-set instantaneous (50) element in secondary Amps (0 = disabled)
+    bool inst_enabled{false};
+    Real inst_pickup_sec_amps{25.0};
+    Real inst_delay_sec{0.02};
+
+    // Directional supervision (67 / 67N / 67Q)
+    DirectionMode direction{DirectionMode::NonDirectional};
+    PolarizationMethod polarization{PolarizationMethod::Quadrature90Deg};
+    Real mta_deg{45.0}; // Maximum Torque Angle (e.g., 45 deg or 60 deg for phase, -60 deg or 75 deg for ground)
+
+    // Custom equation parameters: t = TD * (A / (M^P - 1) + B) + C
+    Real custom_a{1.0};
+    Real custom_b{0.0};
+    Real custom_p{2.0};
+    Real custom_c{0.0};
+
+    // Custom tabular points: pairs of (Multiple_of_Pickup M, Time_sec)
+    std::vector<std::pair<Real, Real>> tabular_points;
+    bool enabled{true};
+
+    /// Evaluate operating time in seconds for a given multiple of pickup M = I / I_pickup.
+    /// Returns std::nullopt if M < 1.0.
+    [[nodiscard]] std::optional<Real> compute_curve_time_sec(Real multiple_m) const noexcept;
+};
+
+enum class DistanceZoneShape : std::uint8_t {
+    Mho = 0,          // Self-polarized, Memory-polarized, or Offset Mho circle
+    Quadrilateral = 1 // Reactance line + resistive blinders + directional lines
+};
+
+enum class DistanceLoopType : std::uint8_t {
+    Phase21P = 0,     // AB, BC, CA phase-to-phase loops
+    Ground21G = 1     // AG, BG, CG phase-to-ground loops with k0 & k0m compensation
+};
+
+/// Distance Protection Zone (Zone 1, Zone 2, Zone 3, Zone 4 Reverse, etc.)
+struct DistanceZone {
+    std::string id{"Z1P"};
+    int zone_number{1};
+    DistanceLoopType loop_type{DistanceLoopType::Phase21P};
+    DistanceZoneShape shape{DistanceZoneShape::Mho};
+    DirectionMode direction{DirectionMode::Forward};
+
+    // Reach in secondary Ohms (or primary Ohms if in_primary_ohms == true)
+    Real reach_ohms{5.0};
+    Real line_angle_deg{80.0};       // Maximum torque / line impedance angle (deg)
+    Real reverse_offset_ohms{0.0};   // For Zone 3 offset Mho
+    Real delay_sec{0.0};             // Intentional zone timer delay (e.g. Z1 = 0.0s, Z2 = 0.30s, Z3 = 0.80s)
+    bool in_primary_ohms{true};
+
+    // Positive-sequence memory polarization factor (0.0 = self-polarized, 0.8 = 80% pre-fault memory V1)
+    Real memory_polarization_factor{0.5};
+
+    // Quadrilateral resistive reach blinders (Ohms) and reactance line tilt (deg)
+    Real quad_r_right_ohms{15.0};
+    Real quad_r_left_ohms{15.0};
+    Real quad_tilt_deg{0.0};
+
+    // Zero-sequence residual compensation k0 = (Z0 - Z1) / (3 * Z1) and mutual k0m = Z0m / (3 * Z1)
+    Complex k0_factor{0.667, 0.0};
+    Complex k0m_factor{0.0, 0.0};
+    int mutual_parallel_line_id{-1};
+
+    // Load encroachment blocking
+    bool load_encroachment_enabled{false};
+    Real min_load_impedance_ohms{50.0};
+    Real max_load_angle_deg{30.0};
+    bool enabled{true};
+
+    /// Check if an apparent impedance Z_app (in same Ohms base as reach_ohms) is inside this zone,
+    /// accounting for dynamic Mho expansion when memory polarization voltage V_pol is provided.
+    [[nodiscard]] bool is_impedance_inside(
+        Complex z_app_ohms,
+        Complex v_loop_fault = {1.0, 0.0},
+        Complex v_loop_mem = {1.0, 0.0}) const noexcept;
+};
+
+/// Line Current Differential (87L Alpha-Plane) & Percentage Differential (87T) Element
+struct DifferentialElement {
+    std::string id{"87L"};
+    bool is_alpha_plane{true};
+    int remote_relay_group_id{-1};
+
+    // Minimum differential pickup in secondary Amps
+    Real pickup_diff_sec_amps{1.0};
+    // Alpha-plane restraint radius ratio R_max (e.g. 6.0) and restraint angle sector (e.g. 195 deg)
+    Real alpha_restraint_ratio{6.0};
+    Real alpha_restraint_angle_deg{195.0};
+
+    // Percentage differential dual-slope settings
+    Real slope1_pct{25.0};
+    Real slope2_pct{60.0};
+    Real slope_breakpoint_sec_amps{10.0};
+    Real delay_sec{0.016}; // ~1 cycle high-speed differential
+    bool enabled{true};
+};
+
+/// Pilot / Teleprotection Logic Scheme type (ASPEN OneLiner Scheme parity)
+enum class PilotSchemeType : std::uint8_t {
+    StepDistanceAndOC = 0, // Standard non-pilot stepped zones & overcurrent
+    PUTT = 1,              // Permissive Underreaching Transfer Trip (Z1 sends, Z2 + RX trips)
+    POTT = 2,              // Permissive Overreaching Transfer Trip (Z2/67N sends, Z2/67N + RX trips + Echo)
+    DCB = 3,               // Directional Comparison Blocking (Reverse Z3R/67R sends block, Z2 trips after coord delay)
+    DCUB = 4               // Directional Comparison Unblocking
+};
+
+struct PilotSchemeConfig {
+    PilotSchemeType scheme_type{PilotSchemeType::StepDistanceAndOC};
+    int remote_relay_group_id{-1};
+    Real channel_delay_sec{0.016};      // Teleprotection channel propagation time (~1 cycle = 16.7 ms)
+    Real dcb_coord_delay_sec{0.025};    // DCB coordination wait time before unblocked Z2 trips
+    bool pott_echo_enabled{true};       // Echo permissive back if local breaker is open or reverse element silent
+    bool breaker_failure_enabled{false};
+    Real breaker_failure_delay_sec{0.150}; // 50BF backup trip timer (9 cycles)
+
+    // Optional custom SELogic-style boolean trip equation (e.g., "Z1P OR Z1G OR (Z2G AND RX_PERM)")
+    std::string custom_trip_equation;
+};
+
+/// Complete Protection Relay Group installed at one terminal of a TransmissionLine or Transformer2W.
+struct RelayGroup {
+    int id{0};
+    std::string name;
+    int branch_id{0};
+    bool is_transformer{false};
+    bool at_from_terminal{true}; // true = located at bus_from (or bus_primary), false = at bus_to (or bus_secondary)
+
+    InstrumentTransformers transformers{};
+    Real breaker_interrupt_time_sec{0.050}; // Standard 3-cycle (50 ms at 60 Hz) breaker interrupting time
+
+    std::vector<OvercurrentElement> oc_elements;
+    std::vector<DistanceZone> distance_zones;
+    std::vector<DifferentialElement> diff_elements;
+    PilotSchemeConfig pilot_scheme{};
+    bool in_service{true};
+};
+
+/// Evaluation result of a single protective element for a specific fault condition.
+struct ElementOperation {
+    std::string element_id;
+    std::string element_type; // "OC", "DIST", "DIFF", "SCHEME"
+    bool picked_up{false};
+    bool directional_ok{true};
+    Real operating_quantity{0.0}; // Secondary Amps (for OC/Diff) or Apparent Ohms (for Distance)
+    Real multiple_of_pickup{0.0};
+    Complex apparent_impedance_ohms{0.0, 0.0};
+    std::string active_loop;      // e.g., "AG", "BC", "3I0"
+    std::optional<Real> relay_operate_time_sec;
+    std::optional<Real> breaker_clear_time_sec;
+};
+
+struct RelayGroupEvaluation {
+    int relay_group_id{0};
+    std::string relay_group_name;
+    int branch_id{0};
+    int terminal_bus_id{0};
+
+    // Measured secondary phasors at this relay location
+    PhaseABC v_sec_abc{};
+    Seq012 v_sec_012{};
+    PhaseABC i_sec_abc{};
+    Seq012 i_sec_012{};
+
+    // Measured primary apparent impedances for all 6 distance loops (AG, BG, CG, AB, BC, CA)
+    std::array<Complex, 3> z_ground_loops_pri_ohms{};
+    std::array<Complex, 3> z_phase_loops_pri_ohms{};
+
+    std::vector<ElementOperation> element_ops;
+
+    // Fastest tripping element in this relay group
+    bool will_trip{false};
+    std::string fastest_element_id;
+    Real fastest_relay_time_sec{1e9};
+    Real fastest_breaker_clear_time_sec{1e9};
+
+    // Teleprotection pilot signals asserted by this relay group
+    bool asserts_permissive_tx{false};
+    bool asserts_blocking_tx{false};
+};
+
+/// Evaluates SELogic-style boolean expressions (AND, OR, NOT, parentheses) over element pickup states.
+class SELogicEvaluator {
+public:
+    [[nodiscard]] static bool evaluate(
+        const std::string& expr,
+        const std::unordered_map<std::string, bool>& variables);
+};
+
+} // namespace vale::protection
