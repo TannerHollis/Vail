@@ -40,6 +40,8 @@ public:
     /// The one the user chose, or else the best one. Empty if there is none.
     [[nodiscard]] static QString python();
     static void choose(const QString& path);
+    /// The folder that holds the vale package.
+    [[nodiscard]] static QString package_folder();
 
     /// Run a whole script in a fresh process. `path` is empty for one that was never saved.
     void run(const QString& name, const QString& path, const QString& code);

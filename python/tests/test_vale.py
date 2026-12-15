@@ -408,6 +408,98 @@ for bad in (lambda: v.show(f), lambda: v.select(s.mutuals[1]), lambda: v.select(
             vale.view.zoom_to()
 
 
+LIBRARIES = Path(vale.__file__).parents[1] / "_libraries"
+
+
+@unittest.skipUnless(LIBRARIES.exists(), "Jedi was not unpacked")
+class Assist(unittest.TestCase):
+    """Completion, hints, help and checks. The mark | is the cursor."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.append(str(LIBRARIES))
+        import jedi
+        from vale import _assist
+        cls.cache = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.addClassCleanup(cls.cache.cleanup)
+        jedi.settings.cache_directory = cls.cache.name
+        cls.assist = _assist.Assistant(jedi, str(LIBRARIES), lambda: False)
+        cls.assist.set_study(vale.sample("6-bus")._core.to_text())
+
+    def place(self, code):
+        code = "import vale\nstudy = vale.study\n" + code
+        at = code.index("|")
+        return code[:at] + code[at + 1:], code.count("\n", 0, at) + 1, at - (code.rfind("\n", 0, at) + 1), None
+
+    def offered(self, code, **options):
+        return [i["text"] for i in self.assist.complete(*self.place(code), **options)["items"]]
+
+    def test_a_damaged_cache_is_replaced(self):
+        from parso.cache import parser_cache
+        code = "import textwrap\ntextwrap.ded"
+        request = {"code": code, "line": 2, "column": 12, "path": None}
+        self.assist.answer("complete", request)
+        files = list(Path(self.cache.name).rglob("*.pkl"))
+        self.assertTrue(files)
+        for file in files:
+            file.write_bytes(file.read_bytes()[:20])
+        parser_cache.clear()
+        self.assertEqual([i["text"] for i in self.assist.answer("complete", request)["items"]], ["dedent"])
+
+    def test_members(self):
+        self.assertEqual(self.offered("study.lines[1].x1|"), ["x1_pu"])
+        self.assertEqual(self.offered("for b in study.buses:\n    b.base|"), ["base_kv"])
+        self.assertEqual(self.offered("study.fault_cases['x'].run().am|"), ["amps"])
+        self.assertEqual(self.offered("print(f'{study.lines[1].x1|}')"), ["x1_pu"])
+        self.assertEqual(self.offered("x = [b for b in study.buses if b.base|]"), ["base_kv"])
+        self.assertEqual(self.offered("x = [b.base| for b in study.buses.where(area=1) if b.area]"), ["base_kv"])
+        self.assertNotIn("_core", self.offered("study.|"))
+        self.assertIn("_core", self.offered("study._|"))
+        self.assertNotIn("os", self.offered("vale.|"))
+        self.assertIn("view", self.offered("vale.|"))
+
+    def test_names_and_values(self):
+        self.assertEqual(self.offered('study.lines["ckt|"]'), ["LINE_2_3_CKT1", "LINE_2_3_CKT2"])
+        self.assertEqual(self.offered('study.fault("solar|")'), ["SOLAR_138"])
+        self.assertEqual(self.offered('study.lines.add(bus_from="solar|")'), ["SOLAR_138"])
+        self.assertEqual(self.offered('study.loads[1].bus = "solar|"'), ["SOLAR_138"])
+        self.assertIn("AUTO_T2", self.offered('study.power_flow().branches["|"]'))
+        self.assertEqual(self.offered('study.fault(1, type="3|"'), ["3LG", "3L"])
+        self.assertEqual(self.offered('study.buses[1].type = "|"'), ["PQ", "PV", "Slack", "Isolated"])
+        self.assertEqual(self.offered('vale.view.split("|")'), ["beside", "below"])
+        self.assertEqual(self.offered('print("stu|")'), [])
+        self.assertEqual(self.offered("# study.|"), [])
+        self.assertEqual(self.offered("x = 1|"), [])
+
+    def test_arguments(self):
+        self.assertEqual(self.offered("study.fault(1, r_|"), ["r_ohm="])
+        self.assertEqual(self.offered("x = |"), [])
+        self.assertIn("study", self.offered("x = |", forced=True))
+        hint = self.assist.hint(*self.place("study.fault(1, |)"))
+        self.assertEqual((hint["name"], hint["index"], hint["result"]), ("fault", 1, "Fault"))
+        self.assertEqual(hint["parameters"][1], 'type: FaultType = "3LG"')
+        self.assertEqual(self.assist.hint(*self.place("x = 1|")), {})
+
+    def test_help(self):
+        self.assertEqual(self.assist.help(*self.place("study.buses[1].base_|kv")),
+                         {"title": "base_kv: float", "doc": "Nominal line-to-line voltage, kV."})
+        self.assertEqual(self.assist.help(*self.place("study.power_flow().losses|_mw"))["doc"], "Total real power losses, MW.")
+        self.offered("study.power_f|")
+        self.assertIn("Solve the power flow", self.assist.describe(0)["doc"])
+        self.assertEqual(self.assist.definition(*self.place("def g(): pass\ng|()")), {"line": 3})
+        self.assertTrue(self.assist.definition(*self.place("study.fau|lt(1)"))["library"])
+
+    def test_checks(self):
+        def found(code):
+            return [(p["line"], p["column"], p["length"], p["error"]) for p in self.assist.check("import vale\ns = vale.study\n" + code, None)["problems"]]
+        self.assertEqual(found("x = ("), [(3, 4, 1, True)])
+        self.assertEqual(found("é = s.buses[1].nam"), [(3, 15, 3, False)])
+        self.assertEqual(found("s.buses[1].base_kvv = 3"), [(3, 11, 8, False)])
+        self.assertEqual(found("import math\nmath.foo\ns.path.foo\ns.lines[1].x1_pu *= 2\nprint(s.buses[1].name.upper(), s.lines[1].bus_from.name)\n"
+                               "for p in s.sweep(s.buses):\n    print(p.amps, p.at, p.current.a)\nvale.view.show(s.fault(1))\nunknown.thing"), [])
+        self.assertIn("'base_kv'", self.assist.check("import vale\nvale.study.buses[1].base_kvv", None)["problems"][0]["text"])
+
+
 class Solving(unittest.TestCase):
     def test_power_flow_balances(self):
         for name in ("6-bus", "14-bus"):

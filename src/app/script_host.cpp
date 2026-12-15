@@ -1,9 +1,10 @@
 #include "script_host.hpp"
 
+#include "message_pipe.hpp"
+
 #include <QApplication>
 #include <QDir>
 #include <QFileInfo>
-#include <QJsonDocument>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QVersionNumber>
@@ -15,12 +16,6 @@ namespace vale::app {
 namespace {
 
 constexpr int kStopPatience = 1500; // ms before a script that ignores Stop is ended by force
-
-/// The folder that holds the vale package.
-QString package_folder() {
-    const QString chosen = qEnvironmentVariable("VALE_PYTHON_PACKAGE");
-    return chosen.isEmpty() ? QDir(QCoreApplication::applicationDirPath()).filePath("python") : chosen;
-}
 
 } // namespace
 
@@ -39,6 +34,11 @@ ScriptHost::ScriptHost(Document& doc, Answer answer, QObject* parent) : QObject(
 }
 
 ScriptHost::~ScriptHost() { end_process(); }
+
+QString ScriptHost::package_folder() {
+    const QString chosen = qEnvironmentVariable("VALE_PYTHON_PACKAGE");
+    return chosen.isEmpty() ? QDir(QCoreApplication::applicationDirPath()).filePath("python") : chosen;
+}
 
 std::vector<PythonInstall> ScriptHost::installed() {
     struct Found {
@@ -184,26 +184,15 @@ void ScriptHost::stop() {
 }
 
 void ScriptHost::send(const QJsonObject& message) {
-    if (!process_) return;
-    const QByteArray body = QJsonDocument(message).toJson(QJsonDocument::Compact);
-    const auto size = static_cast<quint32>(body.size());
-    char head[4];
-    for (int i = 0; i < 4; ++i) head[i] = static_cast<char>((size >> (8 * i)) & 0xff);
-    process_->write(head, 4);
-    process_->write(body);
+    if (process_) process_->write(message_pipe::pack(message));
 }
 
 void ScriptHost::read() {
     received_ += process_->readAllStandardOutput();
     qsizetype at = 0;
     QProcess* const from = process_;
-    while (received_.size() - at >= 4) {
-        quint32 size = 0;
-        for (int i = 0; i < 4; ++i) size |= static_cast<quint32>(static_cast<unsigned char>(received_[at + i])) << (8 * i);
-        if (received_.size() - at - 4 < static_cast<qsizetype>(size)) break;
-        const auto message = QJsonDocument::fromJson(received_.mid(at + 4, size)).object();
-        at += 4 + static_cast<qsizetype>(size);
-        receive(message);
+    while (const auto message = message_pipe::unpack(received_, at)) {
+        receive(*message);
         if (process_ != from) return; // the message led to another process
     }
     received_.remove(0, at);

@@ -3,6 +3,7 @@
 #include "cases.hpp"
 #include "one_line_scene.hpp"
 #include "panels.hpp"
+#include "script_assist.hpp"
 #include "script_host.hpp"
 #include "scripts_panel.hpp"
 #include "split_view.hpp"
@@ -73,6 +74,7 @@ private:
 
     void build_script_actions();
     void show_script(const QString& file, int line);
+    void add_assist(ScriptTab* tab);
     void run_script();
     void run_selection();
     void update_script_actions();
@@ -93,6 +95,7 @@ private:
     EquipmentList* equipment_;
     CaseList* cases_;
     ScriptHost* host_;
+    AssistHost* assist_;
     ScriptsPanel* scripts_;
     OutputPanel* output_;
     QDockWidget* scripts_dock_;

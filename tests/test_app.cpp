@@ -5,6 +5,7 @@
 #include "../src/app/main_window.hpp"
 #include "../src/app/one_line_scene.hpp"
 #include "../src/app/panels.hpp"
+#include "../src/app/script_assist.hpp"
 #include "../src/app/script_host.hpp"
 #include "../src/app/scripts_panel.hpp"
 #include "../src/app/split_view.hpp"
@@ -928,6 +929,105 @@ private slots:
         QFile f(folder.filePath("a.py"));
         QVERIFY(f.open(QIODevice::ReadOnly));
         QCOMPARE(f.readAll(), QByteArray("y = 1\n"));
+    }
+
+    void completion() {
+        Scripts s;
+        if (!s.python() || !QFile::exists(QDir(ScriptHost::package_folder()).filePath("_libraries/unpacked"))) QSKIP("Completion was not built");
+        s.window.findChild<QDockWidget*>("scripts")->show();
+        s.window.show();
+        s.window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&s.window));
+        ScriptTab* tab = s.window.findChild<ScriptsPanel*>()->new_script(); // import vale, study = vale.study
+        ScriptEditor* e = tab->editor();
+        auto* assist = e->findChild<ScriptAssist*>();
+        e->setFocus();
+        const auto last_line = [e] { return e->toPlainText().section('\n', -1); };
+        const auto wait_for = [assist](const QStringList& wanted) {
+            if (QTest::qWaitFor([&] { return assist->listed() == wanted; }, 20000)) return true;
+            qWarning() << "listed" << assist->listed();
+            return false;
+        };
+
+        QTest::keyClicks(e, "study.fault_c");
+        QVERIFY(QTest::qWaitFor([&] { return e->toPlainText().endsWith("fault_c") && assist->listed() == QStringList{"fault_cases"}; }, 20000));
+        QTest::keyClick(e, Qt::Key_Tab);
+        QCOMPARE(last_line(), QString("study.fault_cases"));
+        QVERIFY(!assist->list_visible());
+        e->undo(); // one step
+        QCOMPARE(last_line(), QString("study.fault_c"));
+
+        // Names in the open study, found by any part of them. The closing quote and bracket stay.
+        e->setPlainText("import vale\nstudy = vale.study\n");
+        e->moveCursor(QTextCursor::End);
+        QTest::keyClicks(e, "study.lines[\"ckt");
+        QVERIFY(wait_for({"LINE_2_3_CKT1", "LINE_2_3_CKT2"}));
+        QTest::keyClick(e, Qt::Key_Down);
+        QTest::keyClick(e, Qt::Key_Return);
+        QCOMPARE(last_line(), QString("study.lines[\"LINE_2_3_CKT2\"]"));
+        // After a change in the window, the new name is offered.
+        Study renamed = s.window.document().study();
+        renamed.network.lines_mut()[0].name = "North tie";
+        s.window.document().commit("Rename", std::move(renamed));
+        e->setPlainText("import vale\nstudy = vale.study\n");
+        e->moveCursor(QTextCursor::End);
+        QTest::keyClicks(e, "study.lines[\"nort");
+        QVERIFY(wait_for({"North tie"}));
+        QTest::keyClick(e, Qt::Key_Escape);
+        QVERIFY(!assist->list_visible());
+
+        // Enter after a complete word is a new line, not a completion.
+        e->setPlainText("import vale\n");
+        e->moveCursor(QTextCursor::End);
+        QTest::keyClicks(e, "vale.view.select");
+        QVERIFY(wait_for({"select", "selected"}));
+        QTest::keyClick(e, Qt::Key_Return);
+        QCOMPARE(e->toPlainText(), QString("import vale\nvale.view.select\n"));
+
+        QTest::keyClicks(e, "vale.study.fault(1, ");
+        QVERIFY(QTest::qWaitFor([&] { return assist->hint_text().contains("<b>type: FaultType"); }, 20000));
+        QTest::keyClick(e, Qt::Key_Escape);
+        QVERIFY(assist->hint_text().isEmpty());
+
+        // Mistakes are underlined, and the marks go away when they are put right.
+        e->setPlainText("import vale\nvale.study.buses[1].base_kvv\n");
+        QVERIFY(QTest::qWaitFor([&] { return e->problem_at(36).contains("'base_kv'"); }, 20000));
+        QVERIFY(e->problem_at(20).isEmpty());
+        e->setPlainText("import vale\nvale.study.buses[1].base_kv\n");
+        QTest::qWait(1200);
+        QVERIFY(e->problem_at(36).isEmpty());
+
+        // Go to a definition in this script, then one in vale, which opens for reading only.
+        e->setPlainText("import vale\ndef mine(): pass\nmine()\nvale.study.copy()\n");
+        e->go_to_line(3);
+        e->moveCursor(QTextCursor::StartOfLine);
+        QTest::keyClick(e, Qt::Key_F12);
+        QVERIFY(QTest::qWaitFor([&] { return e->textCursor().blockNumber() == 1; }, 20000));
+        e->go_to_line(4);
+        QTextCursor c = e->textCursor();
+        c.setPosition(e->document()->findBlockByNumber(3).position() + 12);
+        e->setTextCursor(c);
+        QTest::keyClick(e, Qt::Key_F12);
+        auto* panel = s.window.findChild<ScriptsPanel*>();
+        QVERIFY(QTest::qWaitFor([&] { return panel->current() != tab; }, 20000));
+        QCOMPARE(panel->current()->title(), QString("_study.py"));
+        QVERIFY(panel->current()->editor()->isReadOnly());
+        const QString source = panel->current()->editor()->toPlainText();
+        QTest::keyClicks(panel->current()->editor(), "x(");
+        QTest::keyClick(panel->current()->editor(), Qt::Key_Return);
+        QCOMPARE(panel->current()->editor()->toPlainText(), source);
+
+        // The console knows what the script defined.
+        panel->close(panel->current());
+        auto* console = s.window.findChild<OutputPanel*>()->console();
+        s.window.findChild<QDockWidget*>("output")->show();
+        console->setFocus();
+        QTest::keyClicks(console, "min");
+        auto* help = console->findChild<ScriptAssist*>();
+        QVERIFY(QTest::qWaitFor([&] { return help->listed() == QStringList({"min", "mine"}); }, 20000));
+        QTest::keyClick(console, Qt::Key_Down);
+        QTest::keyClick(console, Qt::Key_Tab);
+        QCOMPARE(console->toPlainText(), QString("mine"));
     }
 
     void renumbering_a_bus() {

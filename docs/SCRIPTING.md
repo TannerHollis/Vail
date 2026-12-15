@@ -1,7 +1,7 @@
 # Python scripting in Vale: plan
 
-**Built so far: stages 1 to 3: the Python module, saved cases, and running scripts in the window.** The rest is still a
-plan. Goal: anything that can be done by hand in Vale can be done from a Python script, written and
+**Built so far: stages 1 to 4: the Python module, saved cases, running scripts in the window, and completion.** The
+rest is still a plan. Goal: anything that can be done by hand in Vale can be done from a Python script, written and
 run inside the application, with completion, plots and data output.
 
 ## What it must do
@@ -141,8 +141,8 @@ Scripts open as tabs beside the diagram, so the two can be seen together.
 - Output panel for text, and a Plots panel where each figure can be zoomed, copied and saved
 - A debugger with breakpoints, after the rest is solid
 
-Working now: everything in the first item, Run, Run Selection, Stop, the console, the output panel and clickable
-tracebacks. The line where a script failed is marked. The other items belong to stages 4 to 6.
+Working now: everything except the Plots panel and the debugger, which belong to stages 5 and 6. The line where a script
+failed is marked too.
 
 | Keys | |
 | --- | --- |
@@ -150,8 +150,26 @@ tracebacks. The line where a script failed is marked. The other items belong to 
 | Ctrl+. | Stop |
 | Ctrl+F, Ctrl+H, Ctrl+G, F3 | Find, replace, go to line, find next |
 | Ctrl+/ | Comment or uncomment |
+| Ctrl+Space, Ctrl+Shift+Space | Show completions, show the parameters of this call |
+| F12 or Ctrl+click | Go to definition |
 | Ctrl+S | Save the script being edited, otherwise the study |
 | Ctrl+mouse wheel | Text size |
+
+### How completion works
+
+`python/vale/_assist.py` runs in a Python process of its own. It reads scripts and never runs them. Jedi supplies what
+follows from the code; Vale adds what Jedi cannot know:
+
+- the names in the open study, wherever a name is accepted: `study.lines["`, `study.fault("`, `load.bus = "`
+- the values a parameter or property takes: fault types, solution methods, bus types
+- completion inside f-strings and in `[b for b in study.buses if b.`
+- descriptions of properties, from the same text that help shows
+- a check for properties that vale equipment and results do not have. It says nothing where the type is not certain
+
+Not understood yet: what `b` is in `key=lambda b: b.`, and the keywords of `where()`.
+
+Jedi 0.20.2 and parso 0.8.8 are in `third_party/python`, both MIT licensed. The build unpacks them beside the programs,
+and scripts do not see them.
 
 The editor is adapted from the script editor in mgui Studio and built on Qt's own text widget. QScintilla, the ready-made alternative, is GPL or paid.
 
@@ -172,7 +190,7 @@ Each stage is usable and tested before the next one starts.
    Not in it yet: relays (stage 6) and open-conductor faults.
 2. **Cases. Done.** Named power flow and fault cases in the core, in the study file, in the window, and in Python.
 3. **Run scripts in Vale. Done.** Editor tabs, Run and Stop, output, the live connection, undo, selection and zoom.
-4. **Completion.** Type information, Jedi, parameter hints, hover help, live study names, error underlining.
+4. **Completion. Done.** Type information, Jedi, parameter hints, hover help, live study names, error underlining.
 5. **Plots and data.** Plots panel, table viewer, CSV and Excel output, ready-made plots for profiles and sweeps.
 6. **Later.** Debugger, coordination curves and relay settings from Python, a script library, scripts as menu commands.
 

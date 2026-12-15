@@ -78,9 +78,17 @@ if(VALE_BUILD_PYTHON)
         )
         # Keep a complete, importable package next to the programs.
         file(GLOB VALE_PYTHON_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/python/vale/*.py" "${CMAKE_CURRENT_SOURCE_DIR}/python/vale/py.typed")
+        # What completion in the script editor needs.
+        file(GLOB VALE_PYTHON_LIBRARIES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/python/*")
+        add_custom_command(
+            OUTPUT "${CMAKE_BINARY_DIR}/$<CONFIG>/python/_libraries/unpacked"
+            COMMAND "${CMAKE_COMMAND}" "-DFROM=${CMAKE_CURRENT_SOURCE_DIR}/third_party/python"
+                    "-DTO=${CMAKE_BINARY_DIR}/$<CONFIG>/python/_libraries" -P "${CMAKE_CURRENT_SOURCE_DIR}/third_party/python/unpack.cmake"
+            DEPENDS ${VALE_PYTHON_LIBRARIES}
+        )
         add_custom_target(vale_python_package ALL
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${VALE_PYTHON_SOURCES} "$<TARGET_FILE_DIR:vale_python>"
-            DEPENDS vale_python
+            DEPENDS vale_python "${CMAKE_BINARY_DIR}/$<CONFIG>/python/_libraries/unpacked"
         )
     else()
         message(WARNING "Python 3.10 or later not found (or CMake is older than 3.26); skipping the Python module")
@@ -110,6 +118,8 @@ if(VALE_BUILD_APP)
             src/app/equipment_dialog.cpp src/app/equipment_dialog.hpp
             src/app/main_window.cpp src/app/main_window.hpp
             src/app/panels.cpp src/app/panels.hpp
+            src/app/message_pipe.hpp
+            src/app/script_assist.cpp src/app/script_assist.hpp
             src/app/script_editor.cpp src/app/script_editor.hpp
             src/app/script_host.cpp src/app/script_host.hpp
             src/app/scripts_panel.cpp src/app/scripts_panel.hpp

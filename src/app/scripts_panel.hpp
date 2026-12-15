@@ -73,6 +73,7 @@ public:
 
 signals:
     void current_changed();
+    void added(vale::app::ScriptTab* tab);
     void run_requested();
     void run_selection_requested();
 

@@ -180,6 +180,7 @@ void ScriptsPanel::add(ScriptTab* tab) {
     empty_->hide();
     tabs_->setCurrentWidget(tab);
     tab->editor()->setFocus();
+    emit added(tab);
     emit current_changed();
 }
 

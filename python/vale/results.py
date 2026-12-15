@@ -141,9 +141,13 @@ class BusFlow:
     kv: float
     """Line-to-line voltage, kV."""
     generation_mw: float
+    """Real power generated at the bus, MW."""
     generation_mvar: float
+    """Reactive power generated at the bus, Mvar."""
     load_mw: float
+    """Real power used at the bus, MW."""
     load_mvar: float
+    """Reactive power used at the bus, Mvar."""
 
     @property
     def voltage(self) -> complex:
@@ -218,16 +222,27 @@ class PowerFlow:
     converged: bool
     """False means no solution was found. The other numbers are then only the last attempt."""
     iterations: int
+    """Iterations it took."""
     tap_changes: int
+    """Adjustments made by automatic tap changers."""
     mismatch_mw: float
+    """Largest real power error left at any bus, MW."""
     mismatch_mvar: float
+    """Largest reactive power error left at any bus, Mvar."""
     generation_mw: float
+    """Total generation, MW."""
     generation_mvar: float
+    """Total reactive generation, Mvar."""
     load_mw: float
+    """Total load, MW."""
     load_mvar: float
+    """Total reactive load, Mvar."""
     losses_mw: float
+    """Total real power losses, MW."""
     buses: Results[BusFlow]
+    """Voltage, generation and load at each bus."""
     branches: Results[BranchFlow]
+    """Flow in each line and transformer."""
     _asked: Asked | None = field(default=None, compare=False, kw_only=True)
 
     def bus_table(self) -> Table:
@@ -258,9 +273,11 @@ class FaultPoint:
     place: str
     """The same place, as text."""
     type: str
+    """Type of fault, with its phases."""
     outage: str
     """What was out of service for this fault, or nothing."""
     base_kv: float
+    """Nominal line-to-line voltage at the fault, kV."""
     current: Phasors
     """Current into the fault, amps."""
     voltage: Phasors
@@ -308,6 +325,7 @@ class BusFault:
     id: int
     name: str
     base_kv: float
+    """Nominal line-to-line voltage, kV."""
     voltage: Phasors
     """Voltage to ground, per unit."""
 
@@ -354,7 +372,9 @@ class Fault(FaultPoint):
     """A fault, with the voltages and currents it causes in the whole study."""
 
     buses: Results[BusFault]
+    """Voltage at each bus."""
     branches: Results[BranchFault]
+    """Current in each line and transformer."""
     sources: Results[SourceFault]
     """Generators and inverters. Empty when the fault starts from a power flow."""
 

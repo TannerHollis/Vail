@@ -4,6 +4,8 @@
 #include <QTextDocument>
 #include <QWidget>
 
+#include <vector>
+
 class QLabel;
 class QLineEdit;
 class QToolButton;
@@ -15,6 +17,14 @@ void use_code_font(QPlainTextEdit* edit);
 
 /// Colors Python in an editor, following the theme.
 void highlight_python(QTextDocument* document);
+
+/// A mistake in a script, between two positions in its text.
+struct ScriptProblem {
+    int from;
+    int to;
+    QString text;
+    bool error; // false for something that only looks wrong
+};
 
 /// An editor for Python: line numbers, automatic indentation, and brackets and quotes that close themselves.
 /// Adapted from ScriptEdit in mgui Studio, which came from CodeBlockTextEdit in LogicElementsUI.
@@ -29,6 +39,10 @@ public:
     /// Mark the line where the script failed, until the text changes. 0 removes the mark.
     void set_error_line(int line);
     [[nodiscard]] int error_line() const { return error_line_; }
+    /// Underline mistakes found while typing. The marks move with the text.
+    void set_problems(const std::vector<ScriptProblem>& problems);
+    /// What is wrong at a position, or nothing.
+    [[nodiscard]] QString problem_at(int position) const;
     /// Put # before every selected line, or take it away if they all have one.
     void toggle_comment();
 
@@ -68,6 +82,14 @@ private:
 
     QWidget* gutter_;
     int error_line_{0};
+    struct Problem {
+        QTextCursor where;
+        QString text;
+        bool error;
+    };
+    /// Nothing is marked while the cursor is on it: it may not be finished.
+    [[nodiscard]] bool shown(const Problem& p) const;
+    std::vector<Problem> problems_;
 };
 
 /// Find, replace and go to line, above an editor. Ctrl+F, Ctrl+H, Ctrl+G and F3 in the editor use it.

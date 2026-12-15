@@ -146,6 +146,7 @@ MainWindow::~MainWindow() {
     doc_.undo_stack().disconnect(this);
     doc_.disconnect(this);
     delete host_; // ends any script first
+    delete assist_;
     delete split_;
     delete scene_;
 }
@@ -174,6 +175,7 @@ void MainWindow::build_panels() {
     connect(cases_, &CaseList::delete_requested, this, &MainWindow::delete_case);
 
     host_ = new ScriptHost(doc_, [this](const QJsonObject& request) { return answer_script(request); }, this);
+    assist_ = new AssistHost(doc_, this);
     scripts_ = new ScriptsPanel;
     output_ = new OutputPanel;
     scripts_->setMinimumWidth(300);
@@ -902,6 +904,16 @@ void MainWindow::build_script_actions() {
     connect(scripts_, &ScriptsPanel::current_changed, this, &MainWindow::update_script_actions);
     connect(scripts_, &ScriptsPanel::run_requested, this, &MainWindow::run_script);
     connect(scripts_, &ScriptsPanel::run_selection_requested, this, &MainWindow::run_selection);
+    connect(scripts_, &ScriptsPanel::added, this, &MainWindow::add_assist);
+    // The console carries on from the script, so that is what it is completed from.
+    auto* console = new ScriptAssist(output_->console(), *assist_, [this] {
+        const ScriptTab* tab = scripts_->current();
+        return tab ? ScriptAssist::Context{tab->editor()->toPlainText() + "\n", tab->path()} : ScriptAssist::Context{"import vale\n", {}};
+    });
+    connect(console, &ScriptAssist::definition_found, this, [this](const QString& file, int line, bool) {
+        if (!file.isEmpty()) show_script(file, line);
+        else if (scripts_->current()) show_script(scripts_->current()->python_name(), line);
+    });
     connect(output_, &OutputPanel::entered, this, [this](const QString& code) { host_->run_more("<console>", code); });
     connect(output_, &OutputPanel::location_chosen, this, &MainWindow::show_script);
     connect(host_, &ScriptHost::started, this, [this] {
@@ -947,6 +959,16 @@ void MainWindow::update_script_actions() {
     output_->set_running(running);
 }
 
+void MainWindow::add_assist(ScriptTab* tab) {
+    assist_->warm_up();
+    auto* assist = new ScriptAssist(tab->editor(), *assist_, [tab] { return ScriptAssist::Context{{}, tab->path()}; });
+    connect(assist, &ScriptAssist::definition_found, this, [this, tab](const QString& file, int line, bool library) {
+        const bool open = file.isEmpty() || scripts_->find(QDir::toNativeSeparators(file));
+        show_script(file.isEmpty() ? tab->python_name() : QDir::toNativeSeparators(file), line);
+        if (library && !open && scripts_->current() != tab) scripts_->current()->editor()->setReadOnly(true);
+    });
+}
+
 void MainWindow::list_pythons() {
     python_menu_->clear();
     const QString current = ScriptHost::python();
@@ -957,7 +979,10 @@ void MainWindow::list_pythons() {
         a->setChecked(path.compare(current, Qt::CaseInsensitive) == 0);
         a->setToolTip(path);
         listed = listed || a->isChecked();
-        connect(a, &QAction::triggered, this, [path] { ScriptHost::choose(path); });
+        connect(a, &QAction::triggered, this, [this, path] {
+            ScriptHost::choose(path);
+            assist_->restart();
+        });
     };
     for (const auto& p : ScriptHost::installed()) add(p.name, p.path);
     if (!listed && !current.isEmpty()) add(QDir::toNativeSeparators(current), current);
@@ -968,7 +993,9 @@ void MainWindow::list_pythons() {
 #else
         const QString path = QFileDialog::getOpenFileName(this, tr("Choose Python"));
 #endif
-        if (!path.isEmpty()) ScriptHost::choose(QDir::toNativeSeparators(path));
+        if (path.isEmpty()) return;
+        ScriptHost::choose(QDir::toNativeSeparators(path));
+        assist_->restart();
     });
 }
 

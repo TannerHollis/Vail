@@ -41,6 +41,7 @@ struct ScriptColors {
     QColor comment;
     QColor definition;
     QColor error;
+    QColor warning;
 };
 
 struct Theme {

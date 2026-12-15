@@ -218,10 +218,13 @@ void ScriptEditor::paint_gutter(QPaintEvent* event) {
         const int top = qRound(blockBoundingGeometry(b).translated(contentOffset()).top());
         if (top > event->rect().bottom()) break;
         const bool failed = b.blockNumber() + 1 == error_line_;
-        if (failed) {
+        const auto problem = std::find_if(problems_.begin(), problems_.end(), [this, &b](const Problem& x) {
+            return shown(x) && b.contains(x.where.selectionStart());
+        });
+        if (failed || problem != problems_.end()) {
             p.setRenderHint(QPainter::Antialiasing);
             p.setPen(Qt::NoPen);
-            p.setBrush(t.script.error);
+            p.setBrush(failed || problem->error ? t.script.error : t.script.warning);
             p.drawEllipse(QPointF(8.0, top + 0.5 * height), 3.0, 3.0);
         }
         p.setPen(failed ? t.script.error : b.blockNumber() == current ? t.text : t.script.line_number);
@@ -251,6 +254,32 @@ void ScriptEditor::set_error_line(int line) {
         ensureCursorVisible();
     }
     update_marks();
+}
+
+void ScriptEditor::set_problems(const std::vector<ScriptProblem>& problems) {
+    problems_.clear();
+    for (const ScriptProblem& p : problems) {
+        QTextCursor where(document());
+        const int last = document()->characterCount() - 1;
+        where.setPosition(std::clamp(p.from, 0, last));
+        where.setPosition(std::clamp(p.to, 0, last), QTextCursor::KeepAnchor);
+        // At the end of a line there is nothing to underline, so take the character before.
+        if (!where.hasSelection()) where.movePosition(QTextCursor::Left, QTextCursor::KeepAnchor);
+        problems_.push_back({where, p.text, p.error});
+    }
+    update_marks();
+}
+
+bool ScriptEditor::shown(const Problem& p) const {
+    const int at = textCursor().position();
+    return p.where.hasSelection() && (at < p.where.selectionStart() || at > p.where.selectionEnd());
+}
+
+QString ScriptEditor::problem_at(int position) const {
+    for (const Problem& p : problems_) {
+        if (p.where.hasSelection() && p.where.selectionStart() <= position && position <= p.where.selectionEnd()) return p.text;
+    }
+    return {};
 }
 
 void ScriptEditor::update_marks() {
@@ -283,6 +312,14 @@ void ScriptEditor::update_marks() {
         failed.cursor.setPosition(b.position() + static_cast<int>(indentation(b.text()).size()));
         failed.cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
         marks << failed;
+    }
+    for (const Problem& p : problems_) {
+        if (!shown(p)) continue;
+        QTextEdit::ExtraSelection mark;
+        mark.format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
+        mark.format.setUnderlineColor(p.error ? c.error : c.warning);
+        mark.cursor = p.where;
+        marks << mark;
     }
     setExtraSelections(marks);
     gutter_->update();
@@ -341,6 +378,9 @@ void ScriptEditor::keyPressEvent(QKeyEvent* event) {
             case Qt::Key_Slash: toggle_comment(); return;
             default: break;
         }
+    } else if (isReadOnly() && event->key() != Qt::Key_F3 && event->key() != Qt::Key_Escape) {
+        QPlainTextEdit::keyPressEvent(event);
+        return;
     } else {
         switch (event->key()) {
             case Qt::Key_F3: emit find_next_requested(event->modifiers() & Qt::ShiftModifier); return;
@@ -439,6 +479,7 @@ void ScriptEditor::unindent() {
 }
 
 void ScriptEditor::toggle_comment() {
+    if (isReadOnly()) return;
     const auto [first, last] = selected_blocks();
     qsizetype depth = 1000;
     bool all = true;
@@ -677,7 +718,7 @@ void FindBar::update_count() {
 bool FindBar::replace_one() {
     QTextCursor c = editor_->textCursor();
     const auto sensitivity = match_case_->isChecked() ? Qt::CaseSensitive : Qt::CaseInsensitive;
-    const bool on_match = !find_->text().isEmpty() && c.selectedText().compare(find_->text(), sensitivity) == 0;
+    const bool on_match = !editor_->isReadOnly() && !find_->text().isEmpty() && c.selectedText().compare(find_->text(), sensitivity) == 0;
     if (on_match) {
         c.insertText(replace_->text());
         editor_->setTextCursor(c);
@@ -687,7 +728,7 @@ bool FindBar::replace_one() {
 }
 
 int FindBar::replace_all() {
-    if (find_->text().isEmpty()) return 0;
+    if (find_->text().isEmpty() || editor_->isReadOnly()) return 0;
     QTextCursor edit(editor_->document());
     edit.beginEditBlock();
     int n = 0;

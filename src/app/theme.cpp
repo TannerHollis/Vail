@@ -31,10 +31,10 @@ ScriptColors script_colors(const Theme& t) {
     const QColor background = t.dark ? t.window.darker(112) : t.surface;
     if (t.dark) {
         return {background, t.window.lighter(116), QColor("#7d8590"), QColor("#4b5666"), QColor("#569cd6"), QColor("#dcdcaa"), QColor("#ce9178"),
-                QColor("#b5cea8"), QColor("#6a9955"), QColor("#4ec9b0"), QColor("#f14c4c")};
+                QColor("#b5cea8"), QColor("#6a9955"), QColor("#4ec9b0"), QColor("#f14c4c"), QColor("#cca700")};
     }
     return {background, QColor("#f1f4f9"), QColor("#6e7681"), QColor("#c8d6ea"), QColor("#0000ff"), QColor("#795e26"), QColor("#a31515"),
-            QColor("#098658"), QColor("#008000"), QColor("#267f99"), QColor("#c72e2e")};
+            QColor("#098658"), QColor("#008000"), QColor("#267f99"), QColor("#c72e2e"), QColor("#946b00")};
 }
 
 DiagramColors dark_diagram(const char* canvas, const char* grid, const char* text, const char* accent) {
