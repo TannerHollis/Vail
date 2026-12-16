@@ -9,6 +9,7 @@ from ._base import (BranchBase, BusBase, Collection, DifferentialBase, DistanceZ
 
 BusType = Literal["PQ", "PV", "Slack", "Isolated"]
 Connection = Literal["wye-grounded", "wye", "delta-lagging", "delta-leading", "auto"]
+Metal = Literal["aluminum", "copper"]
 Curve = Literal["U1", "U2", "U3", "U4", "U5", "C1", "C2", "C3", "C4", "C5", "IEEE moderately inverse", "IEEE very inverse",
                 "IEEE extremely inverse", "CO2", "CO8", "CO9", "definite time", "table", "equation", "fast fuse", "slow fuse", "CO8 (older study)"]
 Quantity = Literal["phase", "3I0", "3I2", "I1"]
@@ -794,7 +795,7 @@ class Line(LineBase):
 
     __slots__ = ()
     kind = "line"
-    _fields = ('name', 'ckt', 'bus_from', 'bus_to', 'r1_pu', 'x1_pu', 'b1_pu', 'r2_pu', 'x2_pu', 'b2_pu', 'r0_pu', 'x0_pu', 'b0_pu', 'length_miles', 'long_line_correction', 'rate_a_mva', 'rate_b_mva', 'rate_c_mva', 'breaker_from_closed', 'breaker_to_closed', 'in_service', 'graphic')
+    _fields = ('name', 'ckt', 'bus_from', 'bus_to', 'r1_pu', 'x1_pu', 'b1_pu', 'r2_pu', 'x2_pu', 'b2_pu', 'r0_pu', 'x0_pu', 'b0_pu', 'length_miles', 'long_line_correction', 'rate_a_mva', 'rate_b_mva', 'rate_c_mva', 'conductor_metal', 'conductor_kcmil', 'conductors_per_phase', 'conductor_start_c', 'conductor_limit_c', 'breaker_from_closed', 'breaker_to_closed', 'in_service', 'graphic')
 
     @property
     def name(self) -> str:
@@ -959,6 +960,51 @@ class Line(LineBase):
         self._set("rate_c_mva", value)
 
     @property
+    def conductor_metal(self) -> Metal:
+        """Metal that carries the current. Use aluminum for a conductor with a steel core."""
+        return self._get("conductor_metal")
+
+    @conductor_metal.setter
+    def conductor_metal(self, value: Metal) -> None:
+        self._set("conductor_metal", value)
+
+    @property
+    def conductor_kcmil(self) -> float:
+        """Size of one conductor, kcmil, without any steel. 0 means it has not been entered yet."""
+        return self._get("conductor_kcmil")
+
+    @conductor_kcmil.setter
+    def conductor_kcmil(self, value: float) -> None:
+        self._set("conductor_kcmil", value)
+
+    @property
+    def conductors_per_phase(self) -> int:
+        """Number of conductors in each phase."""
+        return self._get("conductors_per_phase")
+
+    @conductors_per_phase.setter
+    def conductors_per_phase(self, value: int) -> None:
+        self._set("conductors_per_phase", value)
+
+    @property
+    def conductor_start_c(self) -> float:
+        """Temperature of the conductor before a fault, degrees Celsius."""
+        return self._get("conductor_start_c")
+
+    @conductor_start_c.setter
+    def conductor_start_c(self, value: float) -> None:
+        self._set("conductor_start_c", value)
+
+    @property
+    def conductor_limit_c(self) -> float:
+        """Highest temperature allowed during a fault, degrees Celsius."""
+        return self._get("conductor_limit_c")
+
+    @conductor_limit_c.setter
+    def conductor_limit_c(self, value: float) -> None:
+        self._set("conductor_limit_c", value)
+
+    @property
     def breaker_from_closed(self) -> tuple[bool, bool, bool]:
         """Breaker poles A, B and C at the start: True is closed."""
         return self._get("breaker_from_closed")
@@ -1020,12 +1066,17 @@ class Lines(Collection[Line]):
             rate_a_mva: float | None = None,
             rate_b_mva: float | None = None,
             rate_c_mva: float | None = None,
+            conductor_metal: Metal | None = None,
+            conductor_kcmil: float | None = None,
+            conductors_per_phase: int | None = None,
+            conductor_start_c: float | None = None,
+            conductor_limit_c: float | None = None,
             breaker_from_closed: tuple[bool, bool, bool] | None = None,
             breaker_to_closed: tuple[bool, bool, bool] | None = None,
             in_service: bool | None = None,
             graphic: dict | None = None) -> Line:
         """Add a Line and return it. Anything left out keeps its usual starting value."""
-        return self._add({"id": id, "bus_from": bus_from, "bus_to": bus_to, "name": name, "ckt": ckt, "r1_pu": r1_pu, "x1_pu": x1_pu, "b1_pu": b1_pu, "r2_pu": r2_pu, "x2_pu": x2_pu, "b2_pu": b2_pu, "r0_pu": r0_pu, "x0_pu": x0_pu, "b0_pu": b0_pu, "length_miles": length_miles, "long_line_correction": long_line_correction, "rate_a_mva": rate_a_mva, "rate_b_mva": rate_b_mva, "rate_c_mva": rate_c_mva, "breaker_from_closed": breaker_from_closed, "breaker_to_closed": breaker_to_closed, "in_service": in_service, "graphic": graphic})
+        return self._add({"id": id, "bus_from": bus_from, "bus_to": bus_to, "name": name, "ckt": ckt, "r1_pu": r1_pu, "x1_pu": x1_pu, "b1_pu": b1_pu, "r2_pu": r2_pu, "x2_pu": x2_pu, "b2_pu": b2_pu, "r0_pu": r0_pu, "x0_pu": x0_pu, "b0_pu": b0_pu, "length_miles": length_miles, "long_line_correction": long_line_correction, "rate_a_mva": rate_a_mva, "rate_b_mva": rate_b_mva, "rate_c_mva": rate_c_mva, "conductor_metal": conductor_metal, "conductor_kcmil": conductor_kcmil, "conductors_per_phase": conductors_per_phase, "conductor_start_c": conductor_start_c, "conductor_limit_c": conductor_limit_c, "breaker_from_closed": breaker_from_closed, "breaker_to_closed": breaker_to_closed, "in_service": in_service, "graphic": graphic})
 
 
 class Transformer(BranchBase):
@@ -1033,7 +1084,7 @@ class Transformer(BranchBase):
 
     __slots__ = ()
     kind = "transformer"
-    _fields = ('name', 'ckt', 'bus_primary', 'bus_secondary', 'r1_pu', 'x1_pu', 'r0_pu', 'x0_pu', 'g_mag_pu', 'b_mag_pu', 'conn_primary', 'conn_secondary', 'rg_primary_pu', 'xg_primary_pu', 'rg_secondary_pu', 'xg_secondary_pu', 'has_buried_tertiary_delta', 'r0_tertiary_pu', 'x0_tertiary_pu', 'tap_primary_pu', 'tap_secondary_pu', 'phase_shift_deg', 'ultc_enabled', 'controlled_bus', 'v_target_pu', 'v_deadband_pu', 'tap_min_pu', 'tap_max_pu', 'tap_step_pu', 'rate_a_mva', 'mva_base', 'in_service', 'graphic')
+    _fields = ('name', 'ckt', 'bus_primary', 'bus_secondary', 'r1_pu', 'x1_pu', 'r0_pu', 'x0_pu', 'g_mag_pu', 'b_mag_pu', 'conn_primary', 'conn_secondary', 'rg_primary_pu', 'xg_primary_pu', 'rg_secondary_pu', 'xg_secondary_pu', 'has_buried_tertiary_delta', 'r0_tertiary_pu', 'x0_tertiary_pu', 'tap_primary_pu', 'tap_secondary_pu', 'phase_shift_deg', 'ultc_enabled', 'controlled_bus', 'v_target_pu', 'v_deadband_pu', 'tap_min_pu', 'tap_max_pu', 'tap_step_pu', 'rate_a_mva', 'self_cooled_mva', 'frequent_faults', 'mva_base', 'in_service', 'graphic')
 
     @property
     def name(self) -> str:
@@ -1306,6 +1357,24 @@ class Transformer(BranchBase):
         self._set("rate_a_mva", value)
 
     @property
+    def self_cooled_mva(self) -> float:
+        """Three-phase rating at the lowest cooling stage, MVA, for the damage curve. 0 means it has not been entered yet."""
+        return self._get("self_cooled_mva")
+
+    @self_cooled_mva.setter
+    def self_cooled_mva(self, value: float) -> None:
+        self._set("self_cooled_mva", value)
+
+    @property
+    def frequent_faults(self) -> bool:
+        """True when through faults are frequent, so that mechanical damage counts from 0.5 to 30 MVA."""
+        return self._get("frequent_faults")
+
+    @frequent_faults.setter
+    def frequent_faults(self, value: bool) -> None:
+        self._set("frequent_faults", value)
+
+    @property
     def mva_base(self) -> float:
         """Nameplate MVA used for data entry. The impedances here stay on the system base."""
         return self._get("mva_base")
@@ -1370,11 +1439,13 @@ class Transformers(Collection[Transformer]):
             tap_max_pu: float | None = None,
             tap_step_pu: float | None = None,
             rate_a_mva: float | None = None,
+            self_cooled_mva: float | None = None,
+            frequent_faults: bool | None = None,
             mva_base: float | None = None,
             in_service: bool | None = None,
             graphic: dict | None = None) -> Transformer:
         """Add a Transformer and return it. Anything left out keeps its usual starting value."""
-        return self._add({"id": id, "bus_primary": bus_primary, "bus_secondary": bus_secondary, "name": name, "ckt": ckt, "r1_pu": r1_pu, "x1_pu": x1_pu, "r0_pu": r0_pu, "x0_pu": x0_pu, "g_mag_pu": g_mag_pu, "b_mag_pu": b_mag_pu, "conn_primary": conn_primary, "conn_secondary": conn_secondary, "rg_primary_pu": rg_primary_pu, "xg_primary_pu": xg_primary_pu, "rg_secondary_pu": rg_secondary_pu, "xg_secondary_pu": xg_secondary_pu, "has_buried_tertiary_delta": has_buried_tertiary_delta, "r0_tertiary_pu": r0_tertiary_pu, "x0_tertiary_pu": x0_tertiary_pu, "tap_primary_pu": tap_primary_pu, "tap_secondary_pu": tap_secondary_pu, "phase_shift_deg": phase_shift_deg, "ultc_enabled": ultc_enabled, "controlled_bus": controlled_bus, "v_target_pu": v_target_pu, "v_deadband_pu": v_deadband_pu, "tap_min_pu": tap_min_pu, "tap_max_pu": tap_max_pu, "tap_step_pu": tap_step_pu, "rate_a_mva": rate_a_mva, "mva_base": mva_base, "in_service": in_service, "graphic": graphic})
+        return self._add({"id": id, "bus_primary": bus_primary, "bus_secondary": bus_secondary, "name": name, "ckt": ckt, "r1_pu": r1_pu, "x1_pu": x1_pu, "r0_pu": r0_pu, "x0_pu": x0_pu, "g_mag_pu": g_mag_pu, "b_mag_pu": b_mag_pu, "conn_primary": conn_primary, "conn_secondary": conn_secondary, "rg_primary_pu": rg_primary_pu, "xg_primary_pu": xg_primary_pu, "rg_secondary_pu": rg_secondary_pu, "xg_secondary_pu": xg_secondary_pu, "has_buried_tertiary_delta": has_buried_tertiary_delta, "r0_tertiary_pu": r0_tertiary_pu, "x0_tertiary_pu": x0_tertiary_pu, "tap_primary_pu": tap_primary_pu, "tap_secondary_pu": tap_secondary_pu, "phase_shift_deg": phase_shift_deg, "ultc_enabled": ultc_enabled, "controlled_bus": controlled_bus, "v_target_pu": v_target_pu, "v_deadband_pu": v_deadband_pu, "tap_min_pu": tap_min_pu, "tap_max_pu": tap_max_pu, "tap_step_pu": tap_step_pu, "rate_a_mva": rate_a_mva, "self_cooled_mva": self_cooled_mva, "frequent_faults": frequent_faults, "mva_base": mva_base, "in_service": in_service, "graphic": graphic})
 
 
 class Transformer3(Equipment):

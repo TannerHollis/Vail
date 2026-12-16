@@ -5,7 +5,7 @@ from __future__ import annotations
 import itertools
 from typing import TYPE_CHECKING, Any
 
-from ._base import overcurrent_elements
+from ._base import BranchBase, overcurrent_elements
 from ._core import StudyError
 
 if TYPE_CHECKING:
@@ -209,12 +209,17 @@ def sweep(points: Sweep, x: str | None, y: str) -> Any:
 
 
 def curves(study: Study, elements: Any, fault: Fault | None, base_kv: float | None) -> Any:
-    chosen = overcurrent_elements(study, elements)
-    if not chosen:
-        raise StudyError("There are no overcurrent elements to plot.")
+    items = list(elements) if isinstance(elements, (list, tuple, set)) else [elements]
+    branches = [b for b in items if isinstance(b, BranchBase)]
+    if any(b.study is not study for b in branches):
+        raise StudyError("This line or transformer belongs to another study.")
+    chosen = overcurrent_elements(study, [i for i in items if not isinstance(i, BranchBase)])
+    if not chosen and not branches:
+        raise StudyError("There are no curves to plot.")
     if len(chosen) > len(_COLORS):
         raise StudyError(f"A plot of {len(chosen)} curves cannot be read. Choose up to {len(_COLORS)}.")
-    base = base_kv or chosen[0].relay.bus.base_kv
+    damage = [(b, *b._damage()) for b in branches]
+    base = base_kv or (chosen[0].relay.bus.base_kv if chosen else damage[0][2])
     drawn = []
     for e in chosen:
         scale = e.relay.bus.base_kv / base  # the same power is fewer amps at a higher voltage
@@ -229,7 +234,7 @@ def curves(study: Study, elements: Any, fault: Fault | None, base_kv: float | No
     plt = _pyplot()
     with plt.rc_context(_STYLE):
         _, ax = plt.subplots(figsize=(7.4, 7.0))
-        starts = [points[0][0] for _, points, _, _ in drawn]
+        starts = [points[0][0] for _, points, _, _ in drawn] or [points[0][0] * kv / base for _, points, kv, _ in damage]
         currents = [seen.amps * scale for _, _, seen, scale in drawn if seen is not None and seen.amps]
         ax.set(xscale="log", yscale="log", ylim=(0.01, 1000.0), xlim=(0.5 * min([*starts, *(a for a in currents if a > 0.1 * min(starts))]),
                                                                        max(20.0 * max(starts), 1.5 * max(currents, default=0.0))))
@@ -247,6 +252,21 @@ def curves(study: Study, elements: Any, fault: Fault | None, base_kv: float | No
             if time is not None:
                 ax.plot([seen.amps * scale], [time], linestyle="", marker=_MARKERS[n], markersize=8, color=_COLORS[n], markeredgecolor="white",  # type: ignore[union-attr, operator]
                         markeredgewidth=1.2, zorder=4)
+        for style, (b, points, kv, shift) in zip(itertools.cycle(("-", (0, (6, 2)), (0, (2, 1.5)))), damage):
+            amps = _branch_amps(b, kv, fault)
+            time = None if amps is None else b.damage_time(amps)
+            label = f"{b} damage" + ("" if fault is None else "  not reached" if time is None else f"  {time:.3f} s")
+            ax.plot([a * kv / base for a, _ in points], [t for _, t in points], color=_TEXT, linewidth=2.4, linestyle=style, zorder=2)
+            handles.append(plt.Line2D([], [], color=_TEXT, linewidth=2.4, linestyle=style, label=label))
+            if shift:
+                ax.plot([a * shift * kv / base for a, _ in points], [t for _, t in points], color=_TEXT, linewidth=1, linestyle=":", zorder=2)
+                handles.append(plt.Line2D([], [], color=_TEXT, linewidth=1, linestyle=":", label="  ground fault seen from the delta side"))
+            if time is not None:
+                ax.plot([amps * kv / base], [time], linestyle="", marker="s", markersize=8, color=_TEXT, markeredgecolor="white", zorder=4)  # type: ignore[operator]
+            low, high = ax.get_xlim()
+            # A conductor's curve goes on to currents no system has. One second is far enough.
+            far = max(a for a, t in points if t >= 1.0) * kv / base
+            ax.set_xlim(min(low, 0.5 * points[0][0] * (shift or 1.0) * kv / base), max(high, 1.5 * far))
         ax.grid(which="minor", linewidth=0.4)
         for axis in (ax.xaxis, ax.yaxis):
             axis.set_major_formatter("{x:,g}")
@@ -256,6 +276,15 @@ def curves(study: Study, elements: Any, fault: Fault | None, base_kv: float | No
         ax.set_title("Time-current curves" + (f", {fault.type} at {fault.place}" if fault is not None else ""))
         ax.figure.set_label("Curves")
     return ax
+
+
+def _branch_amps(branch: Any, kv: float, fault: Fault | None) -> float | None:
+    """The largest phase current in it, at the voltage of its damage curve."""
+    if fault is None or branch not in fault.branches:
+        return None
+    first, second = (branch.bus_from, branch.bus_to) if branch.kind == "line" else (branch.bus_primary, branch.bus_secondary)
+    return max(abs(amps) * bus.base_kv / kv for end, bus in zip(fault.branches[branch].ends, (first, second)) if end is not None
+               for amps in (end.a, end.b, end.c))
 
 
 def reach(relay: Any, fault: Fault | None) -> Any:

@@ -88,6 +88,11 @@ KINDS = {
         "rate_a_mva": "Normal rating, MVA. Loading is measured against this one.",
         "rate_b_mva": "Second rating, MVA.",
         "rate_c_mva": "Third rating, MVA.",
+        "conductor_metal": "Metal that carries the current. Use aluminum for a conductor with a steel core.",
+        "conductor_kcmil": "Size of one conductor, kcmil, without any steel. 0 means it has not been entered yet.",
+        "conductors_per_phase": "Number of conductors in each phase.",
+        "conductor_start_c": "Temperature of the conductor before a fault, degrees Celsius.",
+        "conductor_limit_c": "Highest temperature allowed during a fault, degrees Celsius.",
         "breaker_from_closed": "Breaker poles A, B and C at the start: True is closed.",
         "breaker_to_closed": "Breaker poles A, B and C at the end: True is closed.",
     }),
@@ -119,6 +124,8 @@ KINDS = {
         "tap_min_pu": "Lowest tap, per unit.",
         "tap_max_pu": "Highest tap, per unit.",
         "tap_step_pu": "Size of one tap step, per unit.",
+        "self_cooled_mva": "Three-phase rating at the lowest cooling stage, MVA, for the damage curve. 0 means it has not been entered yet.",
+        "frequent_faults": "True when through faults are frequent, so that mechanical damage counts from 0.5 to 30 MVA.",
         "rate_a_mva": "Normal rating, MVA. Loading is measured against this one.",
         "mva_base": "Nameplate MVA used for data entry. The impedances here stay on the system base.",
     }),
@@ -318,6 +325,7 @@ from ._base import (BranchBase, BusBase, Collection, DifferentialBase, DistanceZ
 
 BusType = Literal["PQ", "PV", "Slack", "Isolated"]
 Connection = Literal["wye-grounded", "wye", "delta-lagging", "delta-leading", "auto"]
+Metal = Literal["aluminum", "copper"]
 Curve = Literal["U1", "U2", "U3", "U4", "U5", "C1", "C2", "C3", "C4", "C5", "IEEE moderately inverse", "IEEE very inverse",
                 "IEEE extremely inverse", "CO2", "CO8", "CO9", "definite time", "table", "equation", "fast fuse", "slow fuse", "CO8 (older study)"]
 Quantity = Literal["phase", "3I0", "3I2", "I1"]

@@ -109,6 +109,11 @@ for pair in check.problems:
 study.plot_curves([relay, *study.lines[2].relays], fault)
 relay.plot_reach(fault)
 
+study.transformers[1].self_cooled_mva = 60          # what a damage curve needs
+line.update(conductor_kcmil=336.4, conductor_start_c=75, conductor_limit_c=200)
+print(line.damage_time(12000))                      # seconds it withstands this
+study.plot_curves([relay, line], fault)             # also in vale.view.show_curves()
+
 vale.view.show(relay.zones["Z2P"])                  # opens the Coordination panel, in a script run from the window
 vale.view.show_curves(relay, study.relays[2])       # draws these curves there and no others
 ```

@@ -73,7 +73,7 @@ std::string free_name(const List& all, const std::string& wanted) {
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     scene_ = new OneLineScene(doc_, [this](Study& draft, Ref& ref, bool is_new) {
-        return EquipmentDialog::edit(draft, ref, is_new, this);
+        return EquipmentDialog::edit(draft, ref, is_new, this, damage_tab_);
     }, this);
     split_ = new SplitView(scene_, this);
     setCentralWidget(split_);
@@ -236,6 +236,11 @@ void MainWindow::build_panels() {
         doc_.commit(what, std::move(edited), Document::Change::Relays);
     });
     connect(coordination_, &CoordinationPanel::branch_chosen, this, &MainWindow::show_equipment);
+    connect(coordination_, &CoordinationPanel::damage_data_wanted, this, [this](const Ref& branch) {
+        damage_tab_ = true;
+        scene_->edit_properties(branch);
+        damage_tab_ = false;
+    });
     connect(coordination_, &CoordinationPanel::fault_chosen, this, [this](const shortcircuit::FaultSpec& fault) {
         fault_panel_->leave_case();
         fault_panel_->set_bolted(fault.fault_type);
@@ -1184,8 +1189,9 @@ QJsonObject MainWindow::answer_script(const QJsonObject& request) {
     if (what == "show curves") {
         std::vector<RelayRef> curves;
         for (const QJsonValue& v : request["curves"].toArray()) curves.push_back({v[0].toInt(), RelayRef::Part::Overcurrent, v[1].toString().toStdString()});
+        const auto damage = refs();
         show_coordination();
-        coordination_->show_curves(curves);
+        coordination_->show_curves(curves, {damage.begin(), damage.end()});
         return {};
     }
     // Showing a result can bring the list of warnings to the front. Put the output back.

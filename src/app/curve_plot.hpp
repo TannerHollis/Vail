@@ -2,7 +2,8 @@
 
 #include "theme.hpp"
 
-#include <vale/protection/coordination.hpp>
+#include <vale/core/equipment_ref.hpp>
+#include <vale/protection/damage.hpp>
 
 #include <QWidget>
 
@@ -37,6 +38,19 @@ struct Curve {
     [[nodiscard]] std::optional<Real> fault_sec() const;
 };
 
+/// How long a line or transformer withstands current. It cannot be dragged: it follows from the equipment.
+struct DamageLine {
+    Ref branch;
+    QString name;
+    std::vector<protection::CurvePoint> points; // amps at the chart's voltage
+    Real ground_shift{0.0};                     // where a relay on the delta side sees a ground fault, or 0
+    std::optional<Real> amps{};                 // in the fault on screen, at the chart's voltage
+    std::optional<Real> fault_sec{};            // how long it withstands that
+};
+
+/// How damage curves are drawn, on the chart and in lists.
+[[nodiscard]] QPen damage_pen(const PlotColors& colors, qreal width, bool shifted = false);
+
 /// Color and dash of a slot. Dashes set apart curves beyond the number of colors.
 [[nodiscard]] QPen curve_pen(const PlotColors& colors, int slot, qreal width);
 
@@ -48,8 +62,9 @@ public:
     explicit CurvePlot(QWidget* parent = nullptr);
 
     /// The view stays as it is, unless the plot was empty.
-    void set_curves(std::vector<Curve> curves, Real kv);
+    void set_curves(std::vector<Curve> curves, std::vector<DamageLine> damage, Real kv);
     [[nodiscard]] const std::vector<Curve>& curves() const { return curves_; }
+    [[nodiscard]] const std::vector<DamageLine>& damage() const { return damage_; }
     void select(const std::optional<RelayRef>& ref);
     void fit();
     void show_cursors(bool on);
@@ -96,6 +111,7 @@ private:
     [[nodiscard]] Hit hit(QPointF at) const;
     [[nodiscard]] int selected_curve() const;
     void draw(QPainter& p, const QRectF& whole, const PlotColors& colors, bool live) const;
+    void draw_damage(QPainter& p, const QRectF& a, const PlotColors& colors) const;
     void draw_grid(QPainter& p, const QRectF& a, const PlotColors& colors) const;
     void draw_legend(QPainter& p, const QRectF& a, const PlotColors& colors) const;
     void draw_readout(QPainter& p, const QRectF& a, const PlotColors& colors) const;
@@ -104,6 +120,7 @@ private:
     void cancel_drag();
 
     std::vector<Curve> curves_;
+    std::vector<DamageLine> damage_;
     std::optional<RelayRef> selected_;
     Real kv_{0.0};
     View view_;

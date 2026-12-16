@@ -311,6 +311,27 @@ class Relays(unittest.TestCase):
             with self.assertRaisesRegex(vale.StudyError, "CT ratio"):
                 ask()
 
+    def test_damage_curves(self):
+        study, line, x = self.study, self.line, self.study.transformers["GSU_T1"]
+        for item in (line, x):
+            with self.assertRaisesRegex(vale.StudyError, "no damage curve yet"):
+                item.damage_points()
+        line.update(conductor_metal="copper", conductor_kcmil=500, conductor_start_c=90, conductor_limit_c=250)
+        self.assertAlmostEqual(line.damage_time(500_000 * math.sqrt(0.0297 * math.log10(484 / 324))), 1)
+        line.conductors_per_phase = 2
+        self.assertAlmostEqual(line.damage_time(1_000_000 * math.sqrt(0.0297 * math.log10(484 / 324))), 1)
+        x.self_cooled_mva = 100
+        most, seconds = x.damage_points()[-1]
+        self.assertAlmostEqual(most, 100_000 / math.sqrt(3) / x.bus_primary.base_kv / abs(complex(x.r1_pu, x.x1_pu)))
+        self.assertEqual(seconds, 2)
+        self.assertAlmostEqual(x.damage_time(most / 2), 8)
+        self.assertIsNone(x.damage_time(1))
+        again = vale.from_text(study._core.to_text())
+        self.assertEqual(again.lines[1].damage_points(), line.damage_points())
+        for bad in (lambda: setattr(x, "self_cooled_mva", -1), lambda: setattr(line, "conductors_per_phase", 0), lambda: setattr(line, "conductor_metal", "gold")):
+            with self.assertRaises(vale.StudyError):
+                bad()
+
     def test_zones_keep_their_shape_in_other_units(self):
         zone = self.relay.zones["Z1P"]
         outline, reach = zone.outline(), zone.reach_ohms
@@ -545,18 +566,21 @@ r.overcurrent["67P"].time_dial = 2
 v.show(r)
 v.show(r.zones["Z1P"])
 v.show_curves(r, s.relays[2].overcurrent["67P"])
+s.transformers[1].self_cooled_mva = 50
+v.show_curves(s.transformers[1])
 v.select(r, r.overcurrent["67P"])
 gone = r.zones["Z2P"]
 gone.remove()
-for bad in (lambda: v.show(gone), lambda: v.show_curves(r.zones["Z1P"]), lambda: v.show(vale.sample().relays[1]), lambda: v.show_curves(vale.sample().relays[1])):
+for bad in (lambda: v.show(gone), lambda: v.show_curves(r.zones["Z1P"]), lambda: v.show_curves(s.lines[1]), lambda: v.show(vale.sample().relays[1]), lambda: v.show_curves(vale.sample().relays[1])):
     try: bad()
     except vale.StudyError as e: print("refused")
 """)
-        self.assertEqual(output.count("refused"), 4)
+        self.assertEqual(output.count("refused"), 5)
         asked = [{k: v for k, v in m.items() if k not in ("id", "do", "base")} for m in self.window.asked if m["what"] != "commit"]
         self.assertEqual(asked, [{"what": "show relay", "relay": 1, "part": "", "element": ""},
                                  {"what": "show relay", "relay": 1, "part": "distance_zones", "element": "Z1P"},
-                                 {"what": "show curves", "curves": [[1, "67P"], [1, "67N"], [2, "67P"]]},
+                                 {"what": "show curves", "curves": [[1, "67P"], [1, "67N"], [2, "67P"]], "refs": []},
+                                 {"what": "show curves", "curves": [], "refs": [[2, 1]]},
                                  {"what": "select", "refs": [[1, 1], [1, 1]]}])
 
     def test_tables_go_to_the_window(self):
@@ -979,6 +1003,13 @@ class Plots(unittest.TestCase):
         self.assertIn("does not operate", texts[1])
         doubled = study.plot_curves(relay, base_kv=69)
         self.assertAlmostEqual(doubled.lines[0].get_xdata()[0], 2 * ax.lines[0].get_xdata()[0])
+        study.transformers[1].self_cooled_mva = 60
+        study.lines[1].update(conductor_kcmil=100, conductor_start_c=75, conductor_limit_c=200)
+        ax = study.plot_curves([relay, study.transformers[1], study.lines[1]], fault)
+        texts = [t.get_text() for t in ax.get_legend().get_texts()]
+        amps = abs(fault.branches[study.lines[1]].start.a)
+        self.assertTrue(any(f"damage  {study.lines[1].damage_time(amps):.3f} s" in t for t in texts), texts)
+        self.assertEqual(len(study.plot_curves(study.lines[1]).get_legend().get_texts()), 1)
         reach = relay.plot_reach(fault)
         self.assertEqual(len(reach.get_legend().get_texts()), 5)
         self.assertIn("out of reach", relay.plot_reach(study.fault(study.lines[4].point(90), outages=[study.lines[1]])).get_title("left"))

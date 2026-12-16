@@ -91,16 +91,25 @@ QPen curve_pen(const PlotColors& colors, int slot, qreal width) {
     return pen;
 }
 
+QPen damage_pen(const PlotColors& colors, qreal width, bool shifted) {
+    QPen pen(colors.text, width);
+    if (shifted) pen.setDashPattern({4.0, 3.0});
+    pen.setJoinStyle(Qt::MiterJoin);
+    pen.setCapStyle(Qt::FlatCap);
+    return pen;
+}
+
 CurvePlot::CurvePlot(QWidget* parent) : QWidget(parent) {
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     connect(&ThemeManager::instance(), &ThemeManager::changed, this, qOverload<>(&QWidget::update));
 }
 
-void CurvePlot::set_curves(std::vector<Curve> curves, Real kv) {
+void CurvePlot::set_curves(std::vector<Curve> curves, std::vector<DamageLine> damage, Real kv) {
     cancel_drag();
-    const bool was_empty = curves_.empty() || kv != kv_;
+    const bool was_empty = (curves_.empty() && damage_.empty()) || kv != kv_;
     curves_ = std::move(curves);
+    damage_ = std::move(damage);
     kv_ = kv;
     if (was_empty) fit();
     update();
@@ -149,6 +158,13 @@ void CurvePlot::fit() {
         }
         if (c.element.inst_enabled) use(c.element.inst_pickup_sec_amps * to_chart);
         if (c.amps && *c.amps > 1.0) use(*c.amps * c.scale);
+    }
+    for (const DamageLine& d : damage_) {
+        low = std::min(low, d.points.front().amps * (d.ground_shift > 0.0 ? d.ground_shift : 1.0));
+        // A conductor's curve goes on to currents no system has. One second is far enough.
+        const auto end = std::find_if(d.points.begin(), d.points.end(), [](const auto& pt) { return pt.seconds < 1.0; });
+        high = std::max(high, end == d.points.end() ? d.points.back().amps : end->amps * std::sqrt(end->seconds));
+        if (d.amps) high = std::max(high, *d.amps);
     }
     view_ = {};
     if (high > 0.0) {
@@ -439,7 +455,7 @@ void CurvePlot::draw(QPainter& p, const QRectF& whole, const PlotColors& colors,
     const QRectF a = area(whole);
     if (a.width() < 40.0 || a.height() < 40.0) return;
     draw_grid(p, a, colors);
-    if (curves_.empty()) {
+    if (curves_.empty() && damage_.empty()) {
         p.setPen(colors.muted);
         p.drawText(a.adjusted(20, 20, -20, -20), Qt::AlignCenter | Qt::TextWordWrap, tr("Tick overcurrent elements in the list to see their curves."));
         return;
@@ -448,6 +464,7 @@ void CurvePlot::draw(QPainter& p, const QRectF& whole, const PlotColors& colors,
     const int selected = live ? selected_curve() : -1;
     p.save();
     p.setClipRect(a);
+    draw_damage(p, a, colors);
     std::vector<std::size_t> order;
     for (std::size_t i = 0; i < curves_.size(); ++i) {
         if (static_cast<int>(i) != selected) order.push_back(i);
@@ -498,6 +515,39 @@ void CurvePlot::draw(QPainter& p, const QRectF& whole, const PlotColors& colors,
     if (live) draw_readout(p, a, colors);
 }
 
+void CurvePlot::draw_damage(QPainter& p, const QRectF& a, const PlotColors& colors) const {
+    const QFontMetricsF m(p.font());
+    p.setBrush(Qt::NoBrush);
+    for (const DamageLine& d : damage_) {
+        for (const bool shifted : {true, false}) {
+            if (shifted && d.ground_shift <= 0.0) continue;
+            QPolygonF line;
+            for (const auto& pt : d.points) line << place(a, pt.amps * (shifted ? d.ground_shift : 1.0), pt.seconds);
+            p.setPen(damage_pen(colors, shifted ? 1.4 : 2.4, shifted));
+            p.drawPolyline(line);
+            if (shifted) continue;
+            // Its name stands at the lower end, or where the curve leaves the chart. There may be several, all in one color.
+            const QRectF room = a.adjusted(0.0, 0.0, -m.horizontalAdvance(d.name) - 10.0, -m.height() - 4.0);
+            for (qsizetype i = line.size() - 1; i > 0; --i) {
+                bool done = false;
+                for (int k = 20; k >= 0 && !done; --k) {
+                    const QPointF at = line[i - 1] + (line[i] - line[i - 1]) * (k / 20.0);
+                    if (!room.contains(at)) continue;
+                    p.drawText(at + QPointF(8.0, 0.0), d.name); // the curve goes down from here
+                    done = true;
+                }
+                if (done) break;
+            }
+        }
+        if (!d.amps || !d.fault_sec) continue;
+        const QPointF at = place(a, *d.amps, *d.fault_sec);
+        p.setPen(QPen(colors.background, 2.0));
+        p.setBrush(colors.text);
+        p.drawRect(QRectF(at - QPointF(5.0, 5.0), QSizeF(10.0, 10.0)));
+        p.setBrush(Qt::NoBrush);
+    }
+}
+
 void CurvePlot::draw_legend(QPainter& p, const QRectF& a, const PlotColors& colors) const {
     const QFontMetricsF m(p.font());
     const bool roomy = a.width() > 380.0 && static_cast<qreal>(2 * curves_.size()) * m.height() < 0.5 * a.height();
@@ -511,6 +561,10 @@ void CurvePlot::draw_legend(QPainter& p, const QRectF& a, const PlotColors& colo
         if (c.element.curve != protection::TCCCurveType::CustomTabular) more += tr(", dial %1").arg(c.element.time_dial, 0, 'g', 4);
         if (c.amps && !c.fault_sec()) more = c.looks_away ? tr("fault is behind it") : tr("does not operate at %1").arg(amps_text(*c.amps));
         box.lines.push_back({more, std::nullopt, true});
+    }
+    for (const DamageLine& d : damage_) {
+        box.lines.push_back({tr("%1 damage").arg(d.name) + (d.fault_sec ? "  " + time_text(*d.fault_sec) : QString()), damage_pen(colors, 2.4)});
+        if (d.ground_shift > 0.0) box.lines.push_back({tr("the same, ground fault seen from the delta side"), damage_pen(colors, 1.4, true)});
     }
     const QSizeF size = box.size(m);
     box.draw(p, {a.right() - size.width() - 8.0, a.top() + 8.0}, colors);
@@ -554,6 +608,10 @@ void CurvePlot::draw_readout(QPainter& p, const QRectF& a, const PlotColors& col
         for (const Curve& c : curves_) {
             const auto t = protection::operate_time_sec(c.element, at.amps / c.scale / c.ct_ratio);
             if (t && box.lines.size() < 10) box.lines.push_back({QString("%1  %2").arg(c.name, time_text(*t)), curve_pen(colors, c.slot, 2.5)});
+        }
+        for (const DamageLine& d : damage_) {
+            const auto t = protection::damage_time_sec({d.points}, at.amps);
+            if (t && box.lines.size() < 12) box.lines.push_back({tr("%1 damage  %2").arg(d.name, time_text(*t)), damage_pen(colors, 2.4)});
         }
     }
     if (box.lines.empty()) return;

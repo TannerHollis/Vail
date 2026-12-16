@@ -13,6 +13,7 @@
 #include <QLocale>
 #include <QMessageBox>
 #include <QSettings>
+#include <QSpinBox>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -117,10 +118,11 @@ EquipmentDialog::EquipmentDialog(Study& draft, Ref& ref, bool is_new, QWidget* p
     setMinimumWidth(440);
 }
 
-bool EquipmentDialog::edit(Study& draft, Ref& ref, bool is_new, QWidget* parent) {
+bool EquipmentDialog::edit(Study& draft, Ref& ref, bool is_new, QWidget* parent, bool damage) {
     const auto snapshot = [&draft] { return io::JsonModelIO::to_json_string(draft); };
     const std::string before = is_new ? std::string() : snapshot();
     EquipmentDialog dialog(draft, ref, is_new, parent);
+    if (damage) dialog.tabs_->setCurrentIndex(dialog.tabs_->count() - 1);
     if (dialog.exec() != QDialog::Accepted) return false;
     return is_new || snapshot() != before;
 }
@@ -355,6 +357,7 @@ void EquipmentDialog::build_line(TransmissionLine& line) {
 
     auto* z = add_tab(tr("Impedance"));
     auto* units = new QComboBox;
+    units->setObjectName("units");
     units->addItem(tr("Per unit on %1 MVA, %2 kV").arg(draft_.network.base_mva()).arg(kv));
     units->addItem(tr("Ohms and microsiemens"));
     z->addRow(tr("Units"), units);
@@ -393,6 +396,33 @@ void EquipmentDialog::build_line(TransmissionLine& line) {
     };
     connect(units, &QComboBox::currentIndexChanged, this, apply_units);
     units->setCurrentIndex(QSettings().value("line_units", 0).toInt() == 1 ? 1 : 0);
+
+    auto* d = add_tab(tr("Damage Curve"));
+    auto* metal = new QComboBox;
+    metal->addItem(tr("Aluminum, also with a steel core"), static_cast<int>(ConductorMetal::Aluminum));
+    metal->addItem(tr("Copper"), static_cast<int>(ConductorMetal::Copper));
+    metal->setCurrentIndex(metal->findData(static_cast<int>(line.conductor_metal)));
+    d->addRow(tr("Conductor"), metal);
+    store_.push_back([metal, &line] { line.conductor_metal = static_cast<ConductorMetal>(metal->currentData().toInt()); });
+    number(d, tr("Size, without any steel"), line.conductor_kcmil, "kcmil");
+    auto* bundle = new QSpinBox;
+    bundle->setRange(1, 12);
+    bundle->setValue(line.conductors_per_phase);
+    d->addRow(tr("Conductors per phase"), bundle);
+    store_.push_back([bundle, &line] { line.conductors_per_phase = bundle->value(); });
+    number(d, tr("Temperature before the fault"), line.conductor_start_c, "°C");
+    number(d, tr("Highest temperature allowed"), line.conductor_limit_c, "°C");
+    auto* why = new QLabel(tr("Optional. With a size and both temperatures, the Coordination panel can show how long the conductor withstands a fault."));
+    why->setProperty("role", "muted");
+    why->setWordWrap(true);
+    d->addRow(why);
+    checks_.push_back([&line]() -> QString {
+        if (line.conductor_kcmil < 0.0) return tr("The conductor size cannot be negative.");
+        if (line.conductor_kcmil > 0.0 && line.conductor_limit_c <= line.conductor_start_c) {
+            return tr("The highest temperature allowed must be above the one before the fault.");
+        }
+        return {};
+    });
 
     checks_.push_back([this, &line]() -> QString {
         if (line.x1_pu == 0.0) return tr("Enter the positive-sequence reactance.");
@@ -461,7 +491,17 @@ void EquipmentDialog::build_transformer2(Transformer2W& x) {
     number(t, tr("Highest tap"), x.tap_max_pu, "pu");
     number(t, tr("Tap step"), x.tap_step_pu, "pu");
 
+    auto* d = add_tab(tr("Damage Curve"));
+    number(d, tr("Self-cooled rating"), x.self_cooled_mva, "MVA");
+    check(d, tr("Through faults are frequent, so mechanical damage counts"), x.frequent_faults);
+    auto* why = new QLabel(tr("Optional. With a rating, the Coordination panel can show how long the transformer withstands a fault. "
+                              "The curve is for liquid-immersed three-phase transformers. Above 30 MVA mechanical damage always counts, up to 0.5 MVA never."));
+    why->setProperty("role", "muted");
+    why->setWordWrap(true);
+    d->addRow(why);
+
     checks_.push_back([&x]() -> QString {
+        if (x.self_cooled_mva < 0.0) return tr("The self-cooled rating cannot be negative.");
         if (x.mva_base <= 0.0) return tr("The nameplate base must be greater than zero.");
         if (x.x1_pu == 0.0) return tr("Enter the positive-sequence reactance.");
         if (x.x0_pu == 0.0) return tr("Enter the zero-sequence reactance. Ground faults depend on it.");

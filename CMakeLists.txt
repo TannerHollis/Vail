@@ -35,6 +35,7 @@ set(VALE_CORE_SOURCES
     src/shortcircuit/breaker_duty.cpp
     src/protection/protection_engine.cpp
     src/protection/coordination.cpp
+    src/protection/damage.cpp
     src/io/model_io.cpp
     src/io/json.cpp
     src/io/study_json.cpp

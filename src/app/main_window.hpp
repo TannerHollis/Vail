@@ -88,6 +88,7 @@ private:
     void clear_fault();
     void show_fault_levels();
     void show_coordination();
+    bool damage_tab_{false}; // where the next equipment dialog opens
 
     Document doc_;
     OneLineScene* scene_;

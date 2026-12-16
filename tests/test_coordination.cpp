@@ -3,7 +3,7 @@
 #include <vale/core/benchmarks.hpp>
 #include <vale/edit/relay_edit.hpp>
 #include <vale/io/model_io.hpp>
-#include <vale/protection/coordination.hpp>
+#include <vale/protection/damage.hpp>
 #include <vale/protection/stepped_event.hpp>
 
 namespace vale::tests {
@@ -235,6 +235,58 @@ void editing() {
     VALE_CHECK(relays.size() == 3 && relays[0].pilot_scheme.remote_relay_group_id == -1 && relays[0].diff_elements[0].remote_relay_group_id == -1);
 }
 
+void damage() {
+    const auto at = [](const std::vector<CurvePoint>& points, Real amps) { return damage_time_sec({points}, amps); };
+    // Category II, 1 MVA and 6 %: the published points are 2 s at 1/Z and 4.08 s at 0.7/Z.
+    const auto two = transformer_damage(1.0, 0.06, true);
+    VALE_CHECK_NEAR(two.back().amps, 1.0 / 0.06, 1e-9);
+    VALE_CHECK_NEAR(two.back().seconds, 2.0, 1e-9);
+    VALE_CHECK_NEAR(*at(two, 0.7 / 0.06), 4.0816, 1e-3);
+    VALE_CHECK_NEAR(*at(two, 0.6999 / 0.06), 2551.0 * 0.06 * 0.06, 0.2); // just below, heat decides
+    VALE_CHECK_NEAR(*at(two, 3.0), 300.0, 1e-6);
+    VALE_CHECK(!at(two, 1.9));
+    const auto seldom = transformer_damage(1.0, 0.06, false);
+    VALE_CHECK_NEAR(seldom.back().seconds, 1250.0 * 0.06 * 0.06, 0.1);
+    // Categories III and IV: 8 s at 0.5/Z. Mechanical damage always counts above 30 MVA, and never up to 0.5 MVA.
+    VALE_CHECK_NEAR(*at(transformer_damage(10.0, 0.08, true), 0.5 / 0.08), 8.0, 1e-6);
+    VALE_CHECK_NEAR(transformer_damage(10.0, 0.08, false).back().seconds, 8.0, 0.2); // 1250 x 0.08^2
+    VALE_CHECK_NEAR(transformer_damage(50.0, 0.10, false).back().seconds, 2.0, 1e-9);
+    VALE_CHECK_NEAR(transformer_damage(0.3, 1.0 / 35.0, true).back().seconds, 1.02, 0.001);
+    for (const Real mva : {0.1, 1.0, 10.0, 50.0}) {
+        for (const Real z : {0.02, 0.045, 0.08, 0.2, 0.3}) {
+            const auto points = transformer_damage(mva, z, true);
+            VALE_CHECK(points.size() >= 2);
+            for (std::size_t i = 1; i < points.size(); ++i) {
+                VALE_CHECK(points[i].amps >= points[i - 1].amps && points[i].seconds <= points[i - 1].seconds + 1e-9);
+            }
+        }
+    }
+    VALE_CHECK(transformer_damage(0.0, 0.1, true).empty() && transformer_damage(10.0, 0.0, true).empty() && transformer_damage(10.0, 0.6, true).empty());
+
+    // Copper, 500 kcmil, 90 C to 250 C, one second, worked out by hand: 500000 x sqrt(0.0297 x log10(484 / 324)).
+    const auto cable = conductor_damage(ConductorMetal::Copper, 500.0, 1, 90.0, 250.0);
+    VALE_CHECK_NEAR(*at(cable, 35974.0), 1.0, 1e-3);
+    VALE_CHECK_NEAR(conductor_damage(ConductorMetal::Copper, 500.0, 2, 90.0, 250.0)[0].amps, 2.0 * cable[0].amps, 1e-6);
+    VALE_CHECK(conductor_damage(ConductorMetal::Aluminum, 500.0, 1, 90.0, 250.0)[0].amps < cable[0].amps);
+    VALE_CHECK(conductor_damage(ConductorMetal::Copper, 500.0, 1, 90.0, 90.0).empty() && conductor_damage(ConductorMetal::Copper, 0.0, 1, 90.0, 250.0).empty());
+
+    // In a network: nothing until the data is there. The current is the fault solver's own.
+    NetworkModel net = benchmarks::create_aspen_benchmark_6bus();
+    auto& x = net.transformers_2w_mut()[0];
+    VALE_CHECK(!damage_curve(net, x.id, true) && !damage_curve(net, 99, true) && !damage_curve(net, 99, false));
+    x.self_cooled_mva = 60.0;
+    const auto curve = damage_curve(net, x.id, true);
+    const Real kv = net.bus_by_id(x.bus_primary).base_kv;
+    VALE_CHECK(curve && curve->base_kv == kv);
+    // The largest current is what an unlimited source drives through the impedance, whatever the base.
+    VALE_CHECK_NEAR(curve->points.back().amps, net.base_mva() * 1000.0 / (std::sqrt(3.0) * kv) / std::abs(Complex{x.r1_pu, x.x1_pu}), 1e-6);
+    const auto fault = shortcircuit::ShortCircuitSolver::simulate_fault(net, FaultSpec::bus_fault(x.bus_secondary, FaultType::LLLG));
+    for (const auto& b : fault.branch_contributions) {
+        if (!b.is_transformer || b.branch_id != x.id) continue;
+        VALE_CHECK_NEAR(*branch_fault_amps(net, fault, x.id, true), std::abs(b.i_from_abc_amps.a), 1e-3);
+    }
+}
+
 } // namespace
 
 void run_coordination_tests() {
@@ -242,6 +294,7 @@ void run_coordination_tests() {
     zones();
     pairs();
     editing();
+    damage();
 }
 
 } // namespace vale::tests

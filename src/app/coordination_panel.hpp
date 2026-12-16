@@ -12,6 +12,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <vector>
 
 class QCheckBox;
@@ -52,8 +53,10 @@ public:
     [[nodiscard]] const std::optional<RelayRef>& selected() const { return selected_; }
     /// Draw a curve, or stop drawing it.
     void show_curve(const RelayRef& ref, bool on);
-    /// Draw these curves and no others.
-    void show_curves(const std::vector<RelayRef>& refs);
+    /// Draw these curves and damage curves, and no others.
+    void show_curves(const std::vector<RelayRef>& refs, const std::set<Ref>& damage = {});
+    /// Draw the damage curve of a line or transformer, or stop drawing it.
+    void show_damage(Ref branch, bool on);
     /// Select an element and open the page that shows it.
     void show_element(const RelayRef& ref);
     void show_page(int page) const;
@@ -66,6 +69,8 @@ signals:
     void edited(const QString& what, const std::vector<vale::protection::RelayGroup>& relays);
     void branch_chosen(vale::edit::Ref branch);
     void fault_chosen(const vale::shortcircuit::FaultSpec& fault);
+    /// The user wants to enter what the damage curve of this branch needs.
+    void damage_data_wanted(vale::edit::Ref branch);
 
 private:
     using Number = std::function<Real&()>;
@@ -115,6 +120,9 @@ private:
     std::optional<Ref> branch_;
     std::optional<RelayRef> selected_;
     std::map<RelayRef, int> shown_; // curves on the chart, with their color slots
+    std::map<Ref, protection::DamageCurve> damage_; // of every branch with the data for one
+    std::map<Ref, Real> damage_amps_;               // in the fault on screen
+    std::set<Ref> damage_shown_;
     std::vector<protection::PairCheck> pairs_;
 
     protection::RelayGroup draft_; // the selected relay, as the form edits it
@@ -124,6 +132,7 @@ private:
 
     QTreeWidget* tree_;
     std::map<RelayRef, QTreeWidgetItem*> rows_;
+    std::map<Ref, QTreeWidgetItem*> damage_rows_;
     QToolButton* add_;
     QMenu* add_menu_;
     QToolButton* delete_;

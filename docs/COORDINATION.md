@@ -9,6 +9,7 @@ fault on screen: place or move a fault, and every time in the panel is for that 
 | --- | --- | --- |
 | Calculations | `vale/protection/coordination.hpp` | Operating times, points of a curve, outline of a zone, check of relay pairs. No Qt |
 | Changes | `vale/edit/relay_edit.hpp` | Starting values, checks, deleting, changing units. Used by the panel and by scripts. No Qt |
+| Damage | `vale/protection/damage.hpp` | How long transformers and conductors withstand current. No Qt |
 | Curves | `src/app/curve_plot` | Time-current curves on log-log axes. Draws, measures and drags; stores nothing |
 | Reach | `src/app/reach_plot` | Distance zones and the fault on the R-X plane |
 | Panel | `src/app/coordination_panel` | List of relays, settings, and the Curves, Reach, This Fault and Pairs pages |
@@ -40,6 +41,28 @@ manufacturer's curve.
 An older study can contain "long-time inverse (IEEE)". It has always been calculated as the US inverse curve CO8, and is now
 named that way. It is no longer offered, and its times have not changed.
 
+## Damage curves
+
+Select a line or transformer, then Add > Damage Curve. The data is stored with the equipment, and starts empty. The curve
+is fixed by that data, so it cannot be dragged. With a fault on screen, the square marks the branch's own current and how
+long it withstands it.
+
+**Transformers** follow the IEEE C57.109 curve for liquid-immersed three-phase units.
+
+- Heat: 2 times rated current for 1800 s, 3 for 300 s, 4.75 for 60 s, 6.3 for 30 s, 11.3 for 10 s, 25 for 2 s.
+- Mechanical: 2 s at the largest current, 1/Z, and the same I2t down to 0.7/Z (over 0.5 MVA) or 0.5/Z (over 5 MVA). It counts
+  when through faults are frequent, and always above 30 MVA. Where heat is the lower limit, that is used.
+- The dashed curve is for delta and grounded-wye transformers. A ground fault on the wye side shows only 58 % of its
+  current on the delta side, so a relay there has to clear the dashed curve.
+- Z is the transformer's own. The system's impedance is not added, which would lower the mechanical part for large units.
+- The points were taken from published summaries of the standard, not from its text.
+
+**Conductors** follow ICEA P-32-382: all the heat of the fault stays in the metal. Use the aluminum area of a conductor with a
+steel core. Reclosing is not counted: the conductor heats again before it has cooled, so add the times of all shots together.
+The curve stops at 10 s, beyond which the method is too strict.
+
+Three-winding transformers have no damage curve yet.
+
 ## Pair check
 
 For each relay on a line, faults are placed at 10, 50 and 90 % of the line, three-phase and one phase to ground. A backup is
@@ -57,7 +80,6 @@ Clicking a row puts that fault on the diagram and shows the curves of both relay
 
 ## Later
 
-- Damage curves of transformers and conductors.
 - Dragging the reach of a zone.
 - The sequence of trips after a fault, step by step. The engine has this already, but it opens breakers on lines only.
 - Reclosers, fuses as devices of their own, and a library of manufacturers' curves.

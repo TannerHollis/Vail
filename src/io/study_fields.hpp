@@ -47,6 +47,9 @@ template <class V> void fields(V& v, TransmissionLine& o) {
     v("r0_pu", o.r0_pu); v("x0_pu", o.x0_pu); v("b0_pu", o.b0_pu);
     v("length_miles", o.length_miles); v("long_line_correction", o.use_long_line_correction);
     v("rate_a_mva", o.rate_a_mva); v("rate_b_mva", o.rate_b_mva); v("rate_c_mva", o.rate_c_mva);
+    v("conductor_metal", o.conductor_metal, ConductorMetal::Copper); v("conductor_kcmil", o.conductor_kcmil);
+    v("conductors_per_phase", o.conductors_per_phase);
+    v("conductor_start_c", o.conductor_start_c); v("conductor_limit_c", o.conductor_limit_c);
     v("breaker_from_closed", o.breaker_from_closed); v("breaker_to_closed", o.breaker_to_closed);
     v("in_service", o.in_service); v("graphic", o.graphic);
 }
@@ -74,7 +77,8 @@ template <class V> void fields(V& v, Transformer2W& o) {
     v("ultc_enabled", o.ultc_enabled); v("controlled_bus", o.controlled_bus);
     v("v_target_pu", o.v_target_pu); v("v_deadband_pu", o.v_deadband_pu);
     v("tap_min_pu", o.tap_min_pu); v("tap_max_pu", o.tap_max_pu); v("tap_step_pu", o.tap_step_pu);
-    v("rate_a_mva", o.rate_a_mva); v("mva_base", o.mva_base); v("in_service", o.in_service);
+    v("rate_a_mva", o.rate_a_mva); v("self_cooled_mva", o.self_cooled_mva); v("frequent_faults", o.frequent_faults);
+    v("mva_base", o.mva_base); v("in_service", o.in_service);
     v("graphic", o.graphic);
 }
 

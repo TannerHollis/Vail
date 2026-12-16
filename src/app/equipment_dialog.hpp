@@ -54,7 +54,8 @@ public:
     EquipmentDialog(Study& draft, Ref& ref, bool is_new, QWidget* parent = nullptr);
 
     /// Show the dialog. Returns false if the user cancelled or changed nothing.
-    static bool edit(Study& draft, Ref& ref, bool is_new, QWidget* parent);
+    /// With `damage`, it opens at the data for the damage curve.
+    static bool edit(Study& draft, Ref& ref, bool is_new, QWidget* parent, bool damage = false);
 
     void accept() override;
 

@@ -91,6 +91,8 @@ struct Bus {
     }
 };
 
+enum class ConductorMetal : std::uint8_t { Aluminum = 0, Copper = 1 };
+
 struct TransmissionLine {
     int id{0};
     std::string name;
@@ -117,6 +119,13 @@ struct TransmissionLine {
     Real rate_a_mva{100.0};
     Real rate_b_mva{120.0};
     Real rate_c_mva{150.0};
+
+    // For the conductor's damage curve. Zero means not entered.
+    ConductorMetal conductor_metal{ConductorMetal::Aluminum};
+    Real conductor_kcmil{0.0};       // of one conductor, without any steel
+    int conductors_per_phase{1};
+    Real conductor_start_c{0.0};     // before the fault
+    Real conductor_limit_c{0.0};     // the hottest it may get during a fault
 
     // Per-pole terminal breaker status (A, B, C) for close-in, line-end, and stepped-event simulation
     std::array<bool, 3> breaker_from_closed{true, true, true};
@@ -196,6 +205,10 @@ struct Transformer2W {
 
     Real rate_a_mva{100.0};
     bool in_service{true};
+
+    // For its damage curve. Zero means not entered.
+    Real self_cooled_mva{0.0}; // three-phase, the lowest cooling stage
+    bool frequent_faults{true}; // through faults happen often enough for mechanical damage to add up
 
     Real mva_base{100.0}; // Nameplate base used for data entry; impedances above stay on the system base
     BranchGraphic graphic;

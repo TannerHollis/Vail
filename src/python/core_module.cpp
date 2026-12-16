@@ -11,7 +11,7 @@
 #include <vale/edit/relay_edit.hpp>
 #include <vale/edit/study_edit.hpp>
 #include <vale/powerflow/power_flow_solver.hpp>
-#include <vale/protection/coordination.hpp>
+#include <vale/protection/damage.hpp>
 #include <vale/protection/stepped_event.hpp>
 #include <vale/shortcircuit/short_circuit_solver.hpp>
 #include <vale/edit/diagram.hpp>
@@ -100,6 +100,9 @@ template <> struct Names<BusType> {
 };
 template <> struct Names<WindingConnection> {
     static constexpr const char* list[] = {"wye-grounded", "wye", "delta-lagging", "delta-leading", "auto"};
+};
+template <> struct Names<ConductorMetal> {
+    static constexpr const char* list[] = {"aluminum", "copper"};
 };
 template <> struct Names<Kind> { // the first eight kinds below
     static constexpr const char* list[] = {"bus", "line", "transformer", "transformer3", "generator", "inverter", "load", "shunt"};
@@ -461,8 +464,11 @@ void check_links(Model& m, const T& e) {
         if (const auto problem = edit::relay_problem(n, m.study.relay_groups, e)) throw StudyError(*problem);
     } else if constexpr (std::is_same_v<T, TransmissionLine>) {
         need_buses(n, {e.bus_from, e.bus_to});
+        if (e.conductor_kcmil < 0.0) throw StudyError("conductor_kcmil should not be negative.");
+        if (e.conductors_per_phase < 1) throw StudyError("conductors_per_phase should be at least 1.");
     } else if constexpr (std::is_same_v<T, Transformer2W>) {
         need_buses(n, {e.bus_primary, e.bus_secondary});
+        if (e.self_cooled_mva < 0.0) throw StudyError("self_cooled_mva should not be negative.");
         if (e.controlled_bus) need_buses(n, {e.controlled_bus});
     } else if constexpr (std::is_same_v<T, Transformer3W>) {
         need_buses(n, {e.bus_primary, e.bus_secondary, e.bus_tertiary});
@@ -885,6 +891,28 @@ PyObject* study_curve_dial(PyObject* self, PyObject* args) {
     });
 }
 
+/// The damage curve of a line or transformer: (points, kV of its amps, ground shift or None), or None without the data.
+PyObject* study_damage(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        int id = 0, is_transformer = 0;
+        parse(args, "ip", &id, &is_transformer);
+        const auto curve = protection::damage_curve(model(self).study.network, id, is_transformer != 0);
+        if (!curve) return none();
+        return tuple(list_of(curve->points, [](const auto& p) { return tuple(Real{p.amps}, Real{p.seconds}); }), Real{curve->base_kv}, curve->ground_shift);
+    });
+}
+
+/// Seconds until damage at a current in amps at the voltage of the curve, or None.
+PyObject* study_damage_time(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        int id = 0, is_transformer = 0;
+        double amps = 0.0;
+        parse(args, "ipd", &id, &is_transformer, &amps);
+        const auto curve = protection::damage_curve(model(self).study.network, id, is_transformer != 0);
+        return curve ? to_py(protection::damage_time_sec(*curve, amps)) : none();
+    });
+}
+
 PyObject* study_curve_points(PyObject* self, PyObject* args) {
     return guarded([&] {
         int id = 0;
@@ -1233,6 +1261,8 @@ PyMethodDef study_methods[] = {
     {"blank_element", study_blank_element, METH_VARARGS, nullptr},
     {"curve_time", study_curve_time, METH_VARARGS, nullptr},
     {"curve_dial", study_curve_dial, METH_VARARGS, nullptr},
+    {"damage", study_damage, METH_VARARGS, nullptr},
+    {"damage_time", study_damage_time, METH_VARARGS, nullptr},
     {"curve_points", study_curve_points, METH_VARARGS, nullptr},
     {"zone_outline", study_zone_outline, METH_VARARGS, nullptr},
     {"convert_zone", study_convert_zone, METH_VARARGS, nullptr},

@@ -96,16 +96,22 @@ QLabel* muted(const QString& text = {}) {
 }
 
 /// A color sample for the list, like the line on the chart.
-QIcon sample(std::optional<int> slot) {
+QIcon sample(const std::optional<QPen>& pen) {
     QPixmap pixmap(32, 32);
     pixmap.setDevicePixelRatio(2.0);
     pixmap.fill(Qt::transparent);
-    if (!slot) return pixmap; // keeps the names in line
+    if (!pen) return pixmap; // keeps the names in line
     QPainter p(&pixmap);
     p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(curve_pen(ThemeManager::instance().current().plot, *slot, 3.0));
+    p.setPen(*pen);
     p.drawLine(QPointF(0.5, 8.0), QPointF(15.5, 8.0));
     return pixmap;
+}
+QIcon sample(std::optional<int> slot) {
+    return sample(slot ? std::optional(curve_pen(ThemeManager::instance().current().plot, *slot, 3.0)) : std::optional<QPen>());
+}
+QIcon damage_sample(bool shown) {
+    return sample(shown ? std::optional(damage_pen(ThemeManager::instance().current().plot, 3.0)) : std::optional<QPen>());
 }
 
 } // namespace
@@ -270,6 +276,15 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
 
     connect(tree_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) {
         if (quiet_ || !item) return;
+        for (const auto& [branch, row] : damage_rows_) {
+            if (row != item) continue;
+            const Ref chosen = branch;
+            selected_.reset();
+            follow_selection(true);
+            pages_->setCurrentIndex(kCurves);
+            emit branch_chosen(chosen);
+            return;
+        }
         for (const auto& [ref, row] : rows_) {
             if (row != item) continue;
             selected_ = ref;
@@ -279,6 +294,12 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
     });
     connect(tree_, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* item, int column) {
         if (quiet_ || column != 0) return;
+        for (const auto& [branch, row] : damage_rows_) {
+            if (row != item) continue;
+            const Ref chosen = branch;
+            show_damage(chosen, item->checkState(0) == Qt::Checked);
+            return;
+        }
         for (const auto& [ref, row] : rows_) {
             if (row == item && ref.part == Part::Overcurrent) {
                 const RelayRef r = ref;
@@ -392,6 +413,7 @@ void CoordinationPanel::set_study(const Document& doc, const shortcircuit::Fault
     if (opened_ != doc.opened()) {
         opened_ = doc.opened();
         shown_.clear();
+        damage_shown_.clear();
         selected_.reset();
         std::vector<RelayRef> phase;
         for (const auto& rg : study.relay_groups) {
@@ -413,6 +435,12 @@ void CoordinationPanel::set_study(const Document& doc, const shortcircuit::Fault
     fill_pairs();
     pairs_note_->setText(had_pairs ? tr("The study has changed. Check again.")
                                    : tr("Places faults along every line and compares each relay with those that back it up."));
+    damage_.clear();
+    const auto add_damage = [&](Ref branch) {
+        if (auto curve = protection::damage_curve(study.network, branch.id, branch.kind == Kind::Transformer2W)) damage_.emplace(branch, std::move(*curve));
+    };
+    for (const auto& x : study.network.transformers_2w()) add_damage({Kind::Transformer2W, x.id});
+    for (const auto& l : study.network.lines()) add_damage({Kind::Line, l.id});
     fill_voltages();
     fill_tree();
     set_fault(fault);
@@ -422,7 +450,13 @@ void CoordinationPanel::set_study(const Document& doc, const shortcircuit::Fault
 void CoordinationPanel::set_fault(const shortcircuit::FaultResult* fault) {
     has_fault_ = fault != nullptr;
     seen_.clear();
-    if (fault && study_) seen_ = protection::ProtectionEngine::evaluate_relays(study_->network, study_->relay_groups, *fault);
+    damage_amps_.clear();
+    if (fault && study_) {
+        seen_ = protection::ProtectionEngine::evaluate_relays(study_->network, study_->relay_groups, *fault);
+        for (const auto& [branch, curve] : damage_) {
+            if (const auto amps = protection::branch_fault_amps(study_->network, *fault, branch.id, branch.kind == Kind::Transformer2W)) damage_amps_[branch] = *amps;
+        }
+    }
     update_plots();
     update_reach();
     update_fault_table();
@@ -490,8 +524,21 @@ void CoordinationPanel::show_curve(const RelayRef& ref, bool on) {
     update_plots();
 }
 
-void CoordinationPanel::show_curves(const std::vector<RelayRef>& refs) {
+void CoordinationPanel::show_damage(Ref branch, bool on) {
+    if (on) damage_shown_.insert(branch);
+    else damage_shown_.erase(branch);
+    if (const auto row = damage_rows_.find(branch); row != damage_rows_.end()) {
+        quiet_ = true;
+        row->second->setCheckState(0, on ? Qt::Checked : Qt::Unchecked);
+        row->second->setIcon(0, damage_sample(on));
+        quiet_ = false;
+    }
+    update_plots();
+}
+
+void CoordinationPanel::show_curves(const std::vector<RelayRef>& refs, const std::set<Ref>& damage) {
     shown_.clear();
+    damage_shown_ = damage;
     for (const RelayRef& ref : refs) {
         if (exists(ref)) shown_.emplace(ref, static_cast<int>(shown_.size()));
     }
@@ -519,6 +566,7 @@ void CoordinationPanel::fill_tree() {
     }
     const bool first = rows_.empty();
     rows_.clear();
+    damage_rows_.clear();
     tree_->clear();
     const QColor faint = ThemeManager::instance().current().muted;
     for (const auto& rg : study_->relay_groups) {
@@ -543,6 +591,19 @@ void CoordinationPanel::fill_tree() {
         }
         top->setExpanded(first ? study_->relay_groups.size() <= 6 : !closed.contains(rg.id));
     }
+    if (!damage_.empty()) {
+        auto* top = new QTreeWidgetItem(tree_, {tr("Damage curves")});
+        top->setFlags(Qt::ItemIsEnabled);
+        for (const auto& [branch, curve] : damage_) {
+            auto* row = new QTreeWidgetItem(top, {equipment_name(study_->network, branch)});
+            const bool shown = damage_shown_.contains(branch);
+            row->setCheckState(0, shown ? Qt::Checked : Qt::Unchecked);
+            row->setIcon(0, damage_sample(shown));
+            row->setToolTip(0, tr("Tick to draw how long it withstands a fault"));
+            damage_rows_[branch] = row;
+        }
+        top->setExpanded(true);
+    }
     if (const auto row = selected_ ? rows_.find(*selected_) : rows_.end(); row != rows_.end()) tree_->setCurrentItem(row->second);
     quiet_ = false;
 }
@@ -553,6 +614,7 @@ void CoordinationPanel::fill_voltages() {
     for (const auto& rg : study_->relay_groups) {
         if (const Bus* b = bus_of(rg)) levels.insert(b->base_kv);
     }
+    for (const auto& [branch, curve] : damage_) levels.insert(curve.base_kv);
     quiet_ = true;
     voltage_->clear();
     for (const Real kv : levels) voltage_->addItem(tr("%1 kV").arg(kv, 0, 'g', 6), kv);
@@ -571,8 +633,15 @@ void CoordinationPanel::fill_add_menu() {
             connect(add_menu_->addAction(tr("Relay on %1").arg(place_text(probe))), &QAction::triggered, this,
                     [this, branch = *branch_, from] { add_relay(branch, from); });
         }
+        connect(add_menu_->addAction(tr("Damage Curve of %1...").arg(equipment_name(study_->network, *branch_))), &QAction::triggered, this,
+                [this, branch = *branch_] {
+            damage_shown_.insert(branch);
+            emit damage_data_wanted(branch);
+            show_damage(branch, damage_.contains(branch)); // nothing may have been entered
+            if (damage_.contains(branch)) show_page(kCurves);
+        });
     } else {
-        add_menu_->addAction(tr("To add a relay, first select a line or transformer on the diagram"))->setEnabled(false);
+        add_menu_->addAction(tr("To add a relay or damage curve, first select a line or transformer on the diagram"))->setEnabled(false);
     }
     add_menu_->addSeparator();
     QAction* element = add_menu_->addAction(tr("Overcurrent Element"));
@@ -662,7 +731,20 @@ void CoordinationPanel::update_plots() {
         curves.push_back(std::move(c));
     }
     std::sort(curves.begin(), curves.end(), [](const Curve& a, const Curve& b) { return a.slot < b.slot; });
-    curves_->set_curves(std::move(curves), kv);
+    std::vector<DamageLine> damage;
+    for (const Ref& branch : damage_shown_) {
+        const auto found = damage_.find(branch);
+        if (found == damage_.end() || kv <= 0.0) continue;
+        const Real scale = found->second.base_kv / kv;
+        DamageLine d{branch, equipment_name(study_->network, branch), found->second.points, found->second.ground_shift.value_or(0.0)};
+        for (auto& p : d.points) p.amps *= scale;
+        if (const auto amps = damage_amps_.find(branch); amps != damage_amps_.end()) {
+            d.amps = amps->second * scale;
+            d.fault_sec = protection::damage_time_sec(found->second, amps->second);
+        }
+        damage.push_back(std::move(d));
+    }
+    curves_->set_curves(std::move(curves), std::move(damage), kv);
     curves_->select(selected_);
     update_order();
 }
@@ -676,12 +758,20 @@ void CoordinationPanel::update_order() {
     for (const Curve& c : curves_->curves()) {
         if (const auto t = c.fault_sec()) times.emplace_back(*t, &c);
     }
+    const PlotColors& colors = ThemeManager::instance().current().plot;
+    QStringList damage;
+    for (const DamageLine& d : curves_->damage()) {
+        if (!d.fault_sec) continue;
+        const bool late = std::none_of(times.begin(), times.end(), [&d](const auto& t) { return t.first < *d.fault_sec; });
+        damage << tr("%1 is damaged after %2%3")
+                      .arg(d.name.toHtmlEscaped(), late ? QString("<b style=\"color:%1\">%2</b>").arg(colors.fault.name(), seconds(*d.fault_sec)) : QString("<b>%1</b>").arg(seconds(*d.fault_sec)),
+                           late ? tr(", and no curve here operates before that") : QString());
+    }
     if (times.empty()) {
-        order_->setText(tr("None of these curves operates for this fault."));
+        order_->setText((QStringList{tr("None of these curves operates for this fault.")} + damage).join(" &nbsp; "));
         return;
     }
     std::stable_sort(times.begin(), times.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    const PlotColors& colors = ThemeManager::instance().current().plot;
     // Whether one relay stands behind the other. Between any other two, the time apart means nothing.
     const auto backs_up = [this](const Curve& back, const Curve& front) {
         const RelayGroup* b = relay(back.ref.relay);
@@ -708,7 +798,7 @@ void CoordinationPanel::update_order() {
                               short_one ? tr(", too short</b>") : QString("</b>"));
         }
     }
-    order_->setText(parts.join(" &nbsp; "));
+    order_->setText((parts + damage).join(" &nbsp; "));
 }
 
 void CoordinationPanel::update_reach() {

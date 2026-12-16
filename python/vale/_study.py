@@ -331,7 +331,7 @@ class Study:
     def plot_curves(self, elements: Any, fault: Fault | None = None, *, base_kv: float | None = None) -> Any:
         """Plot time-current curves on log-log axes, with the operating times for a fault.
 
-        elements is one or more of relay.overcurrent["51P"], or whole relays.
+        elements is one or more of relay.overcurrent["51P"], whole relays, and lines or transformers for their damage curves.
         base_kv is the voltage the amps are given at, for relays at different voltages. It starts as that of the first one.
         Returns the matplotlib axes, to change or save.
         """

@@ -722,7 +722,7 @@ private slots:
         Study s{benchmarks::create_aspen_benchmark_6bus(), {}, {}};
         Ref r{Kind::Line, 1};
         EquipmentDialog dialog(s, r, false);
-        dialog.findChildren<QComboBox*>().first()->setCurrentIndex(1);
+        dialog.findChild<QComboBox*>("units")->setCurrentIndex(1);
         field(dialog, "Positive sequence", 1)->setText("19.044"); // 0.1 pu at 138 kV, 100 MVA
         dialog.accept();
         QVERIFY(std::abs(s.network.lines()[0].x1_pu - 0.1) < 1e-12);
@@ -1207,6 +1207,57 @@ private slots:
         }
         c.trigger("Clear &Results");
         QVERIFY(!c.curve().fault_sec());
+    }
+
+    void damage_curves_on_the_chart() {
+        Coordination c;
+        QVERIFY(c.plot->damage().empty());
+        // Entering the data through the menu opens the dialog at the right page, and the curve is drawn.
+        const auto enter = [&](std::vector<QString> values) {
+            QTimer::singleShot(0, &c.window, [values] {
+                auto* dialog = qobject_cast<EquipmentDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                auto* tabs = dialog->findChild<QTabWidget*>();
+                std::size_t i = 0;
+                if (tabs->tabText(tabs->currentIndex()) == "Damage Curve") {
+                    for (QLineEdit* e : tabs->currentWidget()->findChildren<QLineEdit*>()) {
+                        if (e->objectName() != "qt_spinbox_lineedit" && i < values.size()) e->setText(values[i++]);
+                    }
+                }
+                dialog->accept();
+            });
+        };
+        const Ref gsu{Kind::Transformer2W, 1}, line{Kind::Line, 1};
+        enter({"60"});
+        c.panel->show_damage(gsu, true);
+        emit c.panel->damage_data_wanted(gsu);
+        QCOMPARE(c.doc().study().network.transformers_2w()[0].self_cooled_mva, 60.0);
+        QCOMPARE(c.plot->damage().size(), 1u);
+
+        enter({"336.4", "75", "200"});
+        c.panel->show_damage(line, true);
+        emit c.panel->damage_data_wanted(line);
+        QCOMPARE(c.doc().study().network.lines()[0].conductor_limit_c, 200.0);
+        QCOMPARE(c.plot->damage().size(), 2u);
+
+        // The time is for the solver's own current, at whatever voltage the chart has.
+        emit c.scene->fault_requested(line, 5.0);
+        const auto& net = c.doc().network();
+        const auto amps = protection::branch_fault_amps(net, *c.scene->fault(), 1, false);
+        const auto curve = protection::damage_curve(net, 1, false);
+        bool found = false;
+        for (const DamageLine& d : c.plot->damage()) {
+            if (d.branch != line) continue;
+            found = true;
+            QVERIFY(d.amps && amps);
+            QCOMPARE(d.fault_sec, protection::damage_time_sec(*curve, *amps));
+        }
+        QVERIFY(found);
+        c.panel->show_damage(line, false);
+        QCOMPARE(c.plot->damage().size(), 1u);
+        c.doc().undo_stack().undo();
+        c.doc().undo_stack().undo();
+        QVERIFY(c.plot->damage().empty());
     }
 
     void dragging_a_curve_changes_the_relay() {

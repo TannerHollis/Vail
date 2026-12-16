@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from typing import Any, Callable, Iterator, Literal
 
 from . import _core
-from ._base import CaseBase, Equipment, LinePoint, OvercurrentBase, RelayBase, RelayElement, RelayPart, overcurrent_elements
+from ._base import BranchBase, CaseBase, Equipment, LinePoint, OvercurrentBase, RelayBase, RelayElement, RelayPart, overcurrent_elements
 from ._core import StudyError
 from ._study import Study
 from .results import FaultPoint, PowerFlow
@@ -232,13 +232,20 @@ class View:
         self._request("show", same_study=True, case=asked.as_case())
 
 
-    def show_curves(self, *elements: RelayBase | OvercurrentBase | list[Any]) -> None:
-        """Draw these time-current curves in the Coordination panel, and no others. A relay stands for all of its curves."""
-        chosen = overcurrent_elements(self._study, elements)
+    def show_curves(self, *elements: RelayBase | OvercurrentBase | BranchBase | list[Any]) -> None:
+        """Draw these time-current curves in the Coordination panel, and no others.
+
+        A relay stands for all of its curves, a line or transformer for its damage curve.
+        """
+        branches = [b for b in elements if isinstance(b, BranchBase)]
+        refs = self._refs(tuple(branches))
+        for b in branches:
+            b._damage()  # for its message if the data is missing
+        chosen = overcurrent_elements(self._study, [e for e in elements if not isinstance(e, BranchBase)])
         for e in chosen:
             if not e.exists:
                 raise StudyError(f"{e!r} is not in the study any more.")
-        self._request("show curves", same_study=True, curves=[[e.relay.id, e.name] for e in chosen])
+        self._request("show curves", same_study=True, curves=[[e.relay.id, e.name] for e in chosen], refs=refs)
 
 
 view = View()
