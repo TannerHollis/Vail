@@ -924,6 +924,40 @@ private slots:
         QCOMPARE(s.window.findChild<FaultPanel*>()->fault().bus_id, 3);
     }
 
+    void scripts_show_relays() {
+        Scripts s;
+        if (!s.python()) QSKIP("No Python to run scripts with");
+        s.window.load_sample({benchmarks::create_aspen_benchmark_6bus(), benchmarks::create_aspen_benchmark_relays(), {}});
+        auto* panel = s.window.findChild<CoordinationPanel*>();
+        auto* plot = s.window.findChild<CurvePlot*>();
+        s.run("import vale\n"
+              "s, v = vale.study, vale.view\n"
+              "r = s.relays[1]\n"
+              "e = r.overcurrent.add('51N', quantity='3I0', curve='U3', pickup_sec_amps=1, time_dial=2)\n"
+              "v.show_curves(e, s.relays[3])\n"
+              "v.show(r.zones['Z2P'])\n");
+        QVERIFY2(s.status == ScriptHost::Status::Finished, qPrintable(s.output()));
+        QVERIFY(panel->isVisibleTo(&s.window));
+        QCOMPARE(plot->curves().size(), 3u);
+        QVERIFY(panel->selected() == RelayRef({1, RelayRef::Part::Zone, "Z2P"}));
+        QCOMPARE(s.window.document().study().relay_groups[0].oc_elements.size(), 3u);
+
+        // The window and the script give the same time for the same fault.
+        s.run("import vale\ns = vale.study\nf = s.fault(s.lines[1].point(40), '1LG')\nvale.view.show(f)\n"
+              "vale.view.show(s.relays[1].overcurrent['51N'])\nprint(round(f.relays[1]['51N'].time_sec, 9))\n");
+        QVERIFY2(s.status == ScriptHost::Status::Finished, qPrintable(s.output()));
+        const double seconds = s.output().section('\n', -2, -2).toDouble();
+        bool found = false;
+        for (const Curve& c : plot->curves()) {
+            if (c.ref != RelayRef{1, RelayRef::Part::Overcurrent, "51N"}) continue;
+            found = true;
+            QVERIFY(seconds > 0.0 && c.fault_sec() && std::abs(*c.fault_sec() - seconds) < 1e-6);
+        }
+        QVERIFY(found);
+        s.window.document().undo_stack().undo();
+        QCOMPARE(s.window.document().study().relay_groups[0].oc_elements.size(), 2u);
+    }
+
     void stopping_scripts() {
         Scripts s;
         if (!s.python()) QSKIP("No Python to run scripts with");

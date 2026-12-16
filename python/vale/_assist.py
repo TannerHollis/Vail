@@ -25,14 +25,17 @@ from vale._host import Pipe
 
 _MOST = 400  # completions sent at once
 
-_LITERALS = {name: typing.get_args(value) for name, value in
-             (("FaultType", _base.FaultType), ("Method", _base.Method), ("BusType", equipment.BusType), ("Connection", equipment.Connection))}
+_LITERALS = {name: typing.get_args(value) for name, value in vars(equipment).items() if typing.get_origin(value) is typing.Literal}
 _KINDS: dict[str, tuple[str, ...]] = {"branches": ("line", "transformer", "transformer3")}
 """What is meant by the name of a class, or of a list of results."""
 for _name, _class in vars(equipment).items():
     if isinstance(_class, type) and issubclass(_class, _base.Collection) and _class is not _base.Collection:
         _KINDS[_name] = _KINDS[_class._type.__name__] = (_class._type.kind,)
+    if isinstance(_class, type) and issubclass(_class, _base.Elements) and _class is not _base.Elements:
+        _KINDS[_name] = (_class._type._where,)
 _KINDS["buses"] = ("bus",)
+_KINDS["relays"] = ("relay",)
+_ELEMENTS = ("oc_elements", "distance_zones", "diff_elements")
 _VALE_NAMES = {*vale.__all__, "study"}
 
 
@@ -241,6 +244,14 @@ class Assistant:
                 return
             self._study = _core.Study("text", self._study_text)
         if kind == "mutual":
+            return
+        if kind in _ELEMENTS:  # of any relay, as it takes running the script to know which one is meant
+            owners: dict[str, int] = {}
+            for elements in self._study.column("relay", kind):
+                for element in elements:
+                    owners[element["id"]] = owners.get(element["id"], 0) + 1
+            for name, n in sorted(owners.items(), key=lambda row: row[0].lower()):
+                yield name, f"In {n} relay{'s' if n > 1 else ''}"
             return
         names = self._study.column(kind, "name")
         volts = self._study.column(kind, "base_kv") if kind == "bus" else [None] * len(names)

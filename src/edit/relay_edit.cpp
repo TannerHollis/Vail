@@ -1,0 +1,167 @@
+#include <vale/edit/relay_edit.hpp>
+
+#include <vale/protection/coordination.hpp>
+
+#include <algorithm>
+#include <set>
+
+namespace vale::edit {
+
+using namespace protection;
+
+namespace {
+
+template <class T>
+const T* find_id(const std::vector<T>& items, int id) {
+    const auto it = std::find_if(items.begin(), items.end(), [id](const T& t) { return t.id == id; });
+    return it == items.end() ? nullptr : &*it;
+}
+
+template <class F>
+void each_element_name(const RelayGroup& relay, F f) {
+    for (const auto& e : relay.oc_elements) f(e.id);
+    for (const auto& z : relay.distance_zones) f(z.id);
+    for (const auto& d : relay.diff_elements) f(d.id);
+}
+
+} // namespace
+
+std::optional<RelayGroup> blank_relay(const NetworkModel& net, int branch_id, bool is_transformer, bool at_from) {
+    RelayGroup rg;
+    rg.branch_id = branch_id;
+    rg.is_transformer = is_transformer;
+    rg.at_from_terminal = at_from;
+    const auto end = terminal_of(net, rg);
+    if (!end) return std::nullopt;
+    const Bus* bus = find_id(net.buses(), end->bus);
+    if (!bus) return std::nullopt;
+    rg.transformers.ct_primary_amps = 0.0;
+    rg.transformers.vt_primary_kv_ll = bus->base_kv;
+    return rg;
+}
+
+OvercurrentElement blank_overcurrent() {
+    OvercurrentElement e;
+    e.pickup_sec_amps = 0.0;
+    e.time_dial = 1.0;
+    return e;
+}
+
+DistanceZone blank_zone(const NetworkModel& net, const RelayGroup& relay) {
+    DistanceZone z;
+    z.zone_number = static_cast<int>(relay.distance_zones.size()) + 1;
+    z.reach_ohms = 0.0;
+    if (const auto* line = relay.is_transformer ? nullptr : find_id(net.lines(), relay.branch_id)) {
+        const Complex z1{line->r1_pu, line->x1_pu};
+        if (z1 != Complex{}) {
+            z.line_angle_deg = angle_deg(z1);
+            z.k0_factor = line_k0(*line).value_or(Complex{});
+        }
+    }
+    return z;
+}
+
+DifferentialElement blank_differential() {
+    DifferentialElement d;
+    d.pickup_diff_sec_amps = 0.0;
+    return d;
+}
+
+std::optional<Complex> line_k0(const TransmissionLine& line) {
+    const Complex z1{line.r1_pu, line.x1_pu};
+    const Complex z0{line.r0_pu, line.x0_pu};
+    if (z1 == Complex{} || z0 == Complex{}) return std::nullopt;
+    return (z0 - z1) / (3.0 * z1);
+}
+
+std::string free_element_name(const RelayGroup& relay, const std::string& wanted) {
+    std::set<std::string> taken;
+    each_element_name(relay, [&taken](const std::string& name) { taken.insert(name); });
+    std::string name = wanted;
+    for (int n = 2; taken.contains(name); ++n) name = wanted + "_" + std::to_string(n);
+    return name;
+}
+
+void remove_relay(std::vector<RelayGroup>& relays, int id) {
+    std::erase_if(relays, [id](const RelayGroup& rg) { return rg.id == id; });
+    for (auto& rg : relays) {
+        if (rg.pilot_scheme.remote_relay_group_id == id) rg.pilot_scheme.remote_relay_group_id = -1;
+        for (auto& d : rg.diff_elements) {
+            if (d.remote_relay_group_id == id) d.remote_relay_group_id = -1;
+        }
+    }
+}
+
+bool convert_zone_ohms(DistanceZone& zone, const InstrumentTransformers& transformers, bool primary) {
+    if (zone.in_primary_ohms == primary) return true;
+    const Real to_secondary = transformers.ct_ratio() > 0.0 && transformers.vt_ratio() > 0.0 ? transformers.z_ohms_pri_to_sec_factor() : 0.0;
+    if (to_secondary <= 0.0) return false;
+    const Real k = primary ? 1.0 / to_secondary : to_secondary;
+    for (Real* o : {&zone.reach_ohms, &zone.reverse_offset_ohms, &zone.quad_r_right_ohms, &zone.quad_r_left_ohms, &zone.min_load_impedance_ohms}) *o *= k;
+    zone.in_primary_ohms = primary;
+    return true;
+}
+
+std::optional<std::string> relay_problem(const NetworkModel& net, const std::vector<RelayGroup>& relays, const RelayGroup& relay) {
+    if (!terminal_of(net, relay)) return "The line or transformer of this relay is not in the study.";
+
+    std::set<std::string> names;
+    std::optional<std::string> found;
+    const auto problem = [&found](std::string text) { if (!found) found = std::move(text); };
+    each_element_name(relay, [&](const std::string& name) {
+        if (name.empty()) problem("An element of a relay needs a name.");
+        else if (!names.insert(name).second) problem("This relay already has an element called \"" + name + "\".");
+    });
+    const auto other_end = [&](int id, const char* key) {
+        if (id == -1) return;
+        if (id == relay.id) problem(std::string(key) + " should be another relay.");
+        else if (!find_id(relays, id)) problem(std::string(key) + " is not in the study.");
+    };
+    const auto not_negative = [&](Real v, const char* key) { if (v < 0.0) problem(std::string(key) + " should not be negative."); };
+    const auto above_zero = [&](Real v, const char* key) { if (!(v > 0.0)) problem(std::string(key) + " should be greater than zero."); };
+
+    const auto& t = relay.transformers;
+    not_negative(t.ct_primary_amps, "ct_primary_amps");
+    above_zero(t.ct_secondary_amps, "ct_secondary_amps");
+    above_zero(t.vt_primary_kv_ll, "vt_primary_kv_ll");
+    above_zero(t.vt_secondary_v_ll, "vt_secondary_v_ll");
+    not_negative(relay.breaker_interrupt_time_sec, "breaker_interrupt_time_sec");
+
+    for (const auto& e : relay.oc_elements) {
+        not_negative(e.pickup_sec_amps, "pickup_sec_amps");
+        not_negative(e.time_dial, "time_dial");
+        not_negative(e.min_definite_time_sec, "min_definite_time_sec");
+        not_negative(e.inst_pickup_sec_amps, "inst_pickup_sec_amps");
+        not_negative(e.inst_delay_sec, "inst_delay_sec");
+        above_zero(e.custom_p, "custom_p");
+        for (std::size_t i = 0; i < e.tabular_points.size(); ++i) {
+            const auto& [m, s] = e.tabular_points[i];
+            if (m < 1.0 || s <= 0.0 || (i && m <= e.tabular_points[i - 1].first)) {
+                problem("tabular_points should be pairs of a multiple of pickup, 1 or more and rising, and a time in seconds.");
+            }
+        }
+    }
+    for (const auto& z : relay.distance_zones) {
+        not_negative(z.reach_ohms, "reach_ohms");
+        not_negative(z.reverse_offset_ohms, "reverse_offset_ohms");
+        not_negative(z.delay_sec, "delay_sec");
+        not_negative(z.quad_r_right_ohms, "quad_r_right_ohms");
+        not_negative(z.quad_r_left_ohms, "quad_r_left_ohms");
+        not_negative(z.min_load_impedance_ohms, "min_load_impedance_ohms");
+        if (z.mutual_parallel_line_id != -1 && !find_id(net.lines(), z.mutual_parallel_line_id)) problem("The parallel line of a zone is not in the study.");
+    }
+    for (const auto& d : relay.diff_elements) {
+        not_negative(d.pickup_diff_sec_amps, "pickup_diff_sec_amps");
+        above_zero(d.alpha_restraint_ratio, "alpha_restraint_ratio");
+        not_negative(d.delay_sec, "delay_sec");
+        other_end(d.remote_relay_group_id, "remote_relay");
+    }
+    const auto& p = relay.pilot_scheme;
+    other_end(p.remote_relay_group_id, "remote_relay");
+    not_negative(p.channel_delay_sec, "channel_delay_sec");
+    not_negative(p.dcb_coord_delay_sec, "dcb_coord_delay_sec");
+    not_negative(p.breaker_failure_delay_sec, "breaker_failure_delay_sec");
+    return found;
+}
+
+} // namespace vale::edit

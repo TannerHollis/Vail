@@ -11,8 +11,8 @@ from typing import Any, Iterable, Iterator, Literal
 from . import _core, equipment
 from ._base import USUAL_PHASES, CaseBase, Collection, Equipment, FaultType, LinePoint, Method
 from ._core import StudyError
-from .results import (Asked, BranchFault, BranchFlow, BusFault, BusFlow, Fault, FaultPoint, Phasors, PowerFlow, Results, SourceFault,
-                      Sweep)
+from .results import (Asked, BranchFault, BranchFlow, BusFault, BusFlow, Coordination, ElementFault, Fault, FaultPoint, Phasors, PowerFlow,
+                      RelayFault, RelayPair, Results, SourceFault, Sweep)
 
 # The numbers are the C++ enum values.
 _FAULT_TYPES = {"3LG": 0, "3L": 1, "1LG-A": 2, "1LG-B": 3, "1LG-C": 4, "LL-BC": 5, "LL-CA": 6, "LL-AB": 7,
@@ -57,11 +57,13 @@ class Study:
         self.shunts = equipment.Shunts(self)
         self.mutuals = equipment.MutualCouplings(self)
         self.substations = equipment.Substations(self)
+        self.relays = equipment.Relays(self)
         self.power_flow_cases = equipment.PowerFlowCases(self)
         self.fault_cases = equipment.FaultCases(self)
         self._collections: dict[str, Collection[Any]] = {
             c._kind: c for c in (self.buses, self.lines, self.transformers, self.transformers3, self.generators, self.inverters,
-                                 self.loads, self.shunts, self.mutuals, self.substations, self.power_flow_cases, self.fault_cases)}
+                                 self.loads, self.shunts, self.mutuals, self.substations, self.relays, self.power_flow_cases,
+                                 self.fault_cases)}
 
     # --- Used by the rest of the package ---
 
@@ -250,7 +252,7 @@ class Study:
         outages = [outages] if isinstance(outages, Equipment) else list(outages)
         conditions = self._conditions(load_scale, generation_scale, outages)
         request = self._fault_request(at, type, r_ohm, x_ohm)
-        raw = self._core.faults(conditions, [request], from_power_flow, inverters, True)[0]
+        raw = self._core.faults(conditions, [request], from_power_flow, inverters, True, True)[0]
         names = {kind: self._names(kind) for kind in ("bus", *_BRANCH_ENDS, "generator", "inverter")}
         branches: dict[tuple[str, int], BranchFault] = {}
         for is_transformer, id, start, end in raw["branches"]:
@@ -266,16 +268,25 @@ class Study:
         place = self._place(at)
         return Fault(place, str(place), type, ", ".join(map(str, outages)), *_point(raw["point"]), Results("bus", ("bus",), buses),
                      Results("branch", tuple(_BRANCH_ENDS), branches), Results("source", ("generator", "inverter"), sources),
-                     _asked=Asked(self, self._edits, conditions, request, from_power_flow, inverters))
+                     relays=self._relay_results(raw), _asked=Asked(self, self._edits, conditions, request, from_power_flow, inverters))
+
+    def _relay_results(self, raw: dict[str, Any]) -> Results[RelayFault]:
+        names = self._names("relay")
+        rows: dict[tuple[str, int], RelayFault] = {}
+        for id, silent, fastest, time, clear, current, voltage, elements in raw.get("relays", ()):
+            rows["relay", id] = RelayFault("relay", id, names[id], silent, fastest, time, clear, Phasors(*current), Phasors(*voltage),
+                                           tuple(ElementFault(names[id], *e) for e in elements))
+        return Results("relay", ("relay",), rows)
 
     def sweep(self, at: Iterable[equipment.Bus | LinePoint | int | str], types: Iterable[FaultType] = ("3LG",), *, r_ohm: float = 0.0,
               x_ohm: float = 0.0, outages: Iterable[Equipment | None] = (None,), from_power_flow: bool = False, load_scale: float = 1.0,
-              generation_scale: float = 1.0, inverters: bool = True) -> Sweep:
+              generation_scale: float = 1.0, inverters: bool = True, relays: bool = False) -> Sweep:
         """Solve every combination of place, type and single outage, using all processor cores.
 
         outages lists equipment to take out one at a time. Include None for everything in service:
             study.sweep(study.buses, ["3LG", "1LG"], outages=[None, *study.lines])
         A line is not faulted while it is itself the outage; that combination is left out.
+        relays set to True also works out what every relay does for every fault, for Sweep.relay_table().
         """
         places = [at] if isinstance(at, (Equipment, LinePoint, int, str)) else list(at)
         wanted_types = [types] if isinstance(types, str) else list(types)
@@ -285,7 +296,7 @@ class Study:
             conditions = self._conditions(load_scale, generation_scale, () if outage is None else (outage,))
             requests = [self._fault_request(p, t, r_ohm, x_ohm) for p, t in wanted]
             try:
-                raw = self._core.faults(conditions, requests, from_power_flow, inverters, False)
+                raw = self._core.faults(conditions, requests, from_power_flow, inverters, False, relays)
             except StudyError as e:
                 if outage is None:
                     raise
@@ -293,8 +304,40 @@ class Study:
             for (p, t), request, row in zip(wanted, requests, raw):
                 place = self._place(p)
                 points.append(FaultPoint(place, str(place), t, "" if outage is None else str(outage), *_point(row["point"]),
+                                         relays=self._relay_results(row),
                                          _asked=Asked(self, self._edits, conditions, request, from_power_flow, inverters)))
         return Sweep(points)
+
+    # --- Relays ---
+
+    def check_coordination(self, *, margin_sec: float = 0.3, percents: Iterable[float] = (10, 50, 90),
+                           types: Iterable[FaultType] = ("3LG", "1LG"), outages: Iterable[Equipment] = (), inverters: bool = True) -> Coordination:
+        """Check every relay on a line against the relays that back it up, using all processor cores. The worst come first.
+
+        Faults are placed at these percents of each line, measured from the relay. A backup is any relay on another line or
+        transformer that looks towards the relay's bus. Times are relay times, so margin_sec has to cover the breaker too.
+        """
+        wanted = [types] if isinstance(types, str) else list(types)
+        for type in wanted:
+            if type not in _FAULT_TYPES:
+                raise StudyError(f"There is no fault type {type!r}. Use one of {', '.join(_FAULT_TYPES)}.")
+        outages = (outages,) if isinstance(outages, Equipment) else tuple(outages)
+        raw = self._core.pairs(self._conditions(1.0, 1.0, outages), margin_sec, list(percents), [_FAULT_TYPES[t] for t in wanted], inverters)
+        return Coordination([
+            RelayPair(self._item("relay", primary), self._item("relay", backup), LinePoint(self._item("line", line), percent), type, result,
+                      primary_element, primary_sec, backup_element, backup_sec, outages, inverters)
+            for primary, backup, line, percent, type, result, primary_element, primary_sec, backup_element, backup_sec in raw], margin_sec)
+
+    def plot_curves(self, elements: Any, fault: Fault | None = None, *, base_kv: float | None = None) -> Any:
+        """Plot time-current curves on log-log axes, with the operating times for a fault.
+
+        elements is one or more of relay.overcurrent["51P"], or whole relays.
+        base_kv is the voltage the amps are given at, for relays at different voltages. It starts as that of the first one.
+        Returns the matplotlib axes, to change or save.
+        """
+        from . import _plots
+
+        return _plots.curves(self, elements, fault, base_kv)
 
 
 def _point(raw: tuple[Any, ...]) -> tuple[Any, ...]:

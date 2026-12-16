@@ -16,6 +16,7 @@ from .table import Table
 
 if TYPE_CHECKING:
     from ._study import Study
+    from .equipment import Relay
 
 R = TypeVar("R")
 _A = cmath.rect(1.0, math.radians(120.0))
@@ -307,6 +308,8 @@ class FaultPoint:
     """Negative-sequence impedance seen from the fault, per unit on the system MVA base."""
     x_over_r: float
     """X/R ratio at the fault."""
+    relays: Results[RelayFault] = field(default_factory=lambda: Results("relay", ("relay",), {}), compare=False, kw_only=True)
+    """What each relay measures and does. A sweep has this only with relays=True."""
     _asked: Asked | None = field(default=None, compare=False, kw_only=True)
 
     @property
@@ -332,6 +335,78 @@ class FaultPoint:
     def __repr__(self) -> str:
         out = f", {self.outage} out" if self.outage else ""
         return f"<{type(self).__name__} {self.type} at {self.place}{out}: {self.amps:.0f} A>"
+
+
+def _when(time: float | None) -> str:
+    return "does not operate" if time is None else f"operates in {time:.3f} s"
+
+
+@dataclass(frozen=True, repr=False)
+class ElementFault:
+    """One element of a relay during a fault."""
+
+    relay: str
+    """Name of the relay."""
+    element: str
+    """Name of the element, or what the pilot scheme calls its trip."""
+    kind: Literal["overcurrent", "distance", "differential", "pilot"]
+    """What kind of element it is."""
+    operates: bool
+    """True if it operates."""
+    direction_ok: bool
+    """False when the fault is on the side it does not look at."""
+    loop: str
+    """The phase or loop it measures most on, such as "A", "3I0" or "BC"."""
+    amps: float | None
+    """Current it measures, primary amps. None for distance zones."""
+    multiple: float | None
+    """The same current as a multiple of its pickup."""
+    ohms: complex | None
+    """Impedance a distance zone sees, primary ohms, or None if there is too little current to tell."""
+    time_sec: float | None
+    """Operating time of the relay, seconds, or None if it does not operate."""
+    clear_sec: float | None
+    """Time until its breaker has opened, seconds."""
+
+    def __repr__(self) -> str:
+        return f"<ElementFault {self.relay} {self.element}: {_when(self.time_sec)}>"
+
+
+@dataclass(frozen=True, repr=False)
+class RelayFault:
+    """A relay during a fault, with all breakers still closed."""
+
+    kind: str
+    id: int
+    name: str
+    silent: str
+    """Why it measures nothing, such as "no CT ratio", or nothing."""
+    fastest: str
+    """Name of the element that operates first, or nothing."""
+    time_sec: float | None
+    """Operating time of the relay, seconds, or None if it does not operate."""
+    clear_sec: float | None
+    """Time until its breaker has opened, seconds."""
+    current_sec: Phasors
+    """Current it measures, secondary amps, counted into the branch."""
+    voltage_sec: Phasors
+    """Voltage to ground it measures, secondary volts."""
+    elements: tuple[ElementFault, ...]
+    """Each of its elements that is in use."""
+
+    @property
+    def operates(self) -> bool:
+        """True if any element operates."""
+        return self.time_sec is not None
+
+    def __getitem__(self, element: str) -> ElementFault:
+        for e in self.elements:
+            if e.element == element:
+                return e
+        raise StudyError(f"{self.name} has no result for an element called {element!r}.")
+
+    def __repr__(self) -> str:
+        return f"<RelayFault {self.name}: {self.silent or ' '.join(filter(None, (self.fastest, _when(self.time_sec))))}>"
 
 
 @dataclass(frozen=True)
@@ -407,6 +482,20 @@ class Fault(FaultPoint):
                       for label, i in zip(("from", "to") if b.kind == "line" else ("primary", "secondary", "tertiary"), b.ends)))
 
 
+    def relay_table(self) -> Table:
+        """Every relay element that operates, fastest first."""
+        return _relay_table((), [((), self)])
+
+
+def _relay_table(first: tuple[str, ...], faults: list[tuple[tuple[Any, ...], FaultPoint]]) -> Table:
+    rows = []
+    for about, fault in faults:
+        operating = sorted((e for r in fault.relays for e in r.elements if e.time_sec is not None), key=lambda e: e.time_sec or 0.0)
+        rows += [(*about, e.relay, e.element, e.kind, e.loop, e.amps, e.multiple, None if e.ohms is None else abs(e.ohms),
+                  None if e.ohms is None else angle(e.ohms), e.time_sec, e.clear_sec) for e in operating]
+    return Table((*first, "relay", "element", "kind", "loop", "amps", "multiple", "ohms", "ohms_angle_deg", "time_sec", "clear_sec"), rows)
+
+
 def _sizes(p: Phasors) -> tuple[float, ...]:
     return tuple(map(abs, (p.a, p.b, p.c, p.zero, p.positive, p.negative)))
 
@@ -442,6 +531,12 @@ class Sweep:
                      ((p.place, p.percent, p.type, p.outage, p.base_kv, p.amps, p.ground_amps, *_sizes(p.current), p.x_over_r)
                       for p in self.points))
 
+    def relay_table(self) -> Table:
+        """Every relay element that operates, for every fault. Needs a sweep with relays=True."""
+        if self.points and not any(len(p.relays) for p in self.points):
+            raise StudyError("This sweep did not look at relays, or the study has none. Use study.sweep(..., relays=True).")
+        return _relay_table(("place", "percent", "type", "outage"), [((p.place, p.percent, p.type, p.outage), p) for p in self.points])
+
     def plot(self, x: Literal["percent", "place"] | None = None,
              y: Literal["amps", "ground_amps", "ia", "ib", "ic", "i0", "i1", "i2", "x_over_r"] = "amps") -> Any:
         """Plot the faults: along the line if they are all on lines, or else one row for each place.
@@ -454,3 +549,78 @@ class Sweep:
 
     def __repr__(self) -> str:
         return f"<Sweep: {len(self)} faults>"
+
+
+# --- Coordination -------------------------------------------------------------
+
+
+@dataclass(frozen=True, repr=False)
+class RelayPair:
+    """A relay and one that backs it up, for one fault."""
+
+    primary: Relay
+    """The relay on the faulted line."""
+    backup: Relay
+    """The relay that should operate if the primary does not."""
+    at: LinePoint
+    """Where the fault is."""
+    type: str
+    """Type of fault, with its phases."""
+    result: Literal["too short", "primary does not operate", "backup does not operate", "good", "backup not involved"]
+    """How they work together. "backup not involved" means that the backup carries no current towards this fault."""
+    primary_element: str
+    """The element of the primary that operates first, or nothing."""
+    primary_sec: float | None
+    """Operating time of the primary, seconds, or None."""
+    backup_element: str
+    """The element of the backup that operates first, or nothing."""
+    backup_sec: float | None
+    """Operating time of the backup, seconds, or None."""
+    _outages: tuple[Equipment, ...]
+    _inverters: bool
+
+    @property
+    def margin_sec(self) -> float | None:
+        """How much later the backup operates, seconds, or None if one of them does not."""
+        return None if self.primary_sec is None or self.backup_sec is None else self.backup_sec - self.primary_sec
+
+    def fault(self) -> Fault:
+        """Solve this fault, to look at it or show it on the diagram."""
+        return self.primary.study.fault(self.at, self.type, outages=self._outages, inverters=self._inverters)  # type: ignore[arg-type]
+
+    def __repr__(self) -> str:
+        margin = "" if self.margin_sec is None else f", margin {self.margin_sec:.3f} s"
+        return f"<RelayPair {self.backup} behind {self.primary}, {self.type} at {self.at}: {self.result}{margin}>"
+
+
+class Coordination:
+    """A check of relays against those that back them up. The worst come first."""
+
+    def __init__(self, pairs: list[RelayPair], margin_sec: float) -> None:
+        self.pairs = pairs
+        self.required_sec = margin_sec
+        """The margin that was asked for, seconds."""
+
+    @property
+    def problems(self) -> list[RelayPair]:
+        """The pairs that need attention: too little margin, or a relay that does not operate."""
+        return [p for p in self.pairs if p.result not in ("good", "backup not involved")]
+
+    def __len__(self) -> int:
+        return len(self.pairs)
+
+    def __iter__(self) -> Iterator[RelayPair]:
+        return iter(self.pairs)
+
+    def __getitem__(self, i: int) -> RelayPair:
+        return self.pairs[i]
+
+    def table(self) -> Table:
+        """One row per pair and fault."""
+        return Table(("result", "primary", "primary_element", "primary_sec", "backup", "backup_element", "backup_sec", "margin_sec", "line",
+                      "percent", "type"),
+                     ((p.result, str(p.primary), p.primary_element, p.primary_sec, str(p.backup), p.backup_element, p.backup_sec, p.margin_sec,
+                       str(p.at.line), p.at.percent, p.type) for p in self.pairs))
+
+    def __repr__(self) -> str:
+        return f"<Coordination: {len(self)} checks, {len(self.problems)} problems>"

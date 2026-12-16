@@ -4,10 +4,629 @@ from __future__ import annotations
 
 from typing import Iterable, Literal
 
-from ._base import BusBase, Collection, Equipment, FaultCaseBase, FaultType, LineBase, LinePoint, Method, PowerFlowCaseBase
+from ._base import (BranchBase, BusBase, Collection, DifferentialBase, DistanceZoneBase, Elements, End, Equipment, FaultCaseBase, FaultType,
+                    LineBase, LinePoint, Method, OvercurrentBase, PowerFlowCaseBase, RelayBase, RelayPart)
 
 BusType = Literal["PQ", "PV", "Slack", "Isolated"]
 Connection = Literal["wye-grounded", "wye", "delta-lagging", "delta-leading", "auto"]
+Curve = Literal["U1", "U2", "U3", "U4", "U5", "C1", "C2", "C3", "C4", "C5", "IEEE moderately inverse", "IEEE very inverse",
+                "IEEE extremely inverse", "CO2", "CO8", "CO9", "definite time", "table", "equation", "fast fuse", "slow fuse", "CO8 (older study)"]
+Quantity = Literal["phase", "3I0", "3I2", "I1"]
+Direction = Literal["both", "forward", "reverse"]
+Polarization = Literal["quadrature", "V0", "V2", "dual"]
+Loop = Literal["phase", "ground"]
+Shape = Literal["mho", "quadrilateral"]
+Scheme = Literal["none", "PUTT", "POTT", "DCB", "DCUB"]
+
+
+class PilotScheme(RelayPart):
+    """How a relay works together with the one at the other end of its line."""
+
+    __slots__ = ()
+    _where = "pilot_scheme"
+    _fields = ('scheme_type', 'remote_relay', 'channel_delay_sec', 'dcb_coord_delay_sec', 'pott_echo_enabled', 'breaker_failure_enabled', 'breaker_failure_delay_sec', 'custom_trip_equation')
+
+    @property
+    def scheme_type(self) -> Scheme:
+        """The scheme, or 'none'."""
+        return self._get("scheme_type")
+
+    @scheme_type.setter
+    def scheme_type(self, value: Scheme) -> None:
+        self._set("scheme_type", value)
+
+    @property
+    def remote_relay(self) -> Relay | None:
+        """Relay at the other end, or None."""
+        return self._link("remote_relay_group_id", "relay")
+
+    @remote_relay.setter
+    def remote_relay(self, value: Relay | int | str | None) -> None:
+        self._set("remote_relay_group_id", self._number("relay", value))
+
+    @property
+    def channel_delay_sec(self) -> float:
+        """Time a signal takes to arrive, seconds."""
+        return self._get("channel_delay_sec")
+
+    @channel_delay_sec.setter
+    def channel_delay_sec(self, value: float) -> None:
+        self._set("channel_delay_sec", value)
+
+    @property
+    def dcb_coord_delay_sec(self) -> float:
+        """Time a DCB scheme waits for a blocking signal, seconds."""
+        return self._get("dcb_coord_delay_sec")
+
+    @dcb_coord_delay_sec.setter
+    def dcb_coord_delay_sec(self, value: float) -> None:
+        self._set("dcb_coord_delay_sec", value)
+
+    @property
+    def pott_echo_enabled(self) -> bool:
+        """True sends a permissive signal back while the breaker at the other end is open."""
+        return self._get("pott_echo_enabled")
+
+    @pott_echo_enabled.setter
+    def pott_echo_enabled(self, value: bool) -> None:
+        self._set("pott_echo_enabled", value)
+
+    @property
+    def breaker_failure_enabled(self) -> bool:
+        """True when breaker failure protection is in use. Stored only: fault results do not include it."""
+        return self._get("breaker_failure_enabled")
+
+    @breaker_failure_enabled.setter
+    def breaker_failure_enabled(self, value: bool) -> None:
+        self._set("breaker_failure_enabled", value)
+
+    @property
+    def breaker_failure_delay_sec(self) -> float:
+        """Breaker failure delay, seconds."""
+        return self._get("breaker_failure_delay_sec")
+
+    @breaker_failure_delay_sec.setter
+    def breaker_failure_delay_sec(self, value: float) -> None:
+        self._set("breaker_failure_delay_sec", value)
+
+    @property
+    def custom_trip_equation(self) -> str:
+        """A trip equation of your own, such as 'Z1P OR (Z2G AND RX_PERM)'."""
+        return self._get("custom_trip_equation")
+
+    @custom_trip_equation.setter
+    def custom_trip_equation(self, value: str) -> None:
+        self._set("custom_trip_equation", value)
+
+
+class OvercurrentElement(OvercurrentBase):
+    """An overcurrent element: a curve, an instantaneous setting, or both."""
+
+    __slots__ = ()
+    _where = "oc_elements"
+    _fields = ('name', 'quantity', 'curve', 'pickup_sec_amps', 'time_dial', 'min_definite_time_sec', 'inst_enabled', 'inst_pickup_sec_amps', 'inst_delay_sec', 'direction', 'polarization', 'mta_deg', 'custom_a', 'custom_b', 'custom_p', 'custom_c', 'tabular_points', 'enabled')
+
+    @property
+    def quantity(self) -> Quantity:
+        """What it measures: the highest phase current, 3I0, 3I2 or I1."""
+        return self._get("quantity")
+
+    @quantity.setter
+    def quantity(self, value: Quantity) -> None:
+        self._set("quantity", value)
+
+    @property
+    def curve(self) -> Curve:
+        """The time-current curve. U1 to U5 and C1 to C5 are the US and IEC curves by their usual relay names."""
+        return self._get("curve")
+
+    @curve.setter
+    def curve(self, value: Curve) -> None:
+        self._set("curve", value)
+
+    @property
+    def pickup_sec_amps(self) -> float:
+        """Pickup, secondary amps. 0 means it has not been entered yet."""
+        return self._get("pickup_sec_amps")
+
+    @pickup_sec_amps.setter
+    def pickup_sec_amps(self, value: float) -> None:
+        self._set("pickup_sec_amps", value)
+
+    @property
+    def time_dial(self) -> float:
+        """Time dial, or the delay in seconds for definite time."""
+        return self._get("time_dial")
+
+    @time_dial.setter
+    def time_dial(self, value: float) -> None:
+        self._set("time_dial", value)
+
+    @property
+    def min_definite_time_sec(self) -> float:
+        """The curve never operates faster than this, seconds."""
+        return self._get("min_definite_time_sec")
+
+    @min_definite_time_sec.setter
+    def min_definite_time_sec(self, value: float) -> None:
+        self._set("min_definite_time_sec", value)
+
+    @property
+    def inst_enabled(self) -> bool:
+        """True when the instantaneous setting is in use."""
+        return self._get("inst_enabled")
+
+    @inst_enabled.setter
+    def inst_enabled(self, value: bool) -> None:
+        self._set("inst_enabled", value)
+
+    @property
+    def inst_pickup_sec_amps(self) -> float:
+        """Instantaneous pickup, secondary amps."""
+        return self._get("inst_pickup_sec_amps")
+
+    @inst_pickup_sec_amps.setter
+    def inst_pickup_sec_amps(self, value: float) -> None:
+        self._set("inst_pickup_sec_amps", value)
+
+    @property
+    def inst_delay_sec(self) -> float:
+        """Delay of the instantaneous setting, seconds."""
+        return self._get("inst_delay_sec")
+
+    @inst_delay_sec.setter
+    def inst_delay_sec(self, value: float) -> None:
+        self._set("inst_delay_sec", value)
+
+    @property
+    def direction(self) -> Direction:
+        """Forward is into the branch."""
+        return self._get("direction")
+
+    @direction.setter
+    def direction(self, value: Direction) -> None:
+        self._set("direction", value)
+
+    @property
+    def polarization(self) -> Polarization:
+        """What its direction is compared with."""
+        return self._get("polarization")
+
+    @polarization.setter
+    def polarization(self, value: Polarization) -> None:
+        self._set("polarization", value)
+
+    @property
+    def mta_deg(self) -> float:
+        """Maximum torque angle, degrees."""
+        return self._get("mta_deg")
+
+    @mta_deg.setter
+    def mta_deg(self, value: float) -> None:
+        self._set("mta_deg", value)
+
+    @property
+    def custom_a(self) -> float:
+        """A in time = dial x (A / (M^P - 1) + B) + C, for the 'equation' curve."""
+        return self._get("custom_a")
+
+    @custom_a.setter
+    def custom_a(self, value: float) -> None:
+        self._set("custom_a", value)
+
+    @property
+    def custom_b(self) -> float:
+        """B in the equation."""
+        return self._get("custom_b")
+
+    @custom_b.setter
+    def custom_b(self, value: float) -> None:
+        self._set("custom_b", value)
+
+    @property
+    def custom_p(self) -> float:
+        """P in the equation."""
+        return self._get("custom_p")
+
+    @custom_p.setter
+    def custom_p(self, value: float) -> None:
+        self._set("custom_p", value)
+
+    @property
+    def custom_c(self) -> float:
+        """C in the equation."""
+        return self._get("custom_c")
+
+    @custom_c.setter
+    def custom_c(self, value: float) -> None:
+        self._set("custom_c", value)
+
+    @property
+    def tabular_points(self) -> list[tuple[float, float]]:
+        """Points of the 'table' curve: (multiple of pickup, seconds)."""
+        return self._get("tabular_points")
+
+    @tabular_points.setter
+    def tabular_points(self, value: list[tuple[float, float]]) -> None:
+        self._set("tabular_points", value)
+
+    @property
+    def enabled(self) -> bool:
+        """False leaves it out without deleting it."""
+        return self._get("enabled")
+
+    @enabled.setter
+    def enabled(self, value: bool) -> None:
+        self._set("enabled", value)
+
+
+class OvercurrentElements(Elements[OvercurrentElement]):
+    """The overcurrent elements of a relay, by name."""
+
+    __slots__ = ()
+    _type = OvercurrentElement
+    _links = {}
+
+    def add(self, name: str, *,
+            quantity: Quantity | None = None,
+            curve: Curve | None = None,
+            pickup_sec_amps: float | None = None,
+            time_dial: float | None = None,
+            min_definite_time_sec: float | None = None,
+            inst_enabled: bool | None = None,
+            inst_pickup_sec_amps: float | None = None,
+            inst_delay_sec: float | None = None,
+            direction: Direction | None = None,
+            polarization: Polarization | None = None,
+            mta_deg: float | None = None,
+            custom_a: float | None = None,
+            custom_b: float | None = None,
+            custom_p: float | None = None,
+            custom_c: float | None = None,
+            tabular_points: list[tuple[float, float]] | None = None,
+            enabled: bool | None = None) -> OvercurrentElement:
+        """Add one and return it. Anything left out starts as it does in the window."""
+        return self._add(name, {"quantity": quantity, "curve": curve, "pickup_sec_amps": pickup_sec_amps, "time_dial": time_dial, "min_definite_time_sec": min_definite_time_sec, "inst_enabled": inst_enabled, "inst_pickup_sec_amps": inst_pickup_sec_amps, "inst_delay_sec": inst_delay_sec, "direction": direction, "polarization": polarization, "mta_deg": mta_deg, "custom_a": custom_a, "custom_b": custom_b, "custom_p": custom_p, "custom_c": custom_c, "tabular_points": tabular_points, "enabled": enabled})
+
+
+class DistanceZone(DistanceZoneBase):
+    """A distance zone."""
+
+    __slots__ = ()
+    _where = "distance_zones"
+    _fields = ('name', 'zone_number', 'loop_type', 'shape', 'direction', 'reach_ohms', 'line_angle_deg', 'reverse_offset_ohms', 'delay_sec', 'in_primary_ohms', 'memory_polarization_factor', 'quad_r_right_ohms', 'quad_r_left_ohms', 'quad_tilt_deg', 'k0_factor', 'k0m_factor', 'parallel_line', 'load_encroachment_enabled', 'min_load_impedance_ohms', 'max_load_angle_deg', 'enabled')
+
+    @property
+    def zone_number(self) -> int:
+        """Number of the zone."""
+        return self._get("zone_number")
+
+    @zone_number.setter
+    def zone_number(self, value: int) -> None:
+        self._set("zone_number", value)
+
+    @property
+    def loop_type(self) -> Loop:
+        """Whether it protects against phase or ground faults."""
+        return self._get("loop_type")
+
+    @loop_type.setter
+    def loop_type(self, value: Loop) -> None:
+        self._set("loop_type", value)
+
+    @property
+    def shape(self) -> Shape:
+        """Shape on the R-X plane."""
+        return self._get("shape")
+
+    @shape.setter
+    def shape(self, value: Shape) -> None:
+        self._set("shape", value)
+
+    @property
+    def direction(self) -> Direction:
+        """Forward is into the branch."""
+        return self._get("direction")
+
+    @direction.setter
+    def direction(self, value: Direction) -> None:
+        self._set("direction", value)
+
+    @property
+    def reach_ohms(self) -> float:
+        """Reach, ohms. 0 means it has not been entered yet."""
+        return self._get("reach_ohms")
+
+    @reach_ohms.setter
+    def reach_ohms(self, value: float) -> None:
+        self._set("reach_ohms", value)
+
+    @property
+    def line_angle_deg(self) -> float:
+        """Angle of the reach, degrees."""
+        return self._get("line_angle_deg")
+
+    @line_angle_deg.setter
+    def line_angle_deg(self, value: float) -> None:
+        self._set("line_angle_deg", value)
+
+    @property
+    def reverse_offset_ohms(self) -> float:
+        """Reach behind the relay, ohms."""
+        return self._get("reverse_offset_ohms")
+
+    @reverse_offset_ohms.setter
+    def reverse_offset_ohms(self, value: float) -> None:
+        self._set("reverse_offset_ohms", value)
+
+    @property
+    def delay_sec(self) -> float:
+        """Delay, seconds."""
+        return self._get("delay_sec")
+
+    @delay_sec.setter
+    def delay_sec(self, value: float) -> None:
+        self._set("delay_sec", value)
+
+    @property
+    def in_primary_ohms(self) -> bool:
+        """True when the ohms of this zone are primary. Setting it leaves the numbers alone; see convert_ohms()."""
+        return self._get("in_primary_ohms")
+
+    @in_primary_ohms.setter
+    def in_primary_ohms(self, value: bool) -> None:
+        self._set("in_primary_ohms", value)
+
+    @property
+    def memory_polarization_factor(self) -> float:
+        """Share of pre-fault voltage in the polarizing voltage, 0 to 1."""
+        return self._get("memory_polarization_factor")
+
+    @memory_polarization_factor.setter
+    def memory_polarization_factor(self, value: float) -> None:
+        self._set("memory_polarization_factor", value)
+
+    @property
+    def quad_r_right_ohms(self) -> float:
+        """Reach to the right of a quadrilateral, ohms."""
+        return self._get("quad_r_right_ohms")
+
+    @quad_r_right_ohms.setter
+    def quad_r_right_ohms(self, value: float) -> None:
+        self._set("quad_r_right_ohms", value)
+
+    @property
+    def quad_r_left_ohms(self) -> float:
+        """Reach to the left of a quadrilateral, ohms."""
+        return self._get("quad_r_left_ohms")
+
+    @quad_r_left_ohms.setter
+    def quad_r_left_ohms(self, value: float) -> None:
+        self._set("quad_r_left_ohms", value)
+
+    @property
+    def quad_tilt_deg(self) -> float:
+        """Tilt of the top of a quadrilateral, degrees."""
+        return self._get("quad_tilt_deg")
+
+    @quad_tilt_deg.setter
+    def quad_tilt_deg(self, value: float) -> None:
+        self._set("quad_tilt_deg", value)
+
+    @property
+    def k0_factor(self) -> complex:
+        """Zero-sequence compensation, (Z0 - Z1) / 3 Z1."""
+        return self._get("k0_factor")
+
+    @k0_factor.setter
+    def k0_factor(self, value: complex) -> None:
+        self._set("k0_factor", value)
+
+    @property
+    def k0m_factor(self) -> complex:
+        """Compensation for the parallel line, Z0M / 3 Z1."""
+        return self._get("k0m_factor")
+
+    @k0m_factor.setter
+    def k0m_factor(self, value: complex) -> None:
+        self._set("k0m_factor", value)
+
+    @property
+    def parallel_line(self) -> Line | None:
+        """Parallel line whose ground current is compensated, or None."""
+        return self._link("mutual_parallel_line_id", "line")
+
+    @parallel_line.setter
+    def parallel_line(self, value: Line | int | str | None) -> None:
+        self._set("mutual_parallel_line_id", self._number("line", value))
+
+    @property
+    def load_encroachment_enabled(self) -> bool:
+        """True blocks the zone for load."""
+        return self._get("load_encroachment_enabled")
+
+    @load_encroachment_enabled.setter
+    def load_encroachment_enabled(self, value: bool) -> None:
+        self._set("load_encroachment_enabled", value)
+
+    @property
+    def min_load_impedance_ohms(self) -> float:
+        """Impedance above which it can be load, ohms."""
+        return self._get("min_load_impedance_ohms")
+
+    @min_load_impedance_ohms.setter
+    def min_load_impedance_ohms(self, value: float) -> None:
+        self._set("min_load_impedance_ohms", value)
+
+    @property
+    def max_load_angle_deg(self) -> float:
+        """Largest angle that can be load, degrees."""
+        return self._get("max_load_angle_deg")
+
+    @max_load_angle_deg.setter
+    def max_load_angle_deg(self, value: float) -> None:
+        self._set("max_load_angle_deg", value)
+
+    @property
+    def enabled(self) -> bool:
+        """False leaves it out without deleting it."""
+        return self._get("enabled")
+
+    @enabled.setter
+    def enabled(self, value: bool) -> None:
+        self._set("enabled", value)
+
+
+class DistanceZones(Elements[DistanceZone]):
+    """The distance zones of a relay, by name."""
+
+    __slots__ = ()
+    _type = DistanceZone
+    _links = {'parallel_line': ('mutual_parallel_line_id', 'line')}
+
+    def add(self, name: str, *,
+            zone_number: int | None = None,
+            loop_type: Loop | None = None,
+            shape: Shape | None = None,
+            direction: Direction | None = None,
+            reach_ohms: float | None = None,
+            line_angle_deg: float | None = None,
+            reverse_offset_ohms: float | None = None,
+            delay_sec: float | None = None,
+            in_primary_ohms: bool | None = None,
+            memory_polarization_factor: float | None = None,
+            quad_r_right_ohms: float | None = None,
+            quad_r_left_ohms: float | None = None,
+            quad_tilt_deg: float | None = None,
+            k0_factor: complex | None = None,
+            k0m_factor: complex | None = None,
+            parallel_line: Line | int | str | None = None,
+            load_encroachment_enabled: bool | None = None,
+            min_load_impedance_ohms: float | None = None,
+            max_load_angle_deg: float | None = None,
+            enabled: bool | None = None) -> DistanceZone:
+        """Add one and return it. Anything left out starts as it does in the window."""
+        return self._add(name, {"zone_number": zone_number, "loop_type": loop_type, "shape": shape, "direction": direction, "reach_ohms": reach_ohms, "line_angle_deg": line_angle_deg, "reverse_offset_ohms": reverse_offset_ohms, "delay_sec": delay_sec, "in_primary_ohms": in_primary_ohms, "memory_polarization_factor": memory_polarization_factor, "quad_r_right_ohms": quad_r_right_ohms, "quad_r_left_ohms": quad_r_left_ohms, "quad_tilt_deg": quad_tilt_deg, "k0_factor": k0_factor, "k0m_factor": k0m_factor, "parallel_line": parallel_line, "load_encroachment_enabled": load_encroachment_enabled, "min_load_impedance_ohms": min_load_impedance_ohms, "max_load_angle_deg": max_load_angle_deg, "enabled": enabled})
+
+
+class DifferentialElement(DifferentialBase):
+    """A differential element."""
+
+    __slots__ = ()
+    _where = "diff_elements"
+    _fields = ('name', 'is_alpha_plane', 'remote_relay', 'pickup_diff_sec_amps', 'alpha_restraint_ratio', 'alpha_restraint_angle_deg', 'slope1_pct', 'slope2_pct', 'slope_breakpoint_sec_amps', 'delay_sec', 'enabled')
+
+    @property
+    def is_alpha_plane(self) -> bool:
+        """True restrains by the ratio of the two currents, False by percentage slopes."""
+        return self._get("is_alpha_plane")
+
+    @is_alpha_plane.setter
+    def is_alpha_plane(self, value: bool) -> None:
+        self._set("is_alpha_plane", value)
+
+    @property
+    def remote_relay(self) -> Relay | None:
+        """Relay at the other end, or None."""
+        return self._link("remote_relay_group_id", "relay")
+
+    @remote_relay.setter
+    def remote_relay(self, value: Relay | int | str | None) -> None:
+        self._set("remote_relay_group_id", self._number("relay", value))
+
+    @property
+    def pickup_diff_sec_amps(self) -> float:
+        """Pickup, secondary amps. 0 means it has not been entered yet."""
+        return self._get("pickup_diff_sec_amps")
+
+    @pickup_diff_sec_amps.setter
+    def pickup_diff_sec_amps(self, value: float) -> None:
+        self._set("pickup_diff_sec_amps", value)
+
+    @property
+    def alpha_restraint_ratio(self) -> float:
+        """Largest ratio of the two currents that restrains."""
+        return self._get("alpha_restraint_ratio")
+
+    @alpha_restraint_ratio.setter
+    def alpha_restraint_ratio(self, value: float) -> None:
+        self._set("alpha_restraint_ratio", value)
+
+    @property
+    def alpha_restraint_angle_deg(self) -> float:
+        """Angle of the operating sector of the alpha plane, degrees. The rest of the circle restrains."""
+        return self._get("alpha_restraint_angle_deg")
+
+    @alpha_restraint_angle_deg.setter
+    def alpha_restraint_angle_deg(self, value: float) -> None:
+        self._set("alpha_restraint_angle_deg", value)
+
+    @property
+    def slope1_pct(self) -> float:
+        """First slope, percent."""
+        return self._get("slope1_pct")
+
+    @slope1_pct.setter
+    def slope1_pct(self, value: float) -> None:
+        self._set("slope1_pct", value)
+
+    @property
+    def slope2_pct(self) -> float:
+        """Second slope, percent."""
+        return self._get("slope2_pct")
+
+    @slope2_pct.setter
+    def slope2_pct(self, value: float) -> None:
+        self._set("slope2_pct", value)
+
+    @property
+    def slope_breakpoint_sec_amps(self) -> float:
+        """Restraint current where the second slope starts, secondary amps."""
+        return self._get("slope_breakpoint_sec_amps")
+
+    @slope_breakpoint_sec_amps.setter
+    def slope_breakpoint_sec_amps(self, value: float) -> None:
+        self._set("slope_breakpoint_sec_amps", value)
+
+    @property
+    def delay_sec(self) -> float:
+        """Delay, seconds."""
+        return self._get("delay_sec")
+
+    @delay_sec.setter
+    def delay_sec(self, value: float) -> None:
+        self._set("delay_sec", value)
+
+    @property
+    def enabled(self) -> bool:
+        """False leaves it out without deleting it."""
+        return self._get("enabled")
+
+    @enabled.setter
+    def enabled(self, value: bool) -> None:
+        self._set("enabled", value)
+
+
+class DifferentialElements(Elements[DifferentialElement]):
+    """The differential elements of a relay, by name."""
+
+    __slots__ = ()
+    _type = DifferentialElement
+    _links = {'remote_relay': ('remote_relay_group_id', 'relay')}
+
+    def add(self, name: str, *,
+            is_alpha_plane: bool | None = None,
+            remote_relay: Relay | int | str | None = None,
+            pickup_diff_sec_amps: float | None = None,
+            alpha_restraint_ratio: float | None = None,
+            alpha_restraint_angle_deg: float | None = None,
+            slope1_pct: float | None = None,
+            slope2_pct: float | None = None,
+            slope_breakpoint_sec_amps: float | None = None,
+            delay_sec: float | None = None,
+            enabled: bool | None = None) -> DifferentialElement:
+        """Add one and return it. Anything left out starts as it does in the window."""
+        return self._add(name, {"is_alpha_plane": is_alpha_plane, "remote_relay": remote_relay, "pickup_diff_sec_amps": pickup_diff_sec_amps, "alpha_restraint_ratio": alpha_restraint_ratio, "alpha_restraint_angle_deg": alpha_restraint_angle_deg, "slope1_pct": slope1_pct, "slope2_pct": slope2_pct, "slope_breakpoint_sec_amps": slope_breakpoint_sec_amps, "delay_sec": delay_sec, "enabled": enabled})
 
 
 class Bus(BusBase):
@@ -409,7 +1028,7 @@ class Lines(Collection[Line]):
         return self._add({"id": id, "bus_from": bus_from, "bus_to": bus_to, "name": name, "ckt": ckt, "r1_pu": r1_pu, "x1_pu": x1_pu, "b1_pu": b1_pu, "r2_pu": r2_pu, "x2_pu": x2_pu, "b2_pu": b2_pu, "r0_pu": r0_pu, "x0_pu": x0_pu, "b0_pu": b0_pu, "length_miles": length_miles, "long_line_correction": long_line_correction, "rate_a_mva": rate_a_mva, "rate_b_mva": rate_b_mva, "rate_c_mva": rate_c_mva, "breaker_from_closed": breaker_from_closed, "breaker_to_closed": breaker_to_closed, "in_service": in_service, "graphic": graphic})
 
 
-class Transformer(Equipment):
+class Transformer(BranchBase):
     """A two-winding transformer."""
 
     __slots__ = ()
@@ -1957,3 +2576,94 @@ class FaultCases(Collection[FaultCase]):
             inverters: bool | None = None) -> FaultCase:
         """Add a FaultCase and return it. Anything left out keeps its usual starting value."""
         return self._add({"id": id, "name": name, "at": at, "type": type, "r_ohm": r_ohm, "x_ohm": x_ohm, "outages": outages, "from_power_flow": from_power_flow, "load_scale": load_scale, "generation_scale": generation_scale, "inverters": inverters})
+
+
+class Relay(RelayBase):
+    """A protection relay at one end of a line or transformer."""
+
+    __slots__ = ()
+    kind = "relay"
+    _fields = ('name', 'in_service', 'branch', 'end', 'ct_primary_amps', 'ct_secondary_amps', 'vt_primary_kv_ll', 'vt_secondary_v_ll', 'breaker_interrupt_time_sec')
+
+    @property
+    def name(self) -> str:
+        """Name of the relay."""
+        return self._get("name")
+
+    @name.setter
+    def name(self, value: str) -> None:
+        self._set("name", value)
+
+    @property
+    def in_service(self) -> bool:
+        """False takes it out of service without deleting it."""
+        return self._get("in_service")
+
+    @in_service.setter
+    def in_service(self, value: bool) -> None:
+        self._set("in_service", value)
+
+    @property
+    def ct_primary_amps(self) -> float:
+        """Primary current of the CT ratio, amps. 0 means it has not been entered yet."""
+        return self._get("transformers")["ct_primary_amps"]
+
+    @ct_primary_amps.setter
+    def ct_primary_amps(self, value: float) -> None:
+        self._set("transformers", {"ct_primary_amps": value})
+
+    @property
+    def ct_secondary_amps(self) -> float:
+        """Secondary current of the CT ratio, amps."""
+        return self._get("transformers")["ct_secondary_amps"]
+
+    @ct_secondary_amps.setter
+    def ct_secondary_amps(self, value: float) -> None:
+        self._set("transformers", {"ct_secondary_amps": value})
+
+    @property
+    def vt_primary_kv_ll(self) -> float:
+        """Primary voltage of the VT ratio, kV between phases."""
+        return self._get("transformers")["vt_primary_kv_ll"]
+
+    @vt_primary_kv_ll.setter
+    def vt_primary_kv_ll(self, value: float) -> None:
+        self._set("transformers", {"vt_primary_kv_ll": value})
+
+    @property
+    def vt_secondary_v_ll(self) -> float:
+        """Secondary voltage of the VT ratio, volts between phases."""
+        return self._get("transformers")["vt_secondary_v_ll"]
+
+    @vt_secondary_v_ll.setter
+    def vt_secondary_v_ll(self, value: float) -> None:
+        self._set("transformers", {"vt_secondary_v_ll": value})
+
+    @property
+    def breaker_interrupt_time_sec(self) -> float:
+        """Time its breaker takes to open, seconds."""
+        return self._get("breaker_interrupt_time_sec")
+
+    @breaker_interrupt_time_sec.setter
+    def breaker_interrupt_time_sec(self, value: float) -> None:
+        self._set("breaker_interrupt_time_sec", value)
+
+
+class Relays(Collection[Relay]):
+    """Every protection relay at one end of a line or transformer in a study."""
+
+    __slots__ = ()
+    _type = Relay
+    _links = {}
+
+    def add(self, branch: Line | Transformer | str, end: End, *,
+            id: int | None = None,
+            name: str | None = None,
+            in_service: bool | None = None,
+            ct_primary_amps: float | None = None,
+            ct_secondary_amps: float | None = None,
+            vt_primary_kv_ll: float | None = None,
+            vt_secondary_v_ll: float | None = None,
+            breaker_interrupt_time_sec: float | None = None) -> Relay:
+        """Add a Relay and return it. Anything left out keeps its usual starting value."""
+        return self._add({"id": id, "branch": branch, "end": end, "name": name, "in_service": in_service, "ct_primary_amps": ct_primary_amps, "ct_secondary_amps": ct_secondary_amps, "vt_primary_kv_ll": vt_primary_kv_ll, "vt_secondary_v_ll": vt_secondary_v_ll, "breaker_interrupt_time_sec": breaker_interrupt_time_sec})

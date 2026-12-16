@@ -4,6 +4,7 @@
 #include "panels.hpp"
 
 #include <vale/core/units.hpp>
+#include <vale/edit/relay_edit.hpp>
 #include <vale/study/run.hpp>
 
 #include <QApplication>
@@ -68,15 +69,6 @@ template <class T>
 const T* find_id(const std::vector<T>& items, int id) {
     const auto it = std::find_if(items.begin(), items.end(), [id](const T& t) { return t.id == id; });
     return it == items.end() ? nullptr : &*it;
-}
-
-/// The wanted name, with a number after it if an element of the relay has it.
-std::string free_name(const RelayGroup& relay, const std::string& wanted) {
-    std::string name = wanted;
-    for (int n = 2; find_by(relay.oc_elements, name) || find_by(relay.distance_zones, name) || find_by(relay.diff_elements, name); ++n) {
-        name = wanted + "_" + std::to_string(n);
-    }
-    return name;
 }
 
 QString seconds(Real s) { return QString("%1 s").arg(s, 0, 'f', 3); }
@@ -498,6 +490,25 @@ void CoordinationPanel::show_curve(const RelayRef& ref, bool on) {
     update_plots();
 }
 
+void CoordinationPanel::show_curves(const std::vector<RelayRef>& refs) {
+    shown_.clear();
+    for (const RelayRef& ref : refs) {
+        if (exists(ref)) shown_.emplace(ref, static_cast<int>(shown_.size()));
+    }
+    fill_tree();
+    follow_selection(false);
+    update_plots();
+    pages_->setCurrentIndex(kCurves);
+}
+
+void CoordinationPanel::show_element(const RelayRef& ref) {
+    select(ref);
+    if (ref.part == Part::Zone) pages_->setCurrentIndex(kReach);
+    if (ref.part != Part::Overcurrent) return;
+    show_curve(ref, true);
+    pages_->setCurrentIndex(kCurves);
+}
+
 // --- The list ---------------------------------------------------------------
 
 void CoordinationPanel::fill_tree() {
@@ -574,19 +585,13 @@ void CoordinationPanel::fill_add_menu() {
 
 void CoordinationPanel::add_relay(Ref branch, bool at_from) {
     auto relays = study_->relay_groups;
-    RelayGroup rg;
-    for (const auto& other : relays) rg.id = std::max(rg.id, other.id);
-    ++rg.id;
-    rg.name = "Relay " + std::to_string(rg.id);
-    rg.branch_id = branch.id;
-    rg.is_transformer = branch.kind == Kind::Transformer2W;
-    rg.at_from_terminal = at_from;
-    const Bus* bus = bus_of(rg);
-    if (!bus) return;
-    rg.transformers.ct_primary_amps = 0.0; // for the user to enter
-    rg.transformers.vt_primary_kv_ll = bus->base_kv;
-    selected_ = {rg.id, Part::Relay, {}};
-    relays.push_back(std::move(rg));
+    auto rg = edit::blank_relay(study_->network, branch.id, branch.kind == Kind::Transformer2W, at_from);
+    if (!rg) return;
+    for (const auto& other : relays) rg->id = std::max(rg->id, other.id);
+    ++rg->id;
+    rg->name = "Relay " + std::to_string(rg->id);
+    selected_ = {rg->id, Part::Relay, {}};
+    relays.push_back(std::move(*rg));
     emit edited(tr("Add Relay"), relays);
 }
 
@@ -596,25 +601,13 @@ void CoordinationPanel::add_element(Part part) {
     for (auto& rg : relays) {
         if (rg.id != selected_->relay) continue;
         if (part == Part::Overcurrent) {
-            OvercurrentElement e;
-            e.id = free_name(rg, "51P");
-            e.pickup_sec_amps = 0.0; // for the user to enter
-            e.time_dial = 1.0;
+            OvercurrentElement e = edit::blank_overcurrent();
+            e.id = edit::free_element_name(rg, "51P");
             selected_ = {rg.id, part, e.id};
             rg.oc_elements.push_back(std::move(e));
         } else {
-            DistanceZone z;
-            z.id = free_name(rg, "Z" + std::to_string(rg.distance_zones.size() + 1));
-            z.zone_number = static_cast<int>(rg.distance_zones.size()) + 1;
-            z.reach_ohms = 0.0; // for the user to enter
-            if (const auto* line = rg.is_transformer ? nullptr : find_id(study_->network.lines(), rg.branch_id)) {
-                const Complex z1{line->r1_pu, line->x1_pu};
-                const Complex z0{line->r0_pu, line->x0_pu};
-                if (z1 != Complex{}) {
-                    z.line_angle_deg = angle_deg(z1);
-                    z.k0_factor = z0 != Complex{} ? (z0 - z1) / (3.0 * z1) : Complex{};
-                }
-            }
+            DistanceZone z = edit::blank_zone(study_->network, rg);
+            z.id = edit::free_element_name(rg, "Z" + std::to_string(z.zone_number));
             selected_ = {rg.id, part, z.id};
             rg.distance_zones.push_back(std::move(z));
         }
@@ -630,13 +623,7 @@ void CoordinationPanel::delete_selected() {
     auto relays = study_->relay_groups;
     const RelayRef gone = *selected_;
     if (gone.part == Part::Relay) {
-        std::erase_if(relays, [&](const RelayGroup& rg) { return rg.id == gone.relay; });
-        for (auto& rg : relays) { // no relay may go on looking for this one
-            if (rg.pilot_scheme.remote_relay_group_id == gone.relay) rg.pilot_scheme.remote_relay_group_id = -1;
-            for (auto& d : rg.diff_elements) {
-                if (d.remote_relay_group_id == gone.relay) d.remote_relay_group_id = -1;
-            }
-        }
+        edit::remove_relay(relays, gone.relay);
     } else {
         for (auto& rg : relays) {
             if (rg.id != gone.relay) continue;
@@ -1018,7 +1005,7 @@ void CoordinationPanel::name(QFormLayout* form, const std::function<std::string&
         if (quiet_ || text == value()) return;
         QString problem;
         if (text.empty()) problem = tr("A name cannot be empty.");
-        else if (selected_->part != Part::Relay && free_name(draft_, text) != text) problem = tr("This relay already has an element called %1.").arg(edit->text().trimmed());
+        else if (selected_->part != Part::Relay && edit::free_element_name(draft_, text) != text) problem = tr("This relay already has an element called %1.").arg(edit->text().trimmed());
         if (!problem.isEmpty()) {
             edit->setText(QString::fromStdString(value()));
             note_->setText(problem);
@@ -1186,10 +1173,9 @@ void CoordinationPanel::zone_form(QFormLayout* form) {
         connect(from_line, &QPushButton::clicked, this, [this] {
             const auto* l = find_id(study_->network.lines(), draft_.branch_id);
             if (!l) return;
-            const Complex z1{l->r1_pu, l->x1_pu};
-            const Complex k = (Complex{l->r0_pu, l->x0_pu} - z1) / (3.0 * z1);
-            if (std::abs(k - zone().k0_factor) < 1e-9) return;
-            zone().k0_factor = k;
+            const auto k = edit::line_k0(*l);
+            if (!k || std::abs(*k - zone().k0_factor) < 1e-9) return;
+            zone().k0_factor = *k;
             commit(tr("Change k0"));
         });
     }
@@ -1199,13 +1185,7 @@ void CoordinationPanel::zone_form(QFormLayout* form) {
         number(form, tr("Load angle up to"), "°", [this]() -> Real& { return zone().max_load_angle_deg; }, 0.0);
     }
     choice(form, tr("Ohms are"), {{tr("Primary"), 1}, {tr("Secondary"), 0}}, [this] { return zone().in_primary_ohms ? 1 : 0; }, [this](int v) {
-        // Same zone, other units.
-        const Real to_secondary = draft_.transformers.z_ohms_pri_to_sec_factor();
-        if (to_secondary <= 0.0) return;
-        const Real k = v == 1 ? 1.0 / to_secondary : to_secondary;
-        DistanceZone& z = zone();
-        for (Real* o : {&z.reach_ohms, &z.reverse_offset_ohms, &z.quad_r_right_ohms, &z.quad_r_left_ohms, &z.min_load_impedance_ohms}) *o *= k;
-        z.in_primary_ohms = v == 1;
+        edit::convert_zone_ohms(zone(), draft_.transformers, v == 1); // same zone, other units
     });
     check(form, tr("In use"), [this]() -> bool& { return zone().enabled; });
 }

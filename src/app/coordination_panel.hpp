@@ -52,6 +52,10 @@ public:
     [[nodiscard]] const std::optional<RelayRef>& selected() const { return selected_; }
     /// Draw a curve, or stop drawing it.
     void show_curve(const RelayRef& ref, bool on);
+    /// Draw these curves and no others.
+    void show_curves(const std::vector<RelayRef>& refs);
+    /// Select an element and open the page that shows it.
+    void show_element(const RelayRef& ref);
     void show_page(int page) const;
     void add_relay(Ref branch, bool at_from);
     void add_element(RelayRef::Part part);

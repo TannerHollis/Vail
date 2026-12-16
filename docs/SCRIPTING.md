@@ -86,6 +86,36 @@ vale.view.show(sweep.table(), "Sweep")              # a table in the Results pan
 vale.to_excel("north.xlsx", {"Buses": flow.bus_table(), "Branches": flow.branch_table()})
 ```
 
+Relays:
+
+```python
+relay = study.relays["RG1_SUBA_L1"]                 # or line.relays
+relay.zones["Z2P"].delay_sec = 0.35
+curve = relay.overcurrent.add("51P", curve="U3", pickup_sec_amps=5, time_dial=3)
+curve.time_dial = curve.dial_for(2500, seconds=0.8)  # primary amps
+print(curve.time_at(4000))
+
+new = study.relays.add(study.lines[4], "from", name="NORTH", ct_primary_amps=1200)
+new.zones.add("Z1P", reach_ohms=12)                 # the angle and k0 come from the line
+new.pilot.scheme_type = "POTT"
+
+fault = study.fault(line.point(20), "1LG")
+print(fault.relays[relay].fastest, fault.relays[relay].time_sec)
+print(fault.relay_table())                          # everything that operates, fastest first
+
+check = study.check_coordination(margin_sec=0.3)    # every relay against those that back it up
+for pair in check.problems:
+    print(pair)
+study.plot_curves([relay, *study.lines[2].relays], fault)
+relay.plot_reach(fault)
+
+vale.view.show(relay.zones["Z2P"])                  # opens the Coordination panel, in a script run from the window
+vale.view.show_curves(relay, study.relays[2])       # draws these curves there and no others
+```
+
+An element that has just been added has no pickup or reach, and a new relay no CT ratio, so it does not operate until
+those are set. The window starts them the same way and uses the same functions, so both give the same times.
+
 Names carry their units (`p_mw`, `r_ohm`, `v_pu`) and match the study file. A misspelled property is an error, not a
 silent new one. Phasors are ordinary Python complex numbers.
 
@@ -147,7 +177,7 @@ Scripts open as tabs beside the diagram, so the two can be seen together.
 - Output panel for text, and a Results panel where plots and tables can be looked at, copied and saved
 - A debugger with breakpoints, after the rest is solid
 
-Working now: everything except the debugger, which belongs to stage 6. The line where a script
+Working now: everything except the debugger, which belongs to stage 7. The line where a script
 failed is marked too.
 
 | Keys | |
@@ -204,12 +234,13 @@ The wrapper's arc-flash function is labelled IEEE 1584-2018 but does not follow 
 Each stage is usable and tested before the next one starts.
 
 1. **Module. Done.** Model, search, editing, power flow, faults, sweeps and tables, as a Python module without the window.
-   Not in it yet: relays (stage 6) and open-conductor faults.
+   Not in it yet: open-conductor faults.
 2. **Cases. Done.** Named power flow and fault cases in the core, in the study file, in the window, and in Python.
 3. **Run scripts in Vale. Done.** Editor tabs, Run and Stop, output, the live connection, undo, selection and zoom.
 4. **Completion. Done.** Type information, Jedi, parameter hints, hover help, live study names, error underlining.
 5. **Plots and data. Done.** Results panel, table viewer, CSV and Excel output, ready-made plots for profiles and sweeps.
-6. **Later.** Debugger, coordination curves and relay settings from Python, a script library, scripts as menu commands.
+6. **Relays. Done.** Settings, operating times, the pair check, curve and reach plots, and the Coordination panel from scripts.
+7. **Later.** Debugger, a script library, scripts as menu commands.
 
 ## Risks to settle early
 

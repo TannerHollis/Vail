@@ -1173,6 +1173,21 @@ QJsonObject MainWindow::answer_script(const QJsonObject& request) {
         else split_->split(how == "below" ? Qt::Vertical : Qt::Horizontal);
         return {};
     }
+    if (what == "show relay") {
+        const QString part = request["part"].toString();
+        const bool curve = part == "oc_elements", zone = part == "distance_zones"; // the panel has no rows for other elements
+        show_coordination();
+        coordination_->show_element({request["relay"].toInt(), curve ? RelayRef::Part::Overcurrent : zone ? RelayRef::Part::Zone : RelayRef::Part::Relay,
+                                     curve || zone ? request["element"].toString().toStdString() : std::string()});
+        return {};
+    }
+    if (what == "show curves") {
+        std::vector<RelayRef> curves;
+        for (const QJsonValue& v : request["curves"].toArray()) curves.push_back({v[0].toInt(), RelayRef::Part::Overcurrent, v[1].toString().toStdString()});
+        show_coordination();
+        coordination_->show_curves(curves);
+        return {};
+    }
     // Showing a result can bring the list of warnings to the front. Put the output back.
     const bool output_was_shown = output_dock_->isVisible();
     if (what == "show case") {

@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from typing import Any, Callable, Iterator, Literal
 
 from . import _core
-from ._base import CaseBase, Equipment, LinePoint
+from ._base import CaseBase, Equipment, LinePoint, OvercurrentBase, RelayBase, RelayElement, RelayPart, overcurrent_elements
 from ._core import StudyError
 from ._study import Study
 from .results import FaultPoint, PowerFlow
@@ -149,18 +149,20 @@ class View:
         refs = []
         for item in items:
             for one in item if isinstance(item, (list, tuple, set)) else (item,):
-                one = one.line if isinstance(one, LinePoint) else one
+                one = one.line if isinstance(one, LinePoint) else one.relay if isinstance(one, RelayPart) else one
                 if not isinstance(one, Equipment) or one.study is not self._study:
                     raise StudyError(f"{one!r} is not equipment in vale.study.")
-                if one.kind not in _KINDS:
-                    raise StudyError(f"{one} is not drawn on the diagram.")
                 if not one.exists:
                     raise StudyError(f"{one!r} is not in the study any more.")
+                if isinstance(one, RelayBase):
+                    one = one.branch
+                if one.kind not in _KINDS:
+                    raise StudyError(f"{one} is not drawn on the diagram.")
                 refs.append([_KINDS.index(one.kind), one.id])
         return refs
 
     def select(self, *items: Equipment | LinePoint | list[Any]) -> None:
-        """Select equipment on the diagram. With nothing given, select nothing."""
+        """Select equipment on the diagram. With nothing given, select nothing. A relay selects its line or transformer."""
         self._request("select", refs=self._refs(items))
 
     @property
@@ -181,10 +183,11 @@ class View:
             raise StudyError('how should be "beside", "below" or None.')
         self._request("split", how=how or "")
 
-    def show(self, result: PowerFlow | FaultPoint | CaseBase | Table | Any, name: str | None = None) -> None:
+    def show(self, result: PowerFlow | FaultPoint | CaseBase | RelayBase | RelayElement | Table | Any, name: str | None = None) -> None:
         """Show a result in the window.
 
         A power flow, a fault, one fault of a sweep or a saved case goes on the diagram.
+        A relay or one of its elements opens in the Coordination panel.
         A table or a matplotlib figure goes in the Results panel, in a tab with this name.
         """
         if isinstance(result, Table):
@@ -206,8 +209,18 @@ class View:
                 raise StudyError("This case belongs to another study. The diagram shows vale.study.")
             self._request("show case", same_study=True, kind=result.kind, case=result.id)
             return
+        if isinstance(result, (RelayBase, RelayPart)):
+            relay = result.relay if isinstance(result, RelayPart) else result
+            if self._study is None or relay.study is not self._study:
+                raise StudyError("This relay belongs to another study. The window shows vale.study.")
+            element = result if isinstance(result, RelayElement) else None
+            if not relay.exists or element is not None and not element.exists:
+                raise StudyError(f"{result!r} is not in the study any more.")
+            self._request("show relay", same_study=True, relay=relay.id, part=element._where if element is not None else "",
+                          element=element.name if element is not None else "")
+            return
         if not isinstance(result, (PowerFlow, FaultPoint)):
-            raise StudyError("show() takes a power flow, a fault, a saved case, a table or a figure.")
+            raise StudyError("show() takes a power flow, a fault, a saved case, a relay, a table or a figure.")
         if isinstance(result, PowerFlow) and not result.converged:
             raise StudyError("This power flow has no solution to show.")
         asked = result._asked
@@ -217,6 +230,15 @@ class View:
         if asked.edits != self._study._edits:
             raise StudyError("The study has changed since this was solved. Solve it again, then show it.")
         self._request("show", same_study=True, case=asked.as_case())
+
+
+    def show_curves(self, *elements: RelayBase | OvercurrentBase | list[Any]) -> None:
+        """Draw these time-current curves in the Coordination panel, and no others. A relay stands for all of its curves."""
+        chosen = overcurrent_elements(self._study, elements)
+        for e in chosen:
+            if not e.exists:
+                raise StudyError(f"{e!r} is not in the study any more.")
+        self._request("show curves", same_study=True, curves=[[e.relay.id, e.name] for e in chosen])
 
 
 view = View()

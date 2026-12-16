@@ -12,17 +12,25 @@ from ._core import StudyError
 from .table import Table
 
 if TYPE_CHECKING:
-    from .equipment import Bus, Line
+    from .equipment import Bus, DifferentialElements, DistanceZones, Line, OvercurrentElements, PilotScheme, Relay, Transformer
     from .results import Fault, PowerFlow
     from ._study import Study
 
 T = TypeVar("T", bound="Equipment")
+E = TypeVar("E", bound="RelayElement")
 
 FaultType = Literal["3LG", "2LG", "1LG", "LL", "3L", "2LG-BC", "2LG-CA", "2LG-AB", "1LG-A", "1LG-B", "1LG-C", "LL-BC", "LL-CA", "LL-AB"]
 Method = Literal["newton", "fast decoupled", "dc"]
+End = Literal["from", "to", "primary", "secondary"]
 
 USUAL_PHASES = {"1LG": "1LG-A", "LL": "LL-BC", "2LG": "2LG-BC"}
 """Fault types written without phases, and what they mean."""
+
+
+def _refuse_unknown(item: Any, name: str) -> None:
+    if name not in item._fields:
+        close = difflib.get_close_matches(name, item._fields, 1, 0.5)
+        raise AttributeError(f"{type(item).__name__} has no property {name!r}." + (f" Did you mean {close[0]!r}?" if close else ""))
 
 
 class Equipment:
@@ -31,6 +39,8 @@ class Equipment:
     __slots__ = ("study", "id")
     kind: str = ""
     _fields: tuple[str, ...] = ()
+    _by_hand: tuple[str, ...] = ()
+    """Properties that are not stored under their own name."""
 
     study: Study
     id: int
@@ -42,9 +52,7 @@ class Equipment:
     def __setattr__(self, name: str, value: Any) -> None:
         if name in ("study", "id"):
             raise StudyError(f"{name} cannot be changed." + (" Use renumber()." if self.kind == "bus" and name == "id" else ""))
-        if name not in self._fields:
-            close = difflib.get_close_matches(name, self._fields, 1, 0.5)
-            raise AttributeError(f"{type(self).__name__} has no property {name!r}." + (f" Did you mean {close[0]!r}?" if close else ""))
+        _refuse_unknown(self, name)
         object.__setattr__(self, name, value)
 
     def _get(self, field: str) -> Any:
@@ -154,7 +162,16 @@ class LinePoint:
         return f"{self.line}, {self.percent:g}%" + (", breaker open" if self.open_end else "")
 
 
-class LineBase(Equipment):
+class BranchBase(Equipment):
+    __slots__ = ()
+
+    @property
+    def relays(self) -> list[Relay]:
+        """The relays on this line or transformer."""
+        return [r for r in self.study.relays if r.branch == self]
+
+
+class LineBase(BranchBase):
     __slots__ = ()
 
     def point(self, percent: float) -> LinePoint:
@@ -179,6 +196,7 @@ class CaseBase(Equipment):
     """What power flow and fault cases have in common."""
 
     __slots__ = ()
+    _by_hand = ("at", "outages")
 
     @property
     def outages(self) -> list[Equipment]:
@@ -252,6 +270,303 @@ def _stored_place(study: Study, at: Any) -> dict[str, Any]:
     return {"where": "bus", "bus_id": study._number("bus", at), "line_id": 0}
 
 
+class RelayBase(Equipment):
+    __slots__ = ()
+    _by_hand = ("branch", "end", "ct_primary_amps", "ct_secondary_amps", "vt_primary_kv_ll", "vt_secondary_v_ll")
+
+    @property
+    def branch(self) -> Line | Transformer:
+        """The line or transformer it protects."""
+        return self.study._item("transformer" if self._get("is_transformer") else "line", self._get("branch_id"))
+
+    @branch.setter
+    def branch(self, value: Line | Transformer | str) -> None:
+        self._set_all(self._stored(self.study, "branch", value))
+
+    @property
+    def end(self) -> End:
+        """The end it is at: "from" or "to" of a line, "primary" or "secondary" of a transformer. It looks into the branch."""
+        names: tuple[End, End] = ("primary", "secondary") if self._get("is_transformer") else ("from", "to")
+        return names[0] if self._get("at_from_terminal") else names[1]
+
+    @end.setter
+    def end(self, value: End) -> None:
+        self._set_all(self._stored(self.study, "end", value))
+
+    @property
+    def bus(self) -> Bus:
+        """The bus it is at."""
+        return getattr(self.branch, f"bus_{self.end}")
+
+    @property
+    def overcurrent(self) -> OvercurrentElements:
+        """Its overcurrent elements: relay.overcurrent["51P"]."""
+        from .equipment import OvercurrentElements
+
+        return OvercurrentElements(self)  # type: ignore[arg-type]
+
+    @property
+    def zones(self) -> DistanceZones:
+        """Its distance zones: relay.zones["Z1P"]."""
+        from .equipment import DistanceZones
+
+        return DistanceZones(self)  # type: ignore[arg-type]
+
+    @property
+    def differential(self) -> DifferentialElements:
+        """Its differential elements: relay.differential["87L"]."""
+        from .equipment import DifferentialElements
+
+        return DifferentialElements(self)  # type: ignore[arg-type]
+
+    @property
+    def pilot(self) -> PilotScheme:
+        """How it works together with the relay at the other end."""
+        from .equipment import PilotScheme
+
+        return PilotScheme(self)  # type: ignore[arg-type]
+
+    def plot_reach(self, fault: Fault | None = None) -> Any:
+        """Plot its distance zones on the R-X plane in primary ohms, with what it sees of a fault. Returns the matplotlib axes."""
+        from . import _plots
+
+        return _plots.reach(self, fault)
+
+    @classmethod
+    def _stored(cls, study: Study, name: str, value: Any) -> dict[str, Any]:
+        if name == "branch":
+            if isinstance(value, str):
+                found = [item for items in (study.lines, study.transformers) if (item := items.get(value)) is not None]
+                if len(found) != 1:
+                    raise StudyError(f"There is {'more than one' if found else 'no'} line or transformer called {value!r}.")
+                value = found[0]
+            if not isinstance(value, Equipment) or value.kind not in ("line", "transformer"):
+                raise StudyError("branch should be a line or a two-winding transformer, such as study.lines[1].")
+            return {"branch_id": study._number(value.kind, value), "is_transformer": value.kind == "transformer"}
+        if name == "end":
+            if value not in ("from", "to", "primary", "secondary"):
+                raise StudyError('end should be "from" or "to" for a line, "primary" or "secondary" for a transformer.')
+            return {"at_from_terminal": value in ("from", "primary")}
+        return {"transformers": {name: value}} if name in cls._by_hand else {name: value}
+
+
+class RelayPart:
+    """Some of the settings of a relay. Reading or setting a property reads or changes the study itself."""
+
+    __slots__ = ("relay",)
+    _where = ""
+    _fields: tuple[str, ...] = ()
+
+    relay: Relay
+
+    def __init__(self, relay: Relay) -> None:
+        object.__setattr__(self, "relay", relay)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name == "relay":
+            raise StudyError("relay cannot be changed.")
+        _refuse_unknown(self, name)
+        object.__setattr__(self, name, value)
+
+    @property
+    def _key(self) -> tuple[Any, ...]:
+        return self.relay._key, self._where
+
+    def _read(self) -> dict[str, Any]:
+        return self.relay._get(self._where)
+
+    def _get(self, field: str) -> Any:
+        return self._read()[field]
+
+    def _link(self, field: str, kind: str) -> Any:
+        number = self._get(field)
+        return self.relay.study._item(kind, number) if number > 0 else None
+
+    def _number(self, kind: str, value: Any) -> int:
+        return -1 if value is None else self.relay.study._number(kind, value)
+
+    def _set(self, field: str, value: Any) -> None:
+        self.relay._set(self._where, {field: value})
+
+    def values(self) -> dict[str, Any]:
+        """Every property and its value."""
+        return {name: getattr(self, name) for name in self._fields}
+
+    def update(self, **values: Any) -> None:
+        """Set several properties. If one is refused, none is changed."""
+        with self.relay.study.edit(f"Change {self}"):
+            for name, value in values.items():
+                setattr(self, name, value)
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, RelayPart) and self._key == other._key and self.relay.study is other.relay.study
+
+    def __hash__(self) -> int:
+        return hash(self._key)
+
+    def __str__(self) -> str:
+        return f"{self.relay} pilot scheme"
+
+    def __repr__(self) -> str:
+        return f"<{type(self).__name__} of {self.relay}>"
+
+
+class RelayElement(RelayPart):
+    """One element of a relay, known by its name."""
+
+    __slots__ = ("_name",)
+    _name: str
+
+    def __init__(self, relay: Relay, name: str) -> None:
+        super().__init__(relay)
+        object.__setattr__(self, "_name", name)
+
+    @property
+    def _key(self) -> tuple[Any, ...]:
+        return self.relay._key, self._where, self._name
+
+    def _read(self) -> dict[str, Any]:
+        for element in self.relay._get(self._where):
+            if element["id"] == self._name:
+                return element
+        raise StudyError(f"{self.relay} has no element called {self._name!r} any more.")
+
+    def _set(self, field: str, value: Any) -> None:
+        self._read()  # for its message if the element is gone
+        self.relay._set(self._where, [{**e, field: value} if e["id"] == self._name else e for e in self.relay._get(self._where)])
+
+    @property
+    def name(self) -> str:
+        """Its name within the relay. Pilot schemes look for Z1, Z2, Z3 and 67 in the names of elements."""
+        return self._name
+
+    @name.setter
+    def name(self, value: str) -> None:
+        self._set("id", value)
+        object.__setattr__(self, "_name", value)
+
+    @property
+    def exists(self) -> bool:
+        """False once it has been deleted."""
+        return self.relay.exists and any(e["id"] == self._name for e in self.relay._get(self._where))
+
+    def remove(self) -> None:
+        """Delete it from the relay."""
+        self._read()
+        self.relay._set(self._where, [e for e in self.relay._get(self._where) if e["id"] != self._name])
+
+    def __str__(self) -> str:
+        return f"{self.relay} {self._name}"
+
+    def __repr__(self) -> str:
+        return f"<{type(self).__name__} {self._name!r} of {self.relay}>" if self.exists else f"<{type(self).__name__} {self._name!r}, deleted>"
+
+
+class OvercurrentBase(RelayElement):
+    __slots__ = ()
+
+    @property
+    def pickup_amps(self) -> float:
+        """Pickup in primary amps."""
+        return self._get("pickup_sec_amps") * self.relay.ct_primary_amps / self.relay.ct_secondary_amps
+
+    def time_at(self, amps: float) -> float | None:
+        """Operating time in seconds for a current in primary amps, or None if it does not operate. Ignores direction."""
+        return self.relay.study._core.curve_time(self.relay.id, self._name, amps)
+
+    def dial_for(self, amps: float, seconds: float) -> float | None:
+        """The time dial that gives this time at a current in primary amps, or None if no dial does. Does not set it."""
+        return self.relay.study._core.curve_dial(self.relay.id, self._name, amps, seconds)
+
+    def curve_points(self, to_amps: float = 100_000.0) -> list[tuple[float, float]]:
+        """The whole curve as (primary amps, seconds), from a vertical line at pickup."""
+        return self.relay.study._core.curve_points(self.relay.id, self._name, to_amps)
+
+
+def overcurrent_elements(study: Any, items: Any) -> list[Any]:
+    """The elements meant by overcurrent elements, relays and lists of them. A relay stands for those that are in use."""
+    chosen: list[Any] = []
+    for item in [items] if isinstance(items, (Equipment, RelayElement)) else items:
+        if isinstance(item, (list, tuple, set, Collection, Elements)):
+            chosen += overcurrent_elements(study, item)
+            continue
+        owner = item.relay if isinstance(item, RelayElement) else item
+        if not isinstance(owner, RelayBase) or isinstance(item, RelayElement) and not isinstance(item, OvercurrentBase):
+            raise StudyError(f"{item} has no time-current curve. Give overcurrent elements, such as relay.overcurrent[\"51P\"], or relays.")
+        if owner.study is not study:
+            raise StudyError(f"{item} belongs to another study.")
+        chosen += [e for e in item.overcurrent if e.enabled] if isinstance(item, RelayBase) else [item]
+    return list(dict.fromkeys(chosen))
+
+
+class DistanceZoneBase(RelayElement):
+    __slots__ = ()
+
+    def outline(self) -> list[complex]:
+        """Corners of the zone on the R-X plane, in primary ohms."""
+        return self.relay.study._core.zone_outline(self.relay.id, self._name)
+
+    def convert_ohms(self, to: Literal["primary", "secondary"]) -> None:
+        """Give its ohms in primary or secondary values. The zone itself stays the same."""
+        if to not in ("primary", "secondary"):
+            raise StudyError('to should be "primary" or "secondary".')
+        self.relay.study._core.convert_zone(self.relay.id, self._name, to == "primary")
+        self.relay.study._changed()
+
+
+class DifferentialBase(RelayElement):
+    __slots__ = ()
+
+
+class Elements(Generic[E]):
+    """Elements of one relay, by name."""
+
+    __slots__ = ("relay",)
+    _type: type[E]
+    _links: dict[str, tuple[str, str]] = {}
+
+    def __init__(self, relay: Relay) -> None:
+        self.relay = relay
+
+    def _names(self) -> list[str]:
+        return [e["id"] for e in self.relay._get(self._type._where)]
+
+    def _add(self, name: str, values: dict[str, Any]) -> E:
+        study, where = self.relay.study, self._type._where
+        element = {**study._core.blank_element(self.relay.id, where), "id": name}
+        for key, value in values.items():
+            if value is None:
+                continue
+            if key in self._links:
+                key, kind = self._links[key]
+                value = study._number(kind, value)
+            element[key] = value
+        self.relay._set(where, [*self.relay._get(where), element])
+        return self._type(self.relay, name)
+
+    def get(self, name: str) -> E | None:
+        """The element with this name, or None."""
+        return self._type(self.relay, name) if name in self._names() else None
+
+    def __getitem__(self, name: str) -> E:
+        element = self.get(name)
+        if element is None:
+            raise StudyError(f"{self.relay} has no {self._type.__name__} {name!r}. It has: {', '.join(self._names()) or 'none'}.")
+        return element
+
+    def __contains__(self, name: object) -> bool:
+        return name in self._names()
+
+    def __iter__(self) -> Iterator[E]:
+        return iter([self._type(self.relay, name) for name in self._names()])
+
+    def __len__(self) -> int:
+        return len(self._names())
+
+    def __repr__(self) -> str:
+        return f"<{type(self).__name__} of {self.relay}: {', '.join(self._names()) or 'none'}>"
+
+
 class Collection(Generic[T]):
     """All equipment of one kind. Look items up by number or name: study.buses[3], study.lines["NORTH TIE"]."""
 
@@ -274,7 +589,8 @@ class Collection(Generic[T]):
             if name in self._links:
                 name, kind = self._links[name]
                 value = self.study._number(kind, value)
-            given.update(self._type._stored(self.study, name, value))
+            for key, part in self._type._stored(self.study, name, value).items():
+                given[key] = {**given[key], **part} if isinstance(part, dict) and key in given else part
         number = self.study._core.add(self._kind, given)
         self.study._changed()
         return self._type(self.study, number)
@@ -286,7 +602,7 @@ class Collection(Generic[T]):
         if name not in self._type._fields:
             close = difflib.get_close_matches(name, self._type._fields, 1, 0.5)
             raise StudyError(f"{self._type.__name__} has no property {name!r}." + (f" Did you mean {close[0]!r}?" if close else ""))
-        if issubclass(self._type, CaseBase) and name in ("at", "outages"):
+        if name in self._type._by_hand:
             return [getattr(item, name) for item in self]
         return self.study._core.column(self._kind, self._links[name][0] if name in self._links else name)
 

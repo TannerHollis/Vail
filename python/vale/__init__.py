@@ -18,9 +18,9 @@ from typing import TYPE_CHECKING, Any, Literal, Mapping
 from . import _core
 from ._base import Collection, Equipment, LinePoint
 from ._core import StudyError
-from .equipment import (Bus, FaultCase, Generator, Inverter, Line, Load, MutualCoupling, PowerFlowCase, Shunt, Substation,
-                        Transformer, Transformer3)
-from .results import Fault, FaultPoint, Phasors, PowerFlow, Sweep, angle, polar
+from .equipment import (Bus, DifferentialElement, DistanceZone, FaultCase, Generator, Inverter, Line, Load, MutualCoupling, OvercurrentElement,
+                        PilotScheme, PowerFlowCase, Relay, Shunt, Substation, Transformer, Transformer3)
+from .results import Coordination, Fault, FaultPoint, Phasors, PowerFlow, Sweep, angle, polar
 from ._live import View, view
 from ._study import Problem, Study
 from .table import Table
@@ -28,6 +28,7 @@ from .table import Table
 __all__ = ["open", "new", "sample", "from_text", "to_excel", "Study", "StudyError", "Problem", "Table", "PowerFlow", "Fault", "FaultPoint", "Sweep",
            "Phasors", "angle", "polar", "LinePoint", "Equipment", "Collection", "Bus", "Line", "Transformer", "Transformer3",
            "Generator", "Inverter", "Load", "Shunt", "MutualCoupling", "Substation",
+           "Relay", "OvercurrentElement", "DistanceZone", "DifferentialElement", "PilotScheme", "Coordination",
            "PowerFlowCase", "FaultCase", "View", "view"]
 
 if TYPE_CHECKING:

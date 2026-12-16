@@ -7,20 +7,21 @@
 
 #include <io/study_fields.hpp>
 #include <vale/core/benchmarks.hpp>
+#include <vale/core/parallel.hpp>
+#include <vale/edit/relay_edit.hpp>
 #include <vale/edit/study_edit.hpp>
 #include <vale/powerflow/power_flow_solver.hpp>
+#include <vale/protection/coordination.hpp>
+#include <vale/protection/stepped_event.hpp>
 #include <vale/shortcircuit/short_circuit_solver.hpp>
 #include <vale/edit/diagram.hpp>
 #include <vale/study/run.hpp>
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <exception>
-#include <functional>
 #include <memory>
-#include <thread>
 #include <type_traits>
 #include <unordered_map>
 
@@ -62,6 +63,8 @@ Owned to_py(const std::string& v) {
 }
 Owned to_py(Complex v) { return own(PyComplex_FromDoubles(v.real(), v.imag())); }
 Owned to_py(Owned v) { return v; }
+Owned to_py(const std::optional<Real>& v) { return v ? to_py(*v) : own(Py_NewRef(Py_None)); }
+Owned to_py(const std::optional<Complex>& v) { return v ? to_py(*v) : own(Py_NewRef(Py_None)); }
 Owned to_py(const Seq012& v);
 
 template <class... T>
@@ -77,7 +80,7 @@ Owned to_py(const Seq012& v) { return tuple(v.v0, v.v1, v.v2); }
 Owned to_py(DiagramPoint p) { return tuple(p.x, p.y); }
 
 template <class C, class F>
-Owned list_of(C& items, F convert) {
+Owned list_of(C&& items, F convert) {
     Owned out = own(PyList_New(0));
     for (auto& item : items) {
         if (PyList_Append(out.get(), Owned(convert(item)).get()) < 0) throw PythonError{};
@@ -109,6 +112,32 @@ template <> struct Names<shortcircuit::FaultLocationKind> {
 };
 template <> struct Names<shortcircuit::FaultType> {
     static constexpr const char* list[] = {"3LG", "3L", "1LG-A", "1LG-B", "1LG-C", "LL-BC", "LL-CA", "LL-AB", "2LG-BC", "2LG-CA", "2LG-AB"};
+};
+template <> struct Names<protection::TCCCurveType> { // by number, as they are stored
+    static constexpr const char* list[] = {
+        "definite time", "IEEE moderately inverse", "IEEE very inverse", "IEEE extremely inverse", "CO2", "CO8 (older study)",
+        "C1", "C2", "C3", "C4", "CO8", "CO9", "fast fuse", "slow fuse", "equation", "table", "U1", "U2", "U3", "U4", "U5", "C5"};
+};
+template <> struct Names<protection::OCQuantity> {
+    static constexpr const char* list[] = {"phase", "3I0", "3I2", "I1"};
+};
+template <> struct Names<protection::DirectionMode> {
+    static constexpr const char* list[] = {"both", "forward", "reverse"};
+};
+template <> struct Names<protection::PolarizationMethod> {
+    static constexpr const char* list[] = {"quadrature", "V0", "V2", "dual"};
+};
+template <> struct Names<protection::DistanceLoopType> {
+    static constexpr const char* list[] = {"phase", "ground"};
+};
+template <> struct Names<protection::DistanceZoneShape> {
+    static constexpr const char* list[] = {"mho", "quadrilateral"};
+};
+template <> struct Names<protection::PilotSchemeType> {
+    static constexpr const char* list[] = {"none", "PUTT", "POTT", "DCB", "DCUB"};
+};
+template <> struct Names<protection::PairCheck::Verdict> {
+    static constexpr const char* list[] = {"too short", "primary does not operate", "backup does not operate", "good", "backup not involved"};
 };
 
 // --- Python to C++ ----------------------------------------------------------
@@ -198,6 +227,18 @@ void assign(std::vector<DiagramPoint>& v, PyObject* o, const char* key) {
     v = std::move(points);
 }
 
+void assign(std::vector<std::pair<Real, Real>>& v, PyObject* o, const char* key) {
+    std::vector<std::pair<Real, Real>> pairs;
+    for (const auto& item : items_of(o, key)) {
+        const auto parts = items_of(item.get(), key);
+        if (parts.size() != 2) wrong(key, "should be a list of pairs");
+        auto& [a, b] = pairs.emplace_back();
+        assign(a, parts[0].get(), key);
+        assign(b, parts[1].get(), key);
+    }
+    v = std::move(pairs);
+}
+
 template <class E>
 E enum_value(PyObject* o, const char* key) {
     const std::string name = text(o, key);
@@ -226,7 +267,12 @@ void assign(std::vector<Ref>& v, PyObject* o, const char* key) {
 
 template <class T>
 inline constexpr bool is_struct =
-    std::is_same_v<T, BranchGraphic> || std::is_same_v<T, EquipmentGraphic> || std::is_same_v<T, Xfmr3Graphic>;
+    std::is_same_v<T, BranchGraphic> || std::is_same_v<T, EquipmentGraphic> || std::is_same_v<T, Xfmr3Graphic> ||
+    std::is_same_v<T, protection::InstrumentTransformers> || std::is_same_v<T, protection::PilotSchemeConfig>;
+template <class T>
+inline constexpr bool is_element_list =
+    std::is_same_v<T, std::vector<protection::OvercurrentElement>> || std::is_same_v<T, std::vector<protection::DistanceZone>> ||
+    std::is_same_v<T, std::vector<protection::DifferentialElement>>;
 
 template <class T> Owned to_dict(const T& item);
 
@@ -244,6 +290,8 @@ struct Getter {
     template <class T> void operator()(const char* key, T& v) {
         if (skip(key)) return;
         if constexpr (is_struct<T>) take(key, to_dict(v));
+        else if constexpr (is_element_list<T>) take(key, list_of(v, [](const auto& e) { return to_dict(e); }));
+        else if constexpr (std::is_same_v<T, std::vector<std::pair<Real, Real>>>) take(key, list_of(v, [](const auto& p) { return tuple(Real{p.first}, Real{p.second}); }));
         else if constexpr (std::is_same_v<T, std::array<bool, 3>>) take(key, tuple(bool{v[0]}, bool{v[1]}, bool{v[2]}));
         else if constexpr (std::is_same_v<T, std::vector<DiagramPoint>>) take(key, list_of(v, [](DiagramPoint p) { return to_py(p); }));
         else if constexpr (std::is_same_v<T, std::vector<Ref>>) take(key, list_of(v, [](const Ref& r) { return tuple(Names<Kind>::list[static_cast<int>(r.kind)], int{r.id}); }));
@@ -267,6 +315,13 @@ struct Setter {
             T draft = v;
             fill(draft, value);
             v = draft;
+        } else if constexpr (is_element_list<T>) {
+            T all;
+            for (const auto& item : items_of(value, key)) {
+                if (!PyDict_Check(item.get())) wrong(key, "should list dictionaries");
+                fill(all.emplace_back(), item.get());
+            }
+            v = std::move(all);
         } else {
             assign(v, value, key);
         }
@@ -299,7 +354,8 @@ struct Describer {
         else if constexpr (std::is_same_v<T, std::string>) return "str";
         else if constexpr (std::is_same_v<T, Complex>) return "complex";
         else if constexpr (std::is_same_v<T, std::array<bool, 3>>) return "tuple[bool, bool, bool]";
-        else if constexpr (std::is_same_v<T, std::vector<Ref>>) return "list";
+        else if constexpr (std::is_same_v<T, std::vector<Ref>> || is_element_list<T>) return "list";
+        else if constexpr (std::is_same_v<T, std::vector<std::pair<Real, Real>>>) return "list[tuple[float, float]]";
         else return "dict";
     }
     template <class T> void operator()(const char* key, T& v) {
@@ -328,8 +384,8 @@ Owned to_dict(const T& item) {
 
 /// The first eight match vale::Kind.
 constexpr const char* kKinds[] = {"bus", "line", "transformer", "transformer3", "generator",
-                                  "inverter", "load", "shunt", "mutual", "substation", "power_flow_case", "fault_case"};
-constexpr int kKindCount = 12;
+                                  "inverter", "load", "shunt", "mutual", "substation", "power_flow_case", "fault_case", "relay"};
+constexpr int kKindCount = 13;
 
 struct Model {
     Study study;
@@ -359,7 +415,8 @@ auto with(Study& s, int kind, F f) {
         case 8: return f(n.mutuals_mut());
         case 9: return f(n.substations_mut());
         case 10: return f(s.cases.power_flow);
-        default: return f(s.cases.fault);
+        case 11: return f(s.cases.fault);
+        default: return f(s.relay_groups);
     }
 }
 
@@ -400,6 +457,8 @@ void check_links(Model& m, const T& e) {
         if constexpr (std::is_same_v<T, study::FaultCase>) {
             if (!edit::exists(n, e.at())) throw StudyError("The faulted bus or line is not in this study.");
         }
+    } else if constexpr (std::is_same_v<T, protection::RelayGroup>) {
+        if (const auto problem = edit::relay_problem(n, m.study.relay_groups, e)) throw StudyError(*problem);
     } else if constexpr (std::is_same_v<T, TransmissionLine>) {
         need_buses(n, {e.bus_from, e.bus_to});
     } else if constexpr (std::is_same_v<T, Transformer2W>) {
@@ -669,6 +728,12 @@ PyObject* study_add(PyObject* self, PyObject* args) {
             using T = typename std::decay_t<decltype(all)>::value_type;
             T item = blank<T>(net);
             Setter::fill(item, values);
+            if constexpr (std::is_same_v<T, protection::RelayGroup>) { // the starting values depend on where it is
+                const auto start = edit::blank_relay(net, item.branch_id, item.is_transformer, item.at_from_terminal);
+                if (!start) throw StudyError("The line or transformer of this relay is not in the study.");
+                item = *start;
+                Setter::fill(item, values);
+            }
             if (given("id")) {
                 if (item.id < 1) throw StudyError("id should be 1 or more.");
                 if (find(m, k, all, item.id)) throw StudyError(std::string("There is already a ") + kind + " " + std::to_string(item.id) + ".");
@@ -698,7 +763,7 @@ PyObject* study_add(PyObject* self, PyObject* args) {
                 if (given("pos_x") && given("pos_y")) item.has_position = true;
             }
             if constexpr (requires { item.name; }) {
-                const char* prefix[] = {"Bus ", "Line ", "T", "T3-", "G", "INV", "Load ", "Shunt ", "", "Substation ", "Case ", "Case "};
+                const char* prefix[] = {"Bus ", "Line ", "T", "T3-", "G", "INV", "Load ", "Shunt ", "", "Substation ", "Case ", "Case ", "Relay "};
                 if (!given("name")) item.name = prefix[k] + std::to_string(item.id);
             }
             check_name(all, item);
@@ -727,10 +792,12 @@ PyObject* study_remove(PyObject* self, PyObject* args) {
         NetworkModel& net = m.study.network;
         with(m.study, k, [&](auto& all) {
             need(m, k, all, id);
-            if (k >= 10) std::erase_if(all, [&](const auto& e) { return e.id == id; });
+            if (k == 10 || k == 11) std::erase_if(all, [&](const auto& e) { return e.id == id; });
             return 0;
         });
-        if (k >= 10) {
+        if (k == 12) {
+            edit::remove_relay(m.study.relay_groups, id);
+        } else if (k >= 10) {
         } else if (k < 8) {
             edit::remove(m.study, {{static_cast<edit::Kind>(k), id}});
         } else if (k == 8) {
@@ -757,6 +824,103 @@ PyObject* study_check(PyObject* self, PyObject* args) {
                 return tuple(kKinds[static_cast<int>(r.kind)], int{r.id});
             }));
         });
+    });
+}
+
+// --- Study methods: elements of relays --------------------------------------
+
+protection::RelayGroup& need_relay(PyObject* self, int id) { return need(model(self), 12, model(self).study.relay_groups, id); }
+
+template <class T>
+T& need_element(std::vector<T>& all, const char* name) {
+    const auto it = std::find_if(all.begin(), all.end(), [name](const T& e) { return e.id == name; });
+    if (it == all.end()) throw StudyError(std::string("This relay has no element called \"") + name + "\" any more.");
+    return *it;
+}
+
+Real need_ct_ratio(const protection::RelayGroup& rg) {
+    const Real ratio = rg.transformers.ct_ratio();
+    if (!(ratio > 0.0)) throw StudyError(rg.name + " has no CT ratio yet. Set ct_primary_amps.");
+    return ratio;
+}
+
+/// A new element as a dictionary, with the same starting values as in the window. Does not add it.
+PyObject* study_blank_element(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        int id = 0;
+        const char* list = nullptr;
+        parse(args, "is", &id, &list);
+        const auto& rg = need_relay(self, id);
+        const std::string which = list;
+        if (which == "oc_elements") return to_dict(edit::blank_overcurrent());
+        if (which == "distance_zones") return to_dict(edit::blank_zone(model(self).study.network, rg));
+        return to_dict(edit::blank_differential());
+    });
+}
+
+/// Seconds for a current in primary amps, or None.
+PyObject* study_curve_time(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        int id = 0;
+        const char* name = nullptr;
+        double amps = 0.0;
+        parse(args, "isd", &id, &name, &amps);
+        auto& rg = need_relay(self, id);
+        return to_py(protection::operate_time_sec(need_element(rg.oc_elements, name), amps / need_ct_ratio(rg)));
+    });
+}
+
+/// The time dial for a time at a current in primary amps, or None.
+PyObject* study_curve_dial(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        int id = 0;
+        const char* name = nullptr;
+        double amps = 0.0, seconds = 0.0;
+        parse(args, "isdd", &id, &name, &amps, &seconds);
+        auto& rg = need_relay(self, id);
+        const auto& e = need_element(rg.oc_elements, name);
+        const Real ratio = need_ct_ratio(rg);
+        if (!(e.pickup_sec_amps > 0.0)) throw StudyError(rg.name + " " + e.id + " has no pickup yet.");
+        return to_py(protection::dial_for_time(e, amps / ratio / e.pickup_sec_amps, seconds));
+    });
+}
+
+PyObject* study_curve_points(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        int id = 0;
+        const char* name = nullptr;
+        double to = 0.0;
+        parse(args, "isd", &id, &name, &to);
+        auto& rg = need_relay(self, id);
+        const auto points = protection::curve_points(need_element(rg.oc_elements, name), need_ct_ratio(rg), to);
+        return list_of(points, [](const auto& p) { return tuple(Real{p.amps}, Real{p.seconds}); });
+    });
+}
+
+/// Corners of a zone in primary ohms.
+PyObject* study_zone_outline(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        int id = 0;
+        const char* name = nullptr;
+        parse(args, "is", &id, &name);
+        auto& rg = need_relay(self, id);
+        auto zone = need_element(rg.distance_zones, name);
+        if (!zone.in_primary_ohms) need_ct_ratio(rg);
+        edit::convert_zone_ohms(zone, rg.transformers, true);
+        return list_of(protection::zone_outline(zone), [](Complex z) { return to_py(z); });
+    });
+}
+
+PyObject* study_convert_zone(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        int id = 0, primary = 0;
+        const char* name = nullptr;
+        parse(args, "isp", &id, &name, &primary);
+        auto& rg = need_relay(self, id);
+        auto& zone = need_element(rg.distance_zones, name);
+        if (zone.in_primary_ohms != (primary != 0)) need_ct_ratio(rg);
+        if (!edit::convert_zone_ohms(zone, rg.transformers, primary != 0)) throw StudyError(rg.name + " has no VT ratio yet.");
+        return none();
     });
 }
 
@@ -829,43 +993,64 @@ PyObject* study_power_flow(PyObject* self, PyObject* args) {
     });
 }
 
-/// Call f(i) for each i, using every processor core. The first failure is passed on.
-void in_parallel(std::size_t count, const std::function<void(std::size_t)>& f) {
-    std::atomic<std::size_t> next{0};
-    std::atomic<bool> stop{false};
-    std::exception_ptr failed;
-    const auto work = [&] {
-        for (std::size_t i = next++; i < count && !stop; i = next++) {
-            try {
-                f(i);
-            } catch (...) {
-                if (!stop.exchange(true)) failed = std::current_exception();
-            }
-        }
-    };
-    const std::size_t threads = std::min<std::size_t>(count, std::max(1u, std::thread::hardware_concurrency()));
-    std::vector<std::thread> pool;
-    for (std::size_t t = 1; t < threads; ++t) pool.emplace_back(work);
-    work();
-    for (auto& t : pool) t.join();
-    if (failed) std::rethrow_exception(failed);
-}
-
 Seq012 scaled(const Seq012& v, Real k) { return {v.v0 * k, v.v1 * k, v.v2 * k}; }
 
+/// Why a relay measures nothing, or nothing.
+const char* silent_because(const protection::RelayGroup& rg, const protection::RelayGroupEvaluation& seen) {
+    if (!rg.in_service) return "out of service";
+    if (!(rg.transformers.ct_ratio() > 0.0)) return "no CT ratio";
+    if (!(rg.transformers.vt_ratio() > 0.0)) return "no VT ratio";
+    return seen.terminal_bus_id ? "" : "branch out of service or breaker open";
+}
+
+/// What each relay measures and does during one fault.
+Owned relay_rows(const std::vector<protection::RelayGroup>& relays, const std::vector<protection::RelayGroupEvaluation>& seen) {
+    Owned rows = own(PyList_New(0));
+    for (std::size_t i = 0; i < seen.size(); ++i) {
+        const auto& rg = relays[i];
+        const auto& ev = seen[i];
+        const auto elements = list_of(ev.element_ops, [&rg](const protection::ElementOperation& op) {
+            const bool distance = op.element_type == "DIST";
+            const bool pilot = op.element_type == "SCHEME";
+            std::optional<Real> amps, multiple;
+            std::optional<Complex> ohms;
+            if (distance && op.operating_quantity < 1e5) { // otherwise it had too little current to measure
+                const auto zone = std::find_if(rg.distance_zones.begin(), rg.distance_zones.end(), [&op](const auto& z) { return z.id == op.element_id; });
+                const bool primary = zone == rg.distance_zones.end() || zone->in_primary_ohms;
+                ohms = op.apparent_impedance_ohms / (primary ? 1.0 : rg.transformers.z_ohms_pri_to_sec_factor());
+            }
+            if (!distance && !pilot) {
+                amps = op.operating_quantity * rg.transformers.ct_ratio();
+                multiple = op.multiple_of_pickup;
+            }
+            const char* type = distance ? "distance" : pilot ? "pilot" : op.element_type == "DIFF" ? "differential" : "overcurrent";
+            const bool operates = op.picked_up && op.relay_operate_time_sec;
+            return tuple(op.element_id, type, bool{operates}, bool{op.directional_ok}, op.active_loop, amps, multiple, ohms,
+                         operates ? op.relay_operate_time_sec : std::nullopt, operates ? op.breaker_clear_time_sec : std::nullopt);
+        });
+        const auto when = [&ev](Real t) { return ev.will_trip ? std::optional(t) : std::nullopt; };
+        const Owned row = tuple(int{rg.id}, silent_because(rg, ev), ev.fastest_element_id, when(ev.fastest_relay_time_sec),
+                                when(ev.fastest_breaker_clear_time_sec), ev.i_sec_012, ev.v_sec_012, own(Py_NewRef(elements.get())));
+        if (PyList_Append(rows.get(), row.get()) < 0) throw PythonError{};
+    }
+    return rows;
+}
+
 /// Solve faults. Arguments: conditions, [(where, type, bus, line, percent, r ohm, x ohm)], from power flow, inverters,
-/// whole network. Returns one dictionary per fault.
+/// whole network, relays. Returns one dictionary per fault.
 PyObject* study_faults(PyObject* self, PyObject* args) {
     return guarded([&] {
         using namespace shortcircuit;
         PyObject* conditions = nullptr;
         PyObject* wanted = nullptr;
-        int from_flow = 0, inverters = 0, whole = 0;
-        parse(args, "O!Oppp", &PyTuple_Type, &conditions, &wanted, &from_flow, &inverters, &whole);
+        int from_flow = 0, inverters = 0, whole = 0, with_relays = 0;
+        parse(args, "O!Opppp", &PyTuple_Type, &conditions, &wanted, &from_flow, &inverters, &whole, &with_relays);
         const auto c = read_conditions(conditions);
         Model work;
         work.study.network = study::with_conditions(model(self).study.network, c);
         NetworkModel& net = work.study.network;
+        if (with_relays) work.study.relay_groups = model(self).study.relay_groups;
+        const auto& relays = work.study.relay_groups;
 
         std::vector<FaultSpec> specs;
         bool ground = false;
@@ -891,6 +1076,7 @@ PyObject* study_faults(PyObject* self, PyObject* args) {
         ShortCircuitOptions options;
         options.include_ibr_contributions = inverters != 0;
         std::vector<FaultResult> results(specs.size());
+        std::vector<std::vector<protection::RelayGroupEvaluation>> seen(specs.size());
         unlocked([&] {
             if (from_flow) {
                 if (!powerflow::PowerFlowSolver::solve(net, study::options_of(c)).converged) {
@@ -901,6 +1087,7 @@ PyObject* study_faults(PyObject* self, PyObject* args) {
             in_parallel(specs.size(), [&](std::size_t i) {
                 results[i] = ShortCircuitSolver::simulate_fault(net, specs[i], options);
                 if (!results[i].success) throw StudyError("A fault could not be solved.");
+                if (with_relays) seen[i] = protection::ProtectionEngine::evaluate_relays(net, relays, results[i]);
                 if (!whole) { // a long sweep would otherwise hold every bus of every fault in memory
                     results[i].bus_states = {};
                     results[i].branch_contributions = {};
@@ -916,6 +1103,7 @@ PyObject* study_faults(PyObject* self, PyObject* args) {
             const Real base = units::base_current_amps(net.base_mva(), r.fault_base_kv);
             put(out.get(), "point", tuple(r.fault_base_kv, scaled(r.i_fault_012_pu, base), r.v_fault_012_pu, r.z0_thevenin_pu,
                                           r.z1_thevenin_pu, r.z2_thevenin_pu, r.xr_ratio));
+            if (with_relays) put(out.get(), "relays", relay_rows(relays, seen[static_cast<std::size_t>(&r - results.data())]));
             if (!whole) return out;
 
             // Along a line, the solver adds a bus at the fault and a second piece of line. Leave those out.
@@ -954,20 +1142,68 @@ PyObject* study_faults(PyObject* self, PyObject* args) {
     });
 }
 
+/// Check relays against those that back them up. Arguments: conditions, margin, percents, fault types, inverters.
+PyObject* study_pairs(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        PyObject* conditions = nullptr;
+        PyObject* percents = nullptr;
+        PyObject* types = nullptr;
+        protection::PairOptions options;
+        int inverters = 0;
+        parse(args, "O!dOOp", &PyTuple_Type, &conditions, &options.min_margin_sec, &percents, &types, &inverters);
+        options.solver.include_ibr_contributions = inverters != 0;
+        if (!std::isfinite(options.min_margin_sec)) throw StudyError("margin_sec should be a finite number.");
+        options.percents.clear();
+        for (const auto& p : items_of(percents, "percents")) {
+            assign(options.percents.emplace_back(), p.get(), "percents");
+            if (!(options.percents.back() > 0.0 && options.percents.back() < 100.0)) throw StudyError("percents should be between 0 and 100.");
+        }
+        options.types.clear();
+        bool ground = false;
+        for (const auto& t : items_of(types, "types")) {
+            int type = 0;
+            assign(type, t.get(), "types");
+            options.types.push_back(static_cast<shortcircuit::FaultType>(type));
+            ground = ground || study::to_ground(options.types.back());
+        }
+        const NetworkModel net = study::with_conditions(model(self).study.network, read_conditions(conditions));
+        const auto relays = model(self).study.relay_groups;
+        refuse_if_blocked(edit::check_fault_data(net, ground));
+        std::vector<protection::PairCheck> found;
+        unlocked([&] { found = protection::check_pairs(net, relays, options); });
+        return list_of(found, [](const protection::PairCheck& c) {
+            return tuple(int{c.primary_id}, int{c.backup_id}, int{c.fault.target_line_id}, Real{c.fault.line_location_pct},
+                         Names<shortcircuit::FaultType>::list[static_cast<int>(c.fault.fault_type)],
+                         Names<protection::PairCheck::Verdict>::list[static_cast<int>(c.verdict)], c.primary_element, c.primary_sec,
+                         c.backup_element, c.backup_sec);
+        });
+    });
+}
+
 // --- Module -----------------------------------------------------------------
 
+template <class T>
+Owned describe(T item) {
+    Owned rows = own(PyList_New(0));
+    Describer describer{rows.get()};
+    io::fields(describer, item);
+    return rows;
+}
+
 /// {kind: [(field, type, default, allowed values)]}; the typed Python classes are generated from this.
+/// The parts of a relay are listed as "relay." and the field that holds them.
 PyObject* module_schema(PyObject*, PyObject*) {
     return guarded([&] {
         Owned out = own(PyDict_New());
+        put(out.get(), "relay.transformers", describe(protection::InstrumentTransformers{}));
+        put(out.get(), "relay.pilot_scheme", describe(protection::PilotSchemeConfig{}));
+        put(out.get(), "relay.oc_elements", describe(protection::OvercurrentElement{}));
+        put(out.get(), "relay.distance_zones", describe(protection::DistanceZone{}));
+        put(out.get(), "relay.diff_elements", describe(protection::DifferentialElement{}));
         Study empty;
         for (int k = 0; k < kKindCount; ++k) {
             put(out.get(), kKinds[k], with(empty, k, [&](auto& all) {
-                auto item = blank<typename std::decay_t<decltype(all)>::value_type>(empty.network);
-                Owned rows = own(PyList_New(0));
-                Describer describe{rows.get()};
-                io::fields(describe, item);
-                return rows;
+                return describe(blank<typename std::decay_t<decltype(all)>::value_type>(empty.network));
             }));
         }
         return out;
@@ -993,6 +1229,13 @@ PyMethodDef study_methods[] = {
     {"check", study_check, METH_VARARGS, nullptr},
     {"power_flow", study_power_flow, METH_VARARGS, nullptr},
     {"faults", study_faults, METH_VARARGS, nullptr},
+    {"pairs", study_pairs, METH_VARARGS, nullptr},
+    {"blank_element", study_blank_element, METH_VARARGS, nullptr},
+    {"curve_time", study_curve_time, METH_VARARGS, nullptr},
+    {"curve_dial", study_curve_dial, METH_VARARGS, nullptr},
+    {"curve_points", study_curve_points, METH_VARARGS, nullptr},
+    {"zone_outline", study_zone_outline, METH_VARARGS, nullptr},
+    {"convert_zone", study_convert_zone, METH_VARARGS, nullptr},
     {nullptr, nullptr, 0, nullptr},
 };
 

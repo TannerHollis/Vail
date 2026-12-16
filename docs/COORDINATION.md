@@ -8,6 +8,7 @@ fault on screen: place or move a fault, and every time in the panel is for that 
 | Part | Where | What it does |
 | --- | --- | --- |
 | Calculations | `vale/protection/coordination.hpp` | Operating times, points of a curve, outline of a zone, check of relay pairs. No Qt |
+| Changes | `vale/edit/relay_edit.hpp` | Starting values, checks, deleting, changing units. Used by the panel and by scripts. No Qt |
 | Curves | `src/app/curve_plot` | Time-current curves on log-log axes. Draws, measures and drags; stores nothing |
 | Reach | `src/app/reach_plot` | Distance zones and the fault on the R-X plane |
 | Panel | `src/app/coordination_panel` | List of relays, settings, and the Curves, Reach, This Fault and Pairs pages |
@@ -59,5 +60,4 @@ Clicking a row puts that fault on the diagram and shows the curves of both relay
 - Damage curves of transformers and conductors.
 - Dragging the reach of a zone.
 - The sequence of trips after a fault, step by step. The engine has this already, but it opens breakers on lines only.
-- Relays and curves from Python.
 - Reclosers, fuses as devices of their own, and a library of manufacturers' curves.

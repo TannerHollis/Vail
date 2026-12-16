@@ -1,9 +1,11 @@
 #include <vale/protection/coordination.hpp>
 
+#include <vale/core/parallel.hpp>
 #include <vale/protection/stepped_event.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <tuple>
 
 namespace vale::protection {
@@ -48,6 +50,22 @@ bool feeds_fault(const shortcircuit::FaultResult& fault, const RelayGroup& relay
         }
     }
     return false;
+}
+
+/// These relays and every relay they exchange signals with, which is all that their own operation depends on.
+std::vector<RelayGroup> with_remotes(const std::vector<RelayGroup>& relays, const std::map<int, std::size_t>& index, std::vector<std::size_t> wanted) {
+    const auto add = [&](int id) {
+        const auto it = index.find(id);
+        if (it != index.end() && std::find(wanted.begin(), wanted.end(), it->second) == wanted.end()) wanted.push_back(it->second);
+    };
+    std::vector<RelayGroup> out;
+    for (std::size_t i = 0; i < wanted.size(); ++i) { // grows on the way
+        const RelayGroup& rg = relays[wanted[i]];
+        add(rg.pilot_scheme.remote_relay_group_id);
+        for (const auto& d : rg.diff_elements) add(d.remote_relay_group_id);
+        out.push_back(rg);
+    }
+    return out;
 }
 
 } // namespace
@@ -165,7 +183,20 @@ std::vector<PairCheck> check_pairs(const NetworkModel& net, const std::vector<Re
     std::vector<std::optional<Terminal>> terminals;
     for (const auto& rg : relays) terminals.push_back(rg.in_service ? terminal_of(net, rg) : std::nullopt);
 
-    std::vector<PairCheck> checks;
+    std::map<int, std::size_t> index;
+    for (std::size_t i = 0; i < relays.size(); ++i) index[relays[i].id] = i;
+
+    struct Primary {
+        std::size_t at;
+        std::vector<std::size_t> backups;
+        std::vector<RelayGroup> involved; // the primary, then the backups, then those they listen to
+    };
+    struct Job {
+        std::size_t primary;
+        shortcircuit::FaultSpec spec;
+    };
+    std::vector<Primary> primaries;
+    std::vector<Job> jobs;
     for (std::size_t p = 0; p < relays.size(); ++p) {
         const RelayGroup& primary = relays[p];
         if (!terminals[p] || primary.is_transformer) continue;
@@ -177,34 +208,45 @@ std::vector<PairCheck> check_pairs(const NetworkModel& net, const std::vector<Re
             if (terminals[b] && !same_branch && terminals[b]->remote_bus == terminals[p]->bus) backups.push_back(b);
         }
         if (backups.empty()) continue;
-
+        std::vector<std::size_t> wanted{p};
+        wanted.insert(wanted.end(), backups.begin(), backups.end());
         for (const Real percent : options.percents) {
             for (const auto type : options.types) {
-                const auto spec = shortcircuit::FaultSpec::sliding_fault(
-                    primary.branch_id, primary.at_from_terminal ? percent : 100.0 - percent, type);
-                const auto fault = shortcircuit::ShortCircuitSolver::simulate_fault(net, spec, options.solver);
-                if (!fault.success) continue;
-                const auto seen = ProtectionEngine::evaluate_relays(net, relays, fault);
-                const auto time = [&seen](std::size_t i) {
-                    return seen[i].will_trip ? std::optional(seen[i].fastest_relay_time_sec) : std::nullopt;
-                };
-                for (const std::size_t b : backups) {
-                    PairCheck c;
-                    c.primary_id = primary.id;
-                    c.backup_id = relays[b].id;
-                    c.fault = spec;
-                    c.primary_element = seen[p].fastest_element_id;
-                    c.backup_element = seen[b].fastest_element_id;
-                    c.primary_sec = time(p);
-                    c.backup_sec = time(b);
-                    if (!c.primary_sec) c.verdict = PairCheck::Verdict::PrimarySilent;
-                    else if (!c.backup_sec) c.verdict = feeds_fault(fault, relays[b], terminals[b]->bus) ? PairCheck::Verdict::BackupSilent : PairCheck::Verdict::NotFeeding;
-                    else if (*c.margin_sec() < options.min_margin_sec - 1e-9) c.verdict = PairCheck::Verdict::Short;
-                    checks.push_back(std::move(c));
-                }
+                jobs.push_back({primaries.size(), shortcircuit::FaultSpec::sliding_fault(
+                                                      primary.branch_id, primary.at_from_terminal ? percent : 100.0 - percent, type)});
             }
         }
+        primaries.push_back({p, std::move(backups), with_remotes(relays, index, std::move(wanted))});
     }
+
+    std::vector<std::vector<PairCheck>> found(jobs.size());
+    in_parallel(jobs.size(), [&](std::size_t job) {
+        const auto& [which, spec] = jobs[job];
+        const auto& [p, backups, involved] = primaries[which];
+        const auto fault = shortcircuit::ShortCircuitSolver::simulate_fault(net, spec, options.solver);
+        if (!fault.success) return;
+        const auto seen = ProtectionEngine::evaluate_relays(net, involved, fault);
+        const auto time = [&seen](std::size_t i) {
+            return seen[i].will_trip ? std::optional(seen[i].fastest_relay_time_sec) : std::nullopt;
+        };
+        for (std::size_t i = 0; i < backups.size(); ++i) {
+            const std::size_t b = backups[i];
+            PairCheck c;
+            c.primary_id = relays[p].id;
+            c.backup_id = relays[b].id;
+            c.fault = spec;
+            c.primary_element = seen[0].fastest_element_id;
+            c.backup_element = seen[i + 1].fastest_element_id;
+            c.primary_sec = time(0);
+            c.backup_sec = time(i + 1);
+            if (!c.primary_sec) c.verdict = PairCheck::Verdict::PrimarySilent;
+            else if (!c.backup_sec) c.verdict = feeds_fault(fault, relays[b], terminals[b]->bus) ? PairCheck::Verdict::BackupSilent : PairCheck::Verdict::NotFeeding;
+            else if (*c.margin_sec() < options.min_margin_sec - 1e-9) c.verdict = PairCheck::Verdict::Short;
+            found[job].push_back(std::move(c));
+        }
+    });
+    std::vector<PairCheck> checks;
+    for (auto& some : found) checks.insert(checks.end(), some.begin(), some.end());
     std::stable_sort(checks.begin(), checks.end(), [](const PairCheck& a, const PairCheck& b) {
         return std::tuple(a.verdict, a.margin_sec().value_or(0.0)) < std::tuple(b.verdict, b.margin_sec().value_or(0.0));
     });

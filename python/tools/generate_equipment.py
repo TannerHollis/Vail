@@ -10,12 +10,14 @@ The Python tests fail when equipment.py is out of date or a field has no descrip
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 from typing import Any
 
 # Fields that are handled by hand, or only matter inside the file.
-HIDDEN = {"id", "has_pos", "where", "line_id", "percent"}
+HIDDEN = {"id", "has_pos", "where", "line_id", "percent", "branch_id", "is_transformer", "at_from_terminal", "transformers", "pilot_scheme",
+          "oc_elements", "distance_zones", "diff_elements"}
 
 # Fields that hold another item's number. Python shows the item itself: {field: (Python name, kind, may be nothing)}
 LINKS = {
@@ -29,6 +31,8 @@ LINKS = {
     "substation_id": ("substation", "substation", True),
     "line1_id": ("line1", "line", False),
     "line2_id": ("line2", "line", False),
+    "remote_relay_group_id": ("remote_relay", "relay", True),
+    "mutual_parallel_line_id": ("parallel_line", "line", True),
 }
 
 # Properties written by hand in _base.py, with the types their add() takes. "at" stands for several stored fields.
@@ -36,6 +40,8 @@ BY_HAND = {
     "outages": "Iterable[Equipment]",
     "at": "Bus | LinePoint | int | str",
     "type": "FaultType",
+    "branch": "Line | Transformer | str",
+    "end": "End",
 }
 
 COMMON = {
@@ -221,6 +227,84 @@ KINDS = {
         "generation_scale": "Multiplies the real power of every generator and inverter.",
         "inverters": "False leaves out inverter-based sources.",
     }),
+    "relay": ("Relay", "Relays", "A protection relay at one end of a line or transformer.", ["branch", "end"], {
+        "name": "Name of the relay.",
+        "branch": "",
+        "end": "",
+        "ct_primary_amps": "Primary current of the CT ratio, amps. 0 means it has not been entered yet.",
+        "ct_secondary_amps": "Secondary current of the CT ratio, amps.",
+        "vt_primary_kv_ll": "Primary voltage of the VT ratio, kV between phases.",
+        "vt_secondary_v_ll": "Secondary voltage of the VT ratio, volts between phases.",
+        "breaker_interrupt_time_sec": "Time its breaker takes to open, seconds.",
+        "in_service": "False takes it out of service without deleting it.",
+    }),
+}
+
+# Parts of a relay: {field that holds them: (class, collection class, what it is, {field: description})}
+PARTS = {
+    "pilot_scheme": ("PilotScheme", None, "How a relay works together with the one at the other end of its line.", {
+        "scheme_type": "The scheme, or 'none'.",
+        "remote_relay_group_id": "Relay at the other end, or None.",
+        "channel_delay_sec": "Time a signal takes to arrive, seconds.",
+        "dcb_coord_delay_sec": "Time a DCB scheme waits for a blocking signal, seconds.",
+        "pott_echo_enabled": "True sends a permissive signal back while the breaker at the other end is open.",
+        "breaker_failure_enabled": "True when breaker failure protection is in use. Stored only: fault results do not include it.",
+        "breaker_failure_delay_sec": "Breaker failure delay, seconds.",
+        "custom_trip_equation": "A trip equation of your own, such as 'Z1P OR (Z2G AND RX_PERM)'.",
+    }),
+    "oc_elements": ("OvercurrentElement", "OvercurrentElements", "An overcurrent element: a curve, an instantaneous setting, or both.", {
+        "quantity": "What it measures: the highest phase current, 3I0, 3I2 or I1.",
+        "curve": "The time-current curve. U1 to U5 and C1 to C5 are the US and IEC curves by their usual relay names.",
+        "pickup_sec_amps": "Pickup, secondary amps. 0 means it has not been entered yet.",
+        "time_dial": "Time dial, or the delay in seconds for definite time.",
+        "min_definite_time_sec": "The curve never operates faster than this, seconds.",
+        "inst_enabled": "True when the instantaneous setting is in use.",
+        "inst_pickup_sec_amps": "Instantaneous pickup, secondary amps.",
+        "inst_delay_sec": "Delay of the instantaneous setting, seconds.",
+        "direction": "Forward is into the branch.",
+        "polarization": "What its direction is compared with.",
+        "mta_deg": "Maximum torque angle, degrees.",
+        "custom_a": "A in time = dial x (A / (M^P - 1) + B) + C, for the 'equation' curve.",
+        "custom_b": "B in the equation.",
+        "custom_p": "P in the equation.",
+        "custom_c": "C in the equation.",
+        "tabular_points": "Points of the 'table' curve: (multiple of pickup, seconds).",
+        "enabled": "False leaves it out without deleting it.",
+    }),
+    "distance_zones": ("DistanceZone", "DistanceZones", "A distance zone.", {
+        "zone_number": "Number of the zone.",
+        "loop_type": "Whether it protects against phase or ground faults.",
+        "shape": "Shape on the R-X plane.",
+        "direction": "Forward is into the branch.",
+        "reach_ohms": "Reach, ohms. 0 means it has not been entered yet.",
+        "line_angle_deg": "Angle of the reach, degrees.",
+        "reverse_offset_ohms": "Reach behind the relay, ohms.",
+        "delay_sec": "Delay, seconds.",
+        "in_primary_ohms": "True when the ohms of this zone are primary. Setting it leaves the numbers alone; see convert_ohms().",
+        "memory_polarization_factor": "Share of pre-fault voltage in the polarizing voltage, 0 to 1.",
+        "quad_r_right_ohms": "Reach to the right of a quadrilateral, ohms.",
+        "quad_r_left_ohms": "Reach to the left of a quadrilateral, ohms.",
+        "quad_tilt_deg": "Tilt of the top of a quadrilateral, degrees.",
+        "k0_factor": "Zero-sequence compensation, (Z0 - Z1) / 3 Z1.",
+        "k0m_factor": "Compensation for the parallel line, Z0M / 3 Z1.",
+        "mutual_parallel_line_id": "Parallel line whose ground current is compensated, or None.",
+        "load_encroachment_enabled": "True blocks the zone for load.",
+        "min_load_impedance_ohms": "Impedance above which it can be load, ohms.",
+        "max_load_angle_deg": "Largest angle that can be load, degrees.",
+        "enabled": "False leaves it out without deleting it.",
+    }),
+    "diff_elements": ("DifferentialElement", "DifferentialElements", "A differential element.", {
+        "is_alpha_plane": "True restrains by the ratio of the two currents, False by percentage slopes.",
+        "remote_relay_group_id": "Relay at the other end, or None.",
+        "pickup_diff_sec_amps": "Pickup, secondary amps. 0 means it has not been entered yet.",
+        "alpha_restraint_ratio": "Largest ratio of the two currents that restrains.",
+        "alpha_restraint_angle_deg": "Angle of the operating sector of the alpha plane, degrees. The rest of the circle restrains.",
+        "slope1_pct": "First slope, percent.",
+        "slope2_pct": "Second slope, percent.",
+        "slope_breakpoint_sec_amps": "Restraint current where the second slope starts, secondary amps.",
+        "delay_sec": "Delay, seconds.",
+        "enabled": "False leaves it out without deleting it.",
+    }),
 }
 
 HEADER = '''"""The kinds of equipment in a study. Generated by python/tools/generate_equipment.py: change that, not this file."""
@@ -229,15 +313,26 @@ from __future__ import annotations
 
 from typing import Iterable, Literal
 
-from ._base import BusBase, Collection, Equipment, FaultCaseBase, FaultType, LineBase, LinePoint, Method, PowerFlowCaseBase
+from ._base import (BranchBase, BusBase, Collection, DifferentialBase, DistanceZoneBase, Elements, End, Equipment, FaultCaseBase, FaultType,
+                    LineBase, LinePoint, Method, OvercurrentBase, PowerFlowCaseBase, RelayBase, RelayPart)
 
 BusType = Literal["PQ", "PV", "Slack", "Isolated"]
 Connection = Literal["wye-grounded", "wye", "delta-lagging", "delta-leading", "auto"]
+Curve = Literal["U1", "U2", "U3", "U4", "U5", "C1", "C2", "C3", "C4", "C5", "IEEE moderately inverse", "IEEE very inverse",
+                "IEEE extremely inverse", "CO2", "CO8", "CO9", "definite time", "table", "equation", "fast fuse", "slow fuse", "CO8 (older study)"]
+Quantity = Literal["phase", "3I0", "3I2", "I1"]
+Direction = Literal["both", "forward", "reverse"]
+Polarization = Literal["quadrature", "V0", "V2", "dual"]
+Loop = Literal["phase", "ground"]
+Shape = Literal["mho", "quadrilateral"]
+Scheme = Literal["none", "PUTT", "POTT", "DCB", "DCUB"]
 '''
-ENUMS = {("PQ", "PV", "Slack", "Isolated"): "BusType",
-         ("wye-grounded", "wye", "delta-lagging", "delta-leading", "auto"): "Connection",
-         ("newton", "fast decoupled", "dc"): "Method"}
-BASES = {"bus": "BusBase", "line": "LineBase", "power_flow_case": "PowerFlowCaseBase", "fault_case": "FaultCaseBase"}
+# {the values: the name above that stands for them}
+ENUMS = {frozenset(re.findall(r'"([^"]*)"', values)): name for name, values in re.findall(r"^(\w+) = Literal\[(.*?)\]$", HEADER, re.M | re.S)}
+ENUMS[frozenset(("newton", "fast decoupled", "dc"))] = "Method"
+BASES = {"bus": "BusBase", "line": "LineBase", "transformer": "BranchBase", "power_flow_case": "PowerFlowCaseBase", "fault_case": "FaultCaseBase",
+         "relay": "RelayBase", "pilot_scheme": "RelayPart", "oc_elements": "OvercurrentBase", "distance_zones": "DistanceZoneBase",
+         "diff_elements": "DifferentialBase"}
 
 
 def hint(field: str, kind: str, allowed: list[str], setting: bool, case: bool = False) -> str:
@@ -248,20 +343,85 @@ def hint(field: str, kind: str, allowed: list[str], setting: bool, case: bool = 
         _, target, optional = LINKS[field]
         name = KINDS[target][0]
         return name + (" | int | str" if setting else "") + (" | None" if optional else "")
-    return ENUMS[tuple(allowed)] if kind == "enum" else kind
+    return ENUMS[frozenset(allowed)] if kind == "enum" else kind
+
+
+def prop(name: str, reading: str, setting: str, about: str, get: str, put: str) -> str:
+    return f'''
+    @property
+    def {name}(self) -> {reading}:
+        """{about}"""
+        return {get}
+
+    @{name}.setter
+    def {name}(self, value: {setting}) -> None:
+        {put}
+'''
+
+
+def options_of(fields: list[str], rows: dict[str, Any], names: dict[str, str], case: bool = False) -> list[str]:
+    """Parameters of add() that may be left out."""
+    out = []
+    for f in fields:
+        type_ = hint(f, *rows[f], True, case)
+        out.append(f"{names[f]}: {type_ if type_.endswith('None') else type_ + ' | None'} = None")
+    return out
+
+
+def generate_parts(schema: dict[str, Any]) -> list[str]:
+    out = []
+    for where, (cls, collection, about, docs) in PARTS.items():
+        rows = {name: (type_, allowed) for name, type_, _, allowed in schema["relay." + where]}
+        visible = [f for f in rows if f != "id"]
+        if set(visible) != set(docs):
+            raise SystemExit(f"{where}: descriptions do not match the fields: {sorted(set(visible) ^ set(docs))}")
+        names = {f: LINKS[f][0] if f in LINKS else f for f in visible}
+        fields = (("name",) if collection else ()) + tuple(names.values())
+        out.append(f'\n\nclass {cls}({BASES[where]}):\n    """{about}"""\n\n    __slots__ = ()\n    _where = "{where}"\n    _fields = {fields!r}\n')
+        for f in visible:
+            link = LINKS[f][1] if f in LINKS else None
+            out.append(prop(names[f], hint(f, *rows[f], False), hint(f, *rows[f], True), docs[f],
+                            f'self._link("{f}", "{link}")' if link else f'self._get("{f}")',
+                            f'self._set("{f}", self._number("{link}", value))' if link else f'self._set("{f}", value)'))
+        if collection is None:
+            continue
+        signature = "self, name: str, *,\n            " + ",\n            ".join(options_of(visible, rows, names))
+        values = ", ".join(f'"{n}": {n}' for n in names.values())
+        links = {names[f]: (f, LINKS[f][1]) for f in visible if f in LINKS}
+        out.append(f'''
+
+class {collection}(Elements[{cls}]):
+    """The {about.split(":")[0].split(" ", 1)[1].rstrip(".")}s of a relay, by name."""
+
+    __slots__ = ()
+    _type = {cls}
+    _links = {links!r}
+
+    def add({signature}) -> {cls}:
+        """Add one and return it. Anything left out starts as it does in the window."""
+        return self._add(name, {{{values}}})
+''')
+    return out
 
 
 def generate(schema: dict[str, Any]) -> str:
     out = [HEADER]
-    if set(schema) != set(KINDS):
-        raise SystemExit(f"The kinds here and in C++ differ: {set(schema) ^ set(KINDS)}")
+    known = {*KINDS, "relay.transformers", *("relay." + part for part in PARTS)}
+    if set(schema) != known:
+        raise SystemExit(f"The kinds here and in C++ differ: {set(schema) ^ known}")
+    out += generate_parts(schema)
     for kind, (cls, collection, about, required, docs) in KINDS.items():
         rows = {name: (type_, allowed) for name, type_, _, allowed in schema[kind]}
         docs = {**{k: v for k, v in COMMON.items() if k in rows}, **docs}
-        case = kind.endswith("_case")
+        case = kind.endswith("_case") or kind == "relay"  # some properties are written by hand
         if kind == "fault_case":
             rows = {**{k: v for k, v in rows.items() if k != "bus_id"}, "at": ("dict", [])}
             docs.pop("bus_id", None)
+        inner: set[str] = set()
+        if kind == "relay":
+            ratios = {name: (type_, allowed) for name, type_, _, allowed in schema["relay.transformers"]}
+            inner = set(ratios)
+            rows.update(ratios, branch=("dict", []), end=("str", []))
         visible = [f for f in (docs if case else rows) if f not in HIDDEN]
         if case and set(docs) != {f for f in rows if f not in HIDDEN}:
             raise SystemExit(f"{kind}: descriptions do not match the fields: {sorted(set(docs) ^ set(rows))}")
@@ -280,23 +440,14 @@ def generate(schema: dict[str, Any]) -> str:
             setting = hint(field, type_, allowed, True)
             get = f'self._link("{field}", "{LINKS[field][1]}")' if field in LINKS else f'self._get("{field}")'
             value = f'self.study._number("{LINKS[field][1]}", value)' if field in LINKS else "value"
-            out.append(f'''
-    @property
-    def {name}(self) -> {reading}:
-        """{docs[field]}"""
-        return {get}
-
-    @{name}.setter
-    def {name}(self, value: {setting}) -> None:
-        self._set("{field}", {value})
-''')
+            put = f'self._set("{field}", {value})'
+            if field in inner:
+                get, put = f'self._get("transformers")["{field}"]', f'self._set("transformers", {{"{field}": value}})'
+            out.append(prop(name, reading, setting, docs[field], get, put))
 
         first = "".join(f", {names[f]}: {hint(f, *rows[f], True, case)}" for f in required)
         rest = [f for f in visible if f not in required]
-        options = ["id: int | None = None"]
-        for f in rest:
-            type_ = hint(f, *rows[f], True, case)
-            options.append(f"{names[f]}: {type_ if type_.endswith('None') else type_ + ' | None'} = None")
+        options = ["id: int | None = None", *options_of(rest, rows, names, case)]
         signature = f"self{first}, *,\n            " + ",\n            ".join(options)
         values = ", ".join(f'"{names[f]}": {names[f]}' for f in required + rest)
         article = "an" if cls[0] in "AEIOU" else "a"

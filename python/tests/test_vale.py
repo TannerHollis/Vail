@@ -67,6 +67,11 @@ class Model(unittest.TestCase):
                     for field, value in item.values().items():
                         setattr(item, field, value)
                         count += 1
+            for relay in study.relays:
+                for part in [relay.pilot, *relay.overcurrent, *relay.zones, *relay.differential]:
+                    for field, value in part.values().items():
+                        setattr(part, field, value)
+                        count += 1
             self.assertGreater(count, 300)
             self.assertEqual(study._core.to_text(), before)
 
@@ -223,6 +228,139 @@ class Cases(unittest.TestCase):
             with self.subTest(i), self.assertRaises(vale.StudyError):
                 change()
         self.assertEqual(study._core.to_text(), before)
+
+
+class Relays(unittest.TestCase):
+    def setUp(self):
+        self.study = vale.sample("6-bus")
+        self.relay = self.study.relays["RG1_SUBA_L1"]
+        self.line = self.study.lines[1]
+
+    def test_add_change_and_remove(self):
+        study, relay = self.study, self.relay
+        self.assertEqual((relay.branch, relay.end, relay.bus), (self.line, "from", self.line.bus_from))
+        self.assertEqual(self.line.relays, [relay, study.relays["RG2_SUBB_L1"]])
+        self.assertEqual(relay.pilot.remote_relay, study.relays[2])
+        new = study.relays.add("AUTO_T2", "secondary", name="T2", ct_primary_amps=1200, vt_secondary_v_ll=120)
+        self.assertEqual((new.bus, new.vt_primary_kv_ll), (study.transformers["AUTO_T2"].bus_secondary, study.transformers["AUTO_T2"].bus_secondary.base_kv))
+        curve = new.overcurrent.add("51P", curve="U3", pickup_sec_amps=5, time_dial=3)
+        new.differential.add("87", remote_relay=relay, pickup_diff_sec_amps=1)
+        zone = relay.zones.add("Z3P", reach_ohms=40, delay_sec=1)
+        self.assertAlmostEqual(zone.line_angle_deg, math.degrees(math.atan2(self.line.x1_pu, self.line.r1_pu)))
+        curve.name = "51"
+        curve.update(time_dial=2, direction="forward")
+        self.assertEqual((curve, curve.time_dial, curve.exists), (new.overcurrent["51"], 2, True))
+        again = vale.from_text(study._core.to_text())
+        self.assertEqual(again._core.to_text(), study._core.to_text())
+        self.assertEqual(again.relays["T2"].overcurrent["51"].values(), curve.values())
+        new.end = "primary"
+        self.assertEqual(new.bus, study.transformers["AUTO_T2"].bus_primary)
+        new.branch = study.lines[4]
+        self.assertEqual((new.end, new.bus), ("from", study.lines[4].bus_from))
+        relay.remove()
+        self.assertIsNone(new.differential["87"].remote_relay)
+        self.assertFalse(zone.exists)
+        self.assertIn("deleted", repr(zone))
+        curve.remove()
+        with self.assertRaisesRegex(vale.StudyError, "any more"):
+            curve.time_dial = 1
+        study.lines[4].remove()
+        self.assertFalse(new.exists)
+
+    def test_bad_settings_are_refused_and_change_nothing(self):
+        study, relay = self.study, self.relay
+        before, curve, zone = study._core.to_text(), relay.overcurrent["67P"], relay.zones["Z1P"]
+        bad = [
+            lambda: study.relays.add(study.buses[1], "from"),
+            lambda: study.relays.add("nothing", "from"),
+            lambda: study.relays.add(self.line, "left"),
+            lambda: study.relays.add(self.line, "from", ct_secondary_amps=0),
+            lambda: relay.overcurrent.add("Z1P"),
+            lambda: relay.overcurrent.add(""),
+            lambda: relay.overcurrent.add("50", curve="very steep"),
+            lambda: setattr(curve, "name", "67N"),
+            lambda: setattr(curve, "pickup_sec_amps", -1),
+            lambda: setattr(curve, "tabular_points", [(2, 1), (1.5, 2)]),
+            lambda: setattr(curve, "tabular_points", [2, 1]),
+            lambda: curve.update(time_dial=9, quantity="V0"),
+            lambda: setattr(zone, "parallel_line", 99),
+            lambda: setattr(relay.pilot, "remote_relay", relay),
+            lambda: relay.overcurrent["51"],
+            lambda: zone.convert_ohms("per unit"),
+        ]
+        for i, change in enumerate(bad):
+            with self.subTest(i), self.assertRaises(vale.StudyError):
+                change()
+        with self.assertRaisesRegex(AttributeError, "Did you mean 'time_dial'"):
+            curve.time_dail = 2
+        self.assertEqual(study._core.to_text(), before)
+
+    def test_curves_match_hand_calculation(self):
+        curve = self.relay.overcurrent.add("51P", curve="U3", pickup_sec_amps=5, time_dial=3)
+        ratio = self.relay.ct_primary_amps / self.relay.ct_secondary_amps
+        self.assertEqual(curve.pickup_amps, 5 * ratio)
+        expected = 3 * (3.88 / (4 ** 2 - 1) + 0.0963)  # the published equation, at four times pickup
+        self.assertAlmostEqual(curve.time_at(20 * ratio), expected)
+        self.assertIsNone(curve.time_at(4.9 * ratio))
+        curve.time_dial = curve.dial_for(20 * ratio, 0.5)
+        self.assertAlmostEqual(curve.time_at(20 * ratio), 0.5)
+        for amps, seconds in curve.curve_points(20_000)[1:]:
+            self.assertAlmostEqual(curve.time_at(amps), seconds, 6)
+        new = self.study.relays.add(self.line, "to").overcurrent.add("51")
+        for ask in (lambda: new.time_at(100), lambda: new.dial_for(100, 1), lambda: new.curve_points()):
+            with self.assertRaisesRegex(vale.StudyError, "CT ratio"):
+                ask()
+
+    def test_zones_keep_their_shape_in_other_units(self):
+        zone = self.relay.zones["Z1P"]
+        outline, reach = zone.outline(), zone.reach_ohms
+        self.assertAlmostEqual(max(abs(p) for p in outline), reach, 2)  # the sample is in primary ohms
+        zone.convert_ohms("secondary")
+        relay = self.relay
+        factor = (relay.ct_primary_amps / relay.ct_secondary_amps) / (relay.vt_primary_kv_ll * 1000 / relay.vt_secondary_v_ll)
+        self.assertAlmostEqual(zone.reach_ohms, reach * factor)
+        self.assertLess(max(abs(a - b) for a, b in zip(zone.outline(), outline)), 1e-9)
+
+    def test_what_relays_see(self):
+        """A bolted three-phase fault on a line: the relay sees the line's own impedance up to it."""
+        self.line.b1_pu = 0  # charging current would change it a little
+        fault = self.study.fault(self.line.point(20))
+        seen, ratio = fault.relays[self.relay], self.relay.ct_primary_amps / self.relay.ct_secondary_amps
+        self.assertAlmostEqual(abs(seen.current_sec.a) * ratio, abs(fault.branches[self.line].start.a), 6)
+        self.assertAlmostEqual(seen["67P"].amps, abs(fault.branches[self.line].start.a), 6)
+        ohms = complex(self.line.r1_pu, self.line.x1_pu) * 138 ** 2 / 100 * 0.2
+        self.assertAlmostEqual(seen["Z1P"].ohms, ohms, 6)
+        self.assertEqual((seen.fastest, seen.time_sec, seen.operates), ("Z1P", 0, True))
+        self.assertAlmostEqual(seen["67P"].time_sec, self.relay.overcurrent["67P"].time_at(seen["67P"].amps))
+        times = fault.relay_table()["time_sec"]
+        self.assertEqual(times, sorted(times))
+        self.relay.zones["Z1P"].convert_ohms("secondary")
+        self.assertAlmostEqual(self.study.fault(self.line.point(20)).relays[self.relay]["Z1P"].ohms, ohms, 6)
+        self.relay.ct_primary_amps = 0
+        silent = self.study.fault(self.line.point(20)).relays[self.relay]
+        self.assertEqual((silent.silent, silent.operates, silent.elements), ("no CT ratio", False, ()))
+        sweep = self.study.sweep(self.line.points([20, 80]), ["3LG", "1LG"], relays=True)
+        self.assertEqual(len(set(sweep.relay_table()["percent"])), 2)
+        with self.assertRaisesRegex(vale.StudyError, "relays=True"):
+            self.study.sweep(3).relay_table()
+
+    def test_check_coordination(self):
+        check = self.study.check_coordination()
+        self.assertEqual((len(check), len(check.table())), (24, 24))
+        self.assertEqual({p.result for p in check.problems} & {"good", "backup not involved"}, set())
+        for pair in check:
+            fault = pair.fault()
+            self.assertEqual(fault.type, pair.type)
+            self.assertEqual((fault.relays[pair.primary].time_sec, fault.relays[pair.backup].time_sec), (pair.primary_sec, pair.backup_sec))
+            self.assertIn(pair.primary.bus, (pair.backup.branch.bus_from, pair.backup.branch.bus_to))
+        self.assertEqual(len(self.study.check_coordination(percents=[50], types="3LG")), 4)
+        strict = self.study.check_coordination(margin_sec=100)
+        self.assertGreater(sum(p.result == "too short" for p in strict), 0)
+        out = self.study.check_coordination(outages=[self.study.lines[2]])
+        self.assertTrue(out.pairs and all(p.primary.branch == self.line for p in out))
+        for bad in ({"percents": [0]}, {"types": ["4LG"]}, {"margin_sec": float("nan")}):
+            with self.assertRaises(vale.StudyError):
+                self.study.check_coordination(**bad)
 
 
 class Window:
@@ -399,6 +537,28 @@ for bad in (lambda: v.show(f), lambda: v.select(s.mutuals[1]), lambda: v.select(
         saved = next(m for m in self.window.asked if m["what"] == "show case")
         self.assertEqual((saved["kind"], saved["case"]), ("fault_case", 1))
 
+    def test_relays_in_the_window(self):
+        output = self.run_ok("""
+s, v = vale.study, vale.view
+r = s.relays[1]
+r.overcurrent["67P"].time_dial = 2
+v.show(r)
+v.show(r.zones["Z1P"])
+v.show_curves(r, s.relays[2].overcurrent["67P"])
+v.select(r, r.overcurrent["67P"])
+gone = r.zones["Z2P"]
+gone.remove()
+for bad in (lambda: v.show(gone), lambda: v.show_curves(r.zones["Z1P"]), lambda: v.show(vale.sample().relays[1]), lambda: v.show_curves(vale.sample().relays[1])):
+    try: bad()
+    except vale.StudyError as e: print("refused")
+""")
+        self.assertEqual(output.count("refused"), 4)
+        asked = [{k: v for k, v in m.items() if k not in ("id", "do", "base")} for m in self.window.asked if m["what"] != "commit"]
+        self.assertEqual(asked, [{"what": "show relay", "relay": 1, "part": "", "element": ""},
+                                 {"what": "show relay", "relay": 1, "part": "distance_zones", "element": "Z1P"},
+                                 {"what": "show curves", "curves": [[1, "67P"], [1, "67N"], [2, "67P"]]},
+                                 {"what": "select", "refs": [[1, 1], [1, 1]]}])
+
     def test_tables_go_to_the_window(self):
         self.run_ok("vale.view.show(vale.Table(('a', 'b'), [(1, None), (float('nan'), 2**60)]), 'Mine')\nvale.view.show(vale.study.buses.table())")
         mine, buses = self.window.asked
@@ -503,6 +663,13 @@ class Assist(unittest.TestCase):
         self.assertEqual(self.offered('study.buses[1].type = "|"'), ["PQ", "PV", "Slack", "Isolated"])
         self.assertEqual(self.offered('vale.view.split("|")'), ["beside", "below"])
         self.assertEqual(self.offered('print("stu|")'), [])
+        self.assertEqual(self.offered('study.relays["rg1|"]'), ["RG1_SUBA_L1"])
+        self.assertEqual(self.offered('study.fault(1).relays["rg1|"]'), ["RG1_SUBA_L1"])
+        self.assertEqual(self.offered('study.relays[1].overcurrent["|"]'), ["67N", "67P"])
+        self.assertEqual(self.offered('r = study.relays[1]\nr.zones["z1|"]'), ["Z1G", "Z1P"])
+        self.assertEqual(self.offered('study.relays[1].overcurrent["67P"].curve = "u|"')[:5], ["U1", "U2", "U3", "U4", "U5"])
+        self.assertEqual(self.offered('study.relays[1].zones.add("Z3", loop_type="|"'), ["phase", "ground"])
+        self.assertEqual(self.offered('study.relays.add("ckt1|"'), ["LINE_2_3_CKT1"])
         self.assertEqual(self.offered("# study.|"), [])
         self.assertEqual(self.offered("x = 1|"), [])
 
@@ -514,6 +681,12 @@ class Assist(unittest.TestCase):
         self.assertEqual((hint["name"], hint["index"], hint["result"]), ("fault", 1, "Fault"))
         self.assertEqual(hint["parameters"][1], 'type: FaultType = "3LG"')
         self.assertEqual(self.assist.hint(*self.place("x = 1|")), {})
+
+    def test_relay_members(self):
+        self.assertEqual(self.offered("study.relays[1].overcurrent['x'].time_d|"), ["time_dial"])
+        self.assertEqual(self.offered("for z in study.relays[1].zones:\n    z.reach|"), ["reach_ohms"])
+        self.assertEqual(self.offered("study.check_coordination()[0].margin|"), ["margin_sec"])
+        self.assertEqual(self.offered("study.fault(1).relays[1].fast|"), ["fastest"])
 
     def test_help(self):
         self.assertEqual(self.assist.help(*self.place("study.buses[1].base_|kv")),
@@ -792,6 +965,27 @@ class Plots(unittest.TestCase):
         self.assertTrue(any("others" in t.get_text() for t in many.get_legend().get_texts()))
         for bad in (lambda: along.plot(y="volts"), lambda: self.study.sweep(3).plot(x="percent"), lambda: vale.Sweep([]).plot(),
                     lambda: self.study.power_flow().plot("x")):
+            with self.assertRaises(vale.StudyError):
+                bad()
+
+
+    def test_curves_and_reach(self):
+        study, relay = self.study, self.study.relays[1]
+        fault = study.fault(study.lines[1].point(20))
+        ax = study.plot_curves([relay, study.relays[2].overcurrent["67P"]], fault)
+        texts = [t.get_text() for t in ax.get_legend().get_texts()]
+        self.assertEqual(len(texts), 3)
+        self.assertIn(f"{fault.relays[relay]['67P'].time_sec:.3f} s", texts[0])
+        self.assertIn("does not operate", texts[1])
+        doubled = study.plot_curves(relay, base_kv=69)
+        self.assertAlmostEqual(doubled.lines[0].get_xdata()[0], 2 * ax.lines[0].get_xdata()[0])
+        reach = relay.plot_reach(fault)
+        self.assertEqual(len(reach.get_legend().get_texts()), 5)
+        self.assertIn("out of reach", relay.plot_reach(study.fault(study.lines[4].point(90), outages=[study.lines[1]])).get_title("left"))
+        new = study.relays.add(study.lines[4], "from", ct_primary_amps=600)
+        new.overcurrent.add("51")
+        for bad in (lambda: study.plot_curves(relay.zones["Z1P"]), lambda: study.plot_curves([]), lambda: study.plot_curves(new),
+                    lambda: new.plot_reach()):
             with self.assertRaises(vale.StudyError):
                 bad()
 

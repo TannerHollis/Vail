@@ -1,6 +1,7 @@
 #include "test_harness.hpp"
 
 #include <vale/core/benchmarks.hpp>
+#include <vale/edit/relay_edit.hpp>
 #include <vale/io/model_io.hpp>
 #include <vale/protection/coordination.hpp>
 #include <vale/protection/stepped_event.hpp>
@@ -165,12 +166,82 @@ void pairs() {
     VALE_CHECK(!seen[1].will_trip && seen[1].element_ops.empty());
 }
 
+/// Changes to relays, as the window and scripts make them.
+void editing() {
+    const NetworkModel net = benchmarks::create_aspen_benchmark_6bus();
+    auto relays = benchmarks::create_aspen_benchmark_relays();
+    VALE_CHECK(!edit::blank_relay(net, 99, false, true));
+    auto added = edit::blank_relay(net, 4, false, false);
+    VALE_CHECK(added && added->transformers.ct_primary_amps == 0.0 && added->transformers.vt_primary_kv_ll == 138.0);
+
+    // A new zone takes its angle and compensation from the line, and has no reach yet.
+    const auto& line = net.lines()[0];
+    const Complex z1{line.r1_pu, line.x1_pu}, z0{line.r0_pu, line.x0_pu};
+    const auto zone = edit::blank_zone(net, relays[0]);
+    VALE_CHECK(zone.reach_ohms == 0.0);
+    VALE_CHECK_NEAR(zone.line_angle_deg, angle_deg(z1), 1e-9);
+    VALE_CHECK_NEAR(std::abs(zone.k0_factor - (z0 - z1) / (3.0 * z1)), 0.0, 1e-12);
+    VALE_CHECK(edit::free_element_name(relays[0], "Z1P") == "Z1P_2" && edit::free_element_name(relays[0], "51P") == "51P");
+
+    // Other units, same zone.
+    auto converted = relays[0].distance_zones[0];
+    VALE_CHECK(edit::convert_zone_ohms(converted, relays[0].transformers, !converted.in_primary_ohms));
+    VALE_CHECK(std::abs(converted.reach_ohms - relays[0].distance_zones[0].reach_ohms) > 0.1);
+    VALE_CHECK(edit::convert_zone_ohms(converted, relays[0].transformers, !converted.in_primary_ohms));
+    VALE_CHECK_NEAR(converted.reach_ohms, relays[0].distance_zones[0].reach_ohms, 1e-9);
+    VALE_CHECK(!edit::convert_zone_ohms(converted, added->transformers, !converted.in_primary_ohms));
+
+    for (const auto& rg : relays) VALE_CHECK(!edit::relay_problem(net, relays, rg));
+    const auto refused = [&](auto change) {
+        auto rg = relays[0];
+        change(rg);
+        return edit::relay_problem(net, relays, rg).has_value();
+    };
+    VALE_CHECK(refused([](RelayGroup& r) { r.branch_id = 99; }));
+    VALE_CHECK(refused([](RelayGroup& r) { r.oc_elements[0].id = "Z1P"; }));
+    VALE_CHECK(refused([](RelayGroup& r) { r.oc_elements[0].id.clear(); }));
+    VALE_CHECK(refused([](RelayGroup& r) { r.pilot_scheme.remote_relay_group_id = r.id; }));
+    VALE_CHECK(refused([](RelayGroup& r) { r.pilot_scheme.remote_relay_group_id = 77; }));
+    VALE_CHECK(refused([](RelayGroup& r) { r.transformers.ct_secondary_amps = 0.0; }));
+    VALE_CHECK(refused([](RelayGroup& r) { r.oc_elements[0].tabular_points = {{3.0, 1.0}, {2.0, 2.0}}; }));
+
+    // A differential element without a pickup is not entered yet, so it does not trip for everything.
+    auto d = edit::blank_differential();
+    d.id = "87L";
+    d.remote_relay_group_id = 2;
+    relays[0].diff_elements = {d};
+    const auto fault = shortcircuit::ShortCircuitSolver::simulate_fault(net, FaultSpec::sliding_fault(1, 50.0, FaultType::LLLG));
+    const auto differential = [&] {
+        const auto seen = ProtectionEngine::evaluate_relays(net, relays, fault);
+        for (const auto& op : seen[0].element_ops) {
+            if (op.element_id == "87L") return true;
+        }
+        return false;
+    };
+    VALE_CHECK(!differential());
+    relays[0].diff_elements[0].pickup_diff_sec_amps = 1.0;
+    VALE_CHECK(differential());
+
+    // The pair check evaluates only the relays it needs. A signal from any other relay they listen to must still arrive.
+    const auto all = check_pairs(net, relays);
+    for (const auto& c : all) {
+        const auto seen = ProtectionEngine::evaluate_relays(net, relays, shortcircuit::ShortCircuitSolver::simulate_fault(net, c.fault));
+        const auto& p = seen[static_cast<std::size_t>(c.primary_id - 1)];
+        const auto& b = seen[static_cast<std::size_t>(c.backup_id - 1)];
+        VALE_CHECK(p.fastest_element_id == c.primary_element && b.fastest_element_id == c.backup_element);
+    }
+
+    edit::remove_relay(relays, 2);
+    VALE_CHECK(relays.size() == 3 && relays[0].pilot_scheme.remote_relay_group_id == -1 && relays[0].diff_elements[0].remote_relay_group_id == -1);
+}
+
 } // namespace
 
 void run_coordination_tests() {
     curves();
     zones();
     pairs();
+    editing();
 }
 
 } // namespace vale::tests

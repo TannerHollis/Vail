@@ -40,6 +40,7 @@ set(VALE_CORE_SOURCES
     src/io/study_json.cpp
     src/edit/diagram.cpp
     src/edit/study_edit.cpp
+    src/edit/relay_edit.cpp
     src/study/run.cpp
 )
 

@@ -1,13 +1,16 @@
-"""Ready-made plots of power flows and fault sweeps. They need matplotlib, which is only loaded when one is drawn."""
+"""Ready-made plots of power flows, fault sweeps and relays. They need matplotlib, which is only loaded when one is drawn."""
 
 from __future__ import annotations
 
+import itertools
 from typing import TYPE_CHECKING, Any
 
+from ._base import overcurrent_elements
 from ._core import StudyError
 
 if TYPE_CHECKING:
-    from .results import FaultPoint, PowerFlow, Sweep
+    from ._study import Study
+    from .results import Fault, FaultPoint, PowerFlow, Sweep
 
 # In this order, neighbors can be told apart with any kind of color vision.
 _COLORS = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
@@ -202,4 +205,95 @@ def sweep(points: Sweep, x: str | None, y: str) -> Any:
             (ax.yaxis if x == "percent" else ax.xaxis).set_major_formatter("{x:,.0f}")
         if x == "percent" and low < 0.6 * high:  # otherwise starting at zero would flatten the curve
             ax.set_ylim(bottom=0)
+    return ax
+
+
+def curves(study: Study, elements: Any, fault: Fault | None, base_kv: float | None) -> Any:
+    chosen = overcurrent_elements(study, elements)
+    if not chosen:
+        raise StudyError("There are no overcurrent elements to plot.")
+    if len(chosen) > len(_COLORS):
+        raise StudyError(f"A plot of {len(chosen)} curves cannot be read. Choose up to {len(_COLORS)}.")
+    base = base_kv or chosen[0].relay.bus.base_kv
+    drawn = []
+    for e in chosen:
+        scale = e.relay.bus.base_kv / base  # the same power is fewer amps at a higher voltage
+        points = [(amps * scale, seconds) for amps, seconds in e.curve_points(1e6)]
+        if not points:
+            raise StudyError(f"{e} has no curve yet. Set its pickup_sec_amps.")
+        seen = None
+        if fault is not None and e.relay in fault.relays:
+            seen = next((r for r in fault.relays[e.relay].elements if r.element == e.name and r.kind == "overcurrent"), None)
+        drawn.append((e, points, seen, scale))
+
+    plt = _pyplot()
+    with plt.rc_context(_STYLE):
+        _, ax = plt.subplots(figsize=(7.4, 7.0))
+        starts = [points[0][0] for _, points, _, _ in drawn]
+        currents = [seen.amps * scale for _, _, seen, scale in drawn if seen is not None and seen.amps]
+        ax.set(xscale="log", yscale="log", ylim=(0.01, 1000.0), xlim=(0.5 * min([*starts, *(a for a in currents if a > 0.1 * min(starts))]),
+                                                                       max(20.0 * max(starts), 1.5 * max(currents, default=0.0))))
+        handles = []
+        for n, (e, points, seen, scale) in enumerate(drawn):
+            # Relays with the same settings have the same curve. They share the line in turns, so that each can be seen.
+            same = [i for i, other in enumerate(drawn) if other[1] == points]
+            turn, turns = same.index(n), len(same)
+            dashes: Any = (6 * (turns - turn), (6, 6 * (turns - 1))) if turns > 1 else "-"
+            time = None if seen is None else seen.time_sec
+            said = "" if fault is None or seen is None else f"  {time:.3f} s" if time is not None else \
+                "  does not operate" if seen.direction_ok else "  fault is behind it"
+            ax.plot(*zip(*points), color=_COLORS[n], label=f"{e}{said}", linestyle=dashes, dash_capstyle="butt", zorder=3)
+            handles.append(plt.Line2D([], [], color=_COLORS[n], label=f"{e}{said}"))
+            if time is not None:
+                ax.plot([seen.amps * scale], [time], linestyle="", marker=_MARKERS[n], markersize=8, color=_COLORS[n], markeredgecolor="white",  # type: ignore[union-attr, operator]
+                        markeredgewidth=1.2, zorder=4)
+        ax.grid(which="minor", linewidth=0.4)
+        for axis in (ax.xaxis, ax.yaxis):
+            axis.set_major_formatter("{x:,g}")
+        ax.set_xlabel(f"Primary amps at {base:g} kV")
+        ax.set_ylabel("Seconds")
+        ax.legend(handles=handles, loc="upper right", frameon=True, facecolor="white", edgecolor=_GRID, framealpha=0.95)
+        ax.set_title("Time-current curves" + (f", {fault.type} at {fault.place}" if fault is not None else ""))
+        ax.figure.set_label("Curves")
+    return ax
+
+
+def reach(relay: Any, fault: Fault | None) -> Any:
+    zones = [(z, z.outline()) for z in relay.zones if z.enabled]
+    zones = [(z, outline) for z, outline in zones if outline]
+    if not zones:
+        raise StudyError(f"{relay} has no distance zones with a reach.")
+    plt = _pyplot()
+    with plt.rc_context(_STYLE):
+        _, ax = plt.subplots(figsize=(8.2, 6.4))
+        for (z, outline), color in zip(zones, itertools.cycle(_COLORS)):
+            closed = [*outline, outline[0]]
+            # Phase and ground zones often have the same shape, so one shows through the gaps of the other.
+            ax.plot([p.real for p in closed], [p.imag for p in closed], color=color, linestyle=(0, (4, 3)) if z.loop_type == "ground" else "-",
+                    label=f"{z.name}, {z.delay_sec:g} s", zorder=4 if z.loop_type == "ground" else 3)
+        branch = relay.branch
+        if branch.kind == "line":
+            end = complex(branch.r1_pu, branch.x1_pu) * relay.bus.base_kv ** 2 / relay.study.base_mva
+            ax.plot([0, end.real], [0, end.imag], color=_TEXT, linewidth=2.2, zorder=5, label=str(branch))
+        loops: dict[complex, list[str]] = {}
+        if fault is not None and relay in fault.relays:
+            points = [p for _, outline in zones for p in outline]
+            room = 3.0 * max(abs(p) for p in points)
+            for e in fault.relays[relay].elements:
+                if e.ohms is not None and abs(e.ohms) <= room:
+                    names = loops.setdefault(complex(round(e.ohms.real, 3), round(e.ohms.imag, 3)), [])
+                    if e.loop not in names:
+                        names.append(e.loop)
+        for z1, names in loops.items():
+            ax.plot([z1.real], [z1.imag], linestyle="", marker="X", markersize=9, color=_BAD, markeredgecolor="white", zorder=6)
+            ax.annotate(", ".join(names), (z1.real, z1.imag), xytext=(8, -3), textcoords="offset points", zorder=6)
+        ax.axhline(0, color="#b8b8b8", linewidth=1)
+        ax.axvline(0, color="#b8b8b8", linewidth=1)
+        ax.set_aspect("equal", adjustable="datalim")
+        ax.set_xlabel("R, primary ohms")
+        ax.set_ylabel("X, primary ohms")
+        ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0))
+        seen = f", {fault.type} at {fault.place}" if fault is not None else ""
+        ax.set_title(f"Reach of {relay}{seen}" + ("" if loops or fault is None else ": out of reach"))
+        ax.figure.set_label(f"Reach of {relay}")
     return ax

@@ -639,7 +639,7 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
 
         // 2A. Differential Elements (87L / 87T)
         for (const auto& df : rg.diff_elements) {
-            if (!df.enabled) continue;
+            if (!df.enabled || df.pickup_diff_sec_amps <= 0.0) continue; // not entered yet
             ElementOperation op{};
             op.element_id = df.id;
             op.element_type = "DIFF";
