@@ -37,6 +37,45 @@ _HERE = os.path.normcase(os.path.abspath(__file__))
 _PACKAGE = os.path.normcase(os.path.dirname(os.path.abspath(__file__)) + os.sep)
 
 
+class _Uninterrupted:
+    """Makes Stop wait until the end of a with block, on the script's thread.
+
+    Python raises the stop between any two steps, even while a queue gives its lock back and takes it again. The lock
+    would then stay taken, or an error about it would hide the stop.
+    """
+
+    def __init__(self) -> None:
+        self.running = False  # whether there is a script to stop
+        self._depth = 0
+        self._stop = False
+
+    def begin(self) -> None:
+        self._stop = False
+        self.running = True
+
+    def interrupt(self, *_: Any) -> None:
+        """Handles the signal, so it is always called on the script's thread."""
+        if self._depth:
+            self._stop = True
+        elif self.running:
+            raise KeyboardInterrupt
+
+    def __enter__(self) -> None:
+        if threading.current_thread() is threading.main_thread():
+            self._depth += 1
+
+    def __exit__(self, *_: object) -> None:
+        if threading.current_thread() is threading.main_thread():
+            self._depth -= 1
+            if self._stop and not self._depth:
+                self._stop = False
+                if self.running:
+                    raise KeyboardInterrupt
+
+
+_uninterrupted = _Uninterrupted()
+
+
 class Pipe:
     """Messages to and from the window. Threads do the reading and writing, so stopping a script cannot cut a message short."""
 
@@ -50,7 +89,6 @@ class Pipe:
         self._sending: queue.Queue[bytes] = queue.Queue(64)  # a script that prints without end waits here
         self.requests: queue.Queue[dict[str, Any]] = queue.Queue()
         self.answers: queue.Queue[dict[str, Any]] = queue.Queue()
-        self.running = False
 
     def start(self) -> None:
         threading.Thread(target=self._write, daemon=True).start()
@@ -58,7 +96,8 @@ class Pipe:
 
     def send(self, message: dict[str, Any]) -> None:
         body = json.dumps(message).encode()
-        self._sending.put(len(body).to_bytes(4, "little") + body)
+        with _uninterrupted:
+            self._sending.put(len(body).to_bytes(4, "little") + body)
 
     def _write(self) -> None:
         while True:
@@ -76,7 +115,7 @@ class Pipe:
                 os._exit(0)  # the window is gone, so nothing is left to work for
             message = json.loads(body)
             if message["do"] == "stop":
-                if self.running:
+                if _uninterrupted.running:
                     signal.raise_signal(signal.SIGINT)  # also wakes time.sleep()
             elif message["do"] == "answer":
                 self.answers.put(message)
@@ -102,7 +141,7 @@ class Output(io.TextIOBase):
     def write(self, text: str) -> int:
         if not isinstance(text, str):
             raise TypeError(f"write() needs text, not {type(text).__name__}")
-        with Output._lock:
+        with _uninterrupted, Output._lock:
             Output._parts.append((text, self._error))
             Output._size += len(text)
             full = Output._size > 32768
@@ -115,7 +154,7 @@ class Output(io.TextIOBase):
 
     @classmethod
     def send_all(cls) -> None:
-        with cls._lock:
+        with _uninterrupted, cls._lock:
             parts, Output._parts, Output._size = cls._parts, [], 0
             while parts:
                 error = parts[0][1]
@@ -145,7 +184,8 @@ class Host:
         self._pipe.send({**values, "do": "ask", "id": self._asked, "what": what})
         while True:
             try:
-                answer = self._pipe.answers.get(timeout=0.1)  # with no timeout, Stop would not get through
+                with _uninterrupted:
+                    answer = self._pipe.answers.get(timeout=0.1)  # Stop gets through in between
             except queue.Empty:
                 continue
             if answer["id"] == self._asked:  # not one that a stopped script was waiting for
@@ -195,7 +235,7 @@ class Host:
 
         status, line = "ok", 0
         try:
-            self._pipe.running = True
+            _uninterrupted.begin()
             try:
                 self._execute(code, name, "\n" * (request.get("first_line", 1) - 1), script)
                 self._figures(show=True)
@@ -203,7 +243,7 @@ class Host:
                 # Changes made before an error are kept, as one undo step.
                 if self._study:
                     self._study._send_loose()
-                self._pipe.running = False
+                _uninterrupted.running = False
         except KeyboardInterrupt:
             status = "stopped"
         except SystemExit as e:
@@ -213,7 +253,7 @@ class Host:
         except BaseException as e:
             status = "error"
             line = self._report(e, name)
-        self._pipe.running = False
+        _uninterrupted.running = False
         self._figures(show=False)
         for stream in (sys.stdout, sys.stderr):
             try:
@@ -277,11 +317,7 @@ def main() -> None:
     builtins.input = _no_input
     os.environ["MPLBACKEND"] = _BACKEND  # only read if a script uses matplotlib
 
-    def interrupt(*_: Any) -> None:
-        if pipe.running:
-            raise KeyboardInterrupt
-
-    signal.signal(signal.SIGINT, interrupt)
+    signal.signal(signal.SIGINT, _uninterrupted.interrupt)
     pipe.start()
     threading.Thread(target=_send_regularly, daemon=True).start()
     host = Host(pipe)

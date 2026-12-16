@@ -459,6 +459,33 @@ class Scripts(unittest.TestCase):
         self.assertEqual((status, errors), ("ok", ""))
         return output
 
+    def test_stop_at_any_moment(self):
+        """Stops a script at every line it runs while it talks to the window. A lock left taken would hang the next step."""
+        code = """if True:
+            import signal, sys
+            from vale._host import Output
+            Output._pipe._sending.maxsize = 1  # so that it often has to wait for the window
+            left = {}
+            def trace(frame, event, arg):
+                global left
+                if not frame.f_code.co_filename.endswith(("threading.py", "queue.py", "_host.py")):
+                    return None
+                left -= event == "line"
+                if left == 0:
+                    sys.settrace(None)
+                    signal.raise_signal(signal.SIGINT)
+                return trace
+            sys.settrace(trace)
+            while True: {}
+        """
+        watchdog = threading.Timer(60, self.window.process.kill)
+        watchdog.start()
+        self.addCleanup(watchdog.cancel)
+        for step in ("print('x' * 40000)", "vale.view.selected"):
+            for line in range(1, 120):
+                status, _, errors, _ = self.window.run(code.format(line, step))
+                self.assertEqual((status, errors), ("stopped", ""), (step, line))
+
     def test_output_and_errors(self):
         self.assertEqual(self.run_ok("print('déjà', 1)\nprint(__name__)"), "déjà 1\n__main__\n")
         status, output, errors, line = self.window.run("print(1)\ndef f():\n    vale.study.buses[99]\nf()")
