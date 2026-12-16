@@ -4,6 +4,7 @@
 #include "theme.hpp"
 
 #include <vale/powerflow/power_flow_solver.hpp>
+#include <vale/protection/relay_models.hpp>
 #include <vale/shortcircuit/short_circuit_solver.hpp>
 
 #include <QColor>
@@ -26,6 +27,7 @@ struct DrawContext {
     const NetworkModel* network{nullptr};
     const powerflow::PowerFlowResult* results{nullptr};
     const shortcircuit::FaultResult* fault{nullptr};
+    const std::vector<protection::RelayGroup>* relays{nullptr};
     std::set<Ref> outages; // out of service in the case the result is for
     FaultQuantity quantity{FaultQuantity::PhaseA};
     DiagramColors colors;
@@ -58,6 +60,7 @@ private:
     void refresh_branch(const std::string& name, int from, int to, bool in_service, bool transformer);
     void refresh_transformer3(const Transformer3W& x);
     void refresh_hanging();
+    void add_relay_marks(const std::vector<DiagramPoint>& path);
     void set_end_label(std::size_t slot, const QString& text, const std::vector<DiagramPoint>& path, bool at_start);
     void set_label(std::size_t slot, const QString& text, QPointF at, Align align, bool vertical = false);
 

@@ -131,7 +131,7 @@ template <class V> void fields(V& v, protection::InstrumentTransformers& o) {
 
 template <class V> void fields(V& v, protection::OvercurrentElement& o) {
     v("id", o.id); v("quantity", o.quantity, protection::OCQuantity::PositiveSeqI1);
-    v("curve", o.curve, protection::TCCCurveType::CustomTabular);
+    v("curve", o.curve, protection::TCCCurveType::IEC_ShortTimeInverse);
     v("pickup_sec_amps", o.pickup_sec_amps); v("time_dial", o.time_dial);
     v("min_definite_time_sec", o.min_definite_time_sec);
     v("inst_enabled", o.inst_enabled); v("inst_pickup_sec_amps", o.inst_pickup_sec_amps);

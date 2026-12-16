@@ -28,6 +28,21 @@ struct DiagramColors {
     [[nodiscard]] static DiagramColors print();
 };
 
+/// Colors of the relay charts.
+struct PlotColors {
+    QColor background;
+    QColor grid;
+    QColor grid_minor;
+    QColor axis;
+    QColor text;
+    QColor muted;
+    QColor fault;
+    std::vector<QColor> series; // neighbors can be told apart with any kind of color vision
+
+    /// For paper and picture files.
+    [[nodiscard]] static PlotColors print();
+};
+
 /// Colors of the script editor.
 struct ScriptColors {
     QColor background;
@@ -58,6 +73,7 @@ struct Theme {
     QColor selection;
     DiagramColors diagram;
     ScriptColors script{};
+    PlotColors plot{};
 };
 
 /// The active theme. Widgets that draw for themselves listen to changed().

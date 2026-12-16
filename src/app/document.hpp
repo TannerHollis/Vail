@@ -22,6 +22,7 @@ public:
     enum class Change {
         Network, // equipment or its data changed; earlier results no longer apply
         Drawing, // only positions changed
+        Relays,  // only relays changed; results still apply, but not operating times
         Cases    // only saved cases changed
     };
     Q_ENUM(Change)
@@ -29,11 +30,15 @@ public:
     explicit Document(QObject* parent = nullptr);
 
     [[nodiscard]] const Study& study() const { return *study_; }
+    /// For those that need this version to outlast the next change.
+    [[nodiscard]] std::shared_ptr<const Study> shared_study() const { return study_; }
     [[nodiscard]] const NetworkModel& network() const { return study_->network; }
     [[nodiscard]] QUndoStack& undo_stack() { return undo_; }
     [[nodiscard]] const QString& path() const { return path_; }
     /// Goes up with every change, undo and redo included.
     [[nodiscard]] int revision() const { return revision_; }
+    /// Goes up when another study takes the place of this one.
+    [[nodiscard]] int opened() const { return opened_; }
     [[nodiscard]] bool modified() const { return !undo_.isClean(); }
 
     /// Replace the current study with an edited copy of it, as one undo step.
@@ -58,6 +63,7 @@ private:
     QUndoStack undo_;
     QString path_;
     int revision_{0};
+    int opened_{0};
 };
 
 } // namespace vale::app

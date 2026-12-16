@@ -34,6 +34,7 @@ set(VALE_CORE_SOURCES
     src/shortcircuit/short_circuit_solver.cpp
     src/shortcircuit/breaker_duty.cpp
     src/protection/protection_engine.cpp
+    src/protection/coordination.cpp
     src/io/model_io.cpp
     src/io/json.cpp
     src/io/study_json.cpp
@@ -112,6 +113,8 @@ if(VALE_BUILD_APP)
     if(Qt6_FOUND)
         add_library(vale_app STATIC
             src/app/cases.cpp src/app/cases.hpp
+            src/app/coordination_panel.cpp src/app/coordination_panel.hpp
+            src/app/curve_plot.cpp src/app/curve_plot.hpp
             src/app/document.cpp src/app/document.hpp
             src/app/one_line_items.cpp src/app/one_line_items.hpp
             src/app/one_line_scene.cpp src/app/one_line_scene.hpp
@@ -122,6 +125,7 @@ if(VALE_BUILD_APP)
             src/app/script_assist.cpp src/app/script_assist.hpp
             src/app/script_editor.cpp src/app/script_editor.hpp
             src/app/script_host.cpp src/app/script_host.hpp
+            src/app/reach_plot.cpp src/app/reach_plot.hpp
             src/app/results_panel.cpp src/app/results_panel.hpp
             src/app/scripts_panel.cpp src/app/scripts_panel.hpp
             src/app/split_view.cpp src/app/split_view.hpp
@@ -164,6 +168,7 @@ if(VALE_BUILD_TESTS)
         tests/test_shortcircuit.cpp
         tests/test_gpu_compute.cpp
         tests/test_protection.cpp
+        tests/test_coordination.cpp
         tests/test_study_file.cpp
         tests/test_edit.cpp
         tests/test_cases.cpp

@@ -242,6 +242,8 @@ void EquipmentItem::refresh_branch(const std::string& name, int from, int to, bo
     const auto path = branch_path(ctx_, ref_);
     strokes_ = polyline(path);
 
+    add_relay_marks(path);
+
     const Anchor mid = roomiest_run(path, std::max(5.5 * static_cast<Real>(name.size()), transformer ? 4.0 * kWinding : 0.0));
     Real clear = 3.0;
     if (transformer) {
@@ -271,6 +273,20 @@ void EquipmentItem::refresh_branch(const std::string& name, int from, int to, bo
     if (ctx_.fault && in_service) std::tie(from_text, to_text) = fault_flow(ctx_, ref_, net.bus_by_id(from), net.bus_by_id(to));
     set_end_label(1, from_text, path, true);
     set_end_label(2, to_text, path, false);
+}
+
+/// A small square on the branch, next to the bus, where there is a relay.
+void EquipmentItem::add_relay_marks(const std::vector<DiagramPoint>& path) {
+    if (!ctx_.relays || path.size() < 2) return;
+    for (const auto& rg : *ctx_.relays) {
+        if (rg.branch_id != ref_.id || rg.is_transformer != (ref_.kind == Kind::Transformer2W) || !rg.in_service) continue;
+        const QPointF at = to_qt(rg.at_from_terminal ? path.front() : path.back());
+        const QPointF d = to_qt(rg.at_from_terminal ? path[1] : path[path.size() - 2]) - at;
+        const Real length = std::hypot(d.x(), d.y());
+        if (length < 1.0) continue;
+        solids_.addRect(QRectF(at + d * (std::min(12.0, 0.5 * length) / length) - QPointF(4.0, 4.0), QSizeF(8.0, 8.0)));
+    }
+    solids_.setFillRule(Qt::WindingFill); // two relays in one place
 }
 
 /// Power or current leaving a bus, written along the run next to it.

@@ -44,6 +44,7 @@ void Document::reset(Study study, const QString& path) {
     diagram::place_missing(study.network);
     undo_.clear();
     path_ = path;
+    ++opened_;
     show(std::make_shared<const Study>(std::move(study)), Change::Network);
     emit path_changed();
 }

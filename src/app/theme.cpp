@@ -37,6 +37,24 @@ ScriptColors script_colors(const Theme& t) {
             QColor("#098658"), QColor("#008000"), QColor("#267f99"), QColor("#c72e2e"), QColor("#946b00")};
 }
 
+PlotColors plot_colors(const Theme& t) {
+    PlotColors c = PlotColors::print();
+    c.background = t.diagram.canvas;
+    c.text = t.text;
+    c.muted = t.muted;
+    c.fault = t.diagram.fault;
+    if (t.dark) {
+        c.grid = t.diagram.grid;
+        c.grid_minor = QColor::fromRgbF(0.6f * t.diagram.canvas.redF() + 0.4f * t.diagram.grid.redF(),
+                                        0.6f * t.diagram.canvas.greenF() + 0.4f * t.diagram.grid.greenF(),
+                                        0.6f * t.diagram.canvas.blueF() + 0.4f * t.diagram.grid.blueF());
+        c.axis = t.diagram.grid.lighter(150);
+        c.series = {QColor("#338ced"), QColor("#e76624"), QColor("#00a888"), QColor("#d28e05"),
+                    QColor("#e24d8b"), QColor("#0aac23"), QColor("#9887ef"), QColor("#eb6263")};
+    }
+    return c;
+}
+
 DiagramColors dark_diagram(const char* canvas, const char* grid, const char* text, const char* accent) {
     return {QColor(canvas), QColor(grid), QColor(text), QColor("#56c8b0"), QColor("#ff5f57"), QColor("#6b7280"), QColor(accent), dark_voltages()};
 }
@@ -146,6 +164,12 @@ DiagramColors DiagramColors::print() {
             light_voltages()};
 }
 
+PlotColors PlotColors::print() {
+    return {Qt::white, QColor("#cfd4db"), QColor("#eceef1"), QColor("#9aa2ad"), QColor("#191919"), QColor("#5c636c"), QColor("#c62828"),
+            {QColor("#257de0"), QColor("#f47230"), QColor("#00b894"), QColor("#f2a600"), QColor("#ee7fac"), QColor("#008a17"), QColor("#6a4ce2"),
+             QColor("#ec4647")}};
+}
+
 ThemeManager& ThemeManager::instance() {
     static ThemeManager manager;
     return manager;
@@ -165,7 +189,10 @@ ThemeManager::ThemeManager() {
         {"light", tr("Light"), false, QColor("#f5f6f8"), QColor("#ffffff"), QColor("#eceef1"), QColor("#d1d5db"), QColor("#1f2328"),
          QColor("#57606a"), QColor("#0066cc"), QColor("#cfe4fb"), light},
     };
-    for (Theme& t : themes_) t.script = script_colors(t);
+    for (Theme& t : themes_) {
+        t.script = script_colors(t);
+        t.plot = plot_colors(t);
+    }
 }
 
 void ThemeManager::apply(const QString& id) {

@@ -16,6 +16,9 @@ int main() {
         std::cout << "Running Phase 2 & Phase 3 Protection, Stepped-Event, Breaker Duty, I/O & C ABI unit tests...\n";
         vale::tests::run_protection_and_io_tests();
 
+        std::cout << "Running coordination tests...\n";
+        vale::tests::run_coordination_tests();
+
         std::cout << "Running study file tests...\n";
         vale::tests::run_study_file_tests();
 

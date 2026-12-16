@@ -37,7 +37,7 @@ namespace vale::app {
 namespace {
 
 constexpr int kMaxRecent = 8;
-constexpr int kLayoutVersion = 3; // raise when panels are added, so an older saved layout does not misplace them
+constexpr int kLayoutVersion = 4; // raise when panels are added, so an older saved layout does not misplace them
 const char* kFilter = QT_TRANSLATE_NOOP("MainWindow", "Vale studies (*.json)");
 
 /// Call f with the list of one kind of case.
@@ -113,6 +113,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(&doc_, &Document::path_changed, this, &MainWindow::update_title);
     connect(&doc_.undo_stack(), &QUndoStack::cleanChanged, this, &MainWindow::update_title);
     connect(&doc_, &Document::changed, this, [this](Document::Change change) {
+        coordination_->set_study(doc_, scene_->fault(), change);
         if (change != Document::Change::Drawing) cases_->show_cases(doc_.study());
         if (change == Document::Change::Cases) follow_cases();
         if (change == Document::Change::Network) {
@@ -136,6 +137,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         update_actions();
     });
     cases_->show_cases(doc_.study());
+    coordination_->set_study(doc_, nullptr, Document::Change::Network);
     update_title();
     update_actions();
     update_shown();
@@ -147,6 +149,7 @@ MainWindow::~MainWindow() {
     doc_.disconnect(this);
     delete host_; // ends any script first
     delete assist_;
+    delete coordination_; // a field losing its focus could still report a change
     delete split_;
     delete scene_;
 }
@@ -223,7 +226,23 @@ void MainWindow::build_panels() {
     results_ = new ResultsPanel;
     results_dock_ = dock(tr("Results"), "results", results_, Qt::BottomDockWidgetArea);
     splitDockWidget(issues_dock_, results_dock_, Qt::Horizontal);
-    for (QDockWidget* d : {issues_dock_, levels_dock_, scripts_dock_, output_dock_, results_dock_}) d->hide();
+    coordination_ = new CoordinationPanel;
+    coordination_dock_ = dock(tr("Coordination"), "coordination", coordination_, Qt::RightDockWidgetArea);
+    splitDockWidget(coordination_dock_, scripts_dock_, Qt::Horizontal);
+    splitDockWidget(scripts_dock_, inspector_dock_, Qt::Horizontal);
+    connect(coordination_, &CoordinationPanel::edited, this, [this](const QString& what, const std::vector<protection::RelayGroup>& relays) {
+        Study edited = doc_.study();
+        edited.relay_groups = relays;
+        doc_.commit(what, std::move(edited), Document::Change::Relays);
+    });
+    connect(coordination_, &CoordinationPanel::branch_chosen, this, &MainWindow::show_equipment);
+    connect(coordination_, &CoordinationPanel::fault_chosen, this, [this](const shortcircuit::FaultSpec& fault) {
+        fault_panel_->leave_case();
+        fault_panel_->set_bolted(fault.fault_type);
+        fault_panel_->set_location(doc_.network(), {Kind::Line, fault.target_line_id}, fault.line_location_pct);
+        run_fault();
+    });
+    for (QDockWidget* d : {issues_dock_, levels_dock_, scripts_dock_, output_dock_, results_dock_, coordination_dock_}) d->hide();
     resizeDocks({equipment_dock_, scripts_dock_, inspector_dock_}, {230, 520, 320}, Qt::Horizontal);
     resizeDocks({levels_dock_}, {230}, Qt::Vertical);
     resizeDocks({equipment_dock_, cases_dock_}, {540, 240}, Qt::Vertical);
@@ -363,7 +382,7 @@ void MainWindow::build_actions() {
     connect(split_, &SplitView::split_changed, one, [this, one] { one->setEnabled(split_->is_split()); });
     view->addSeparator();
     QMenu* panels = view->addMenu(tr("&Panels"));
-    for (QDockWidget* d : {equipment_dock_, cases_dock_, inspector_dock_, scripts_dock_, output_dock_, results_dock_, issues_dock_, levels_dock_}) panels->addAction(d->toggleViewAction());
+    for (QDockWidget* d : {equipment_dock_, cases_dock_, inspector_dock_, scripts_dock_, output_dock_, results_dock_, coordination_dock_, issues_dock_, levels_dock_}) panels->addAction(d->toggleViewAction());
     panels->addSeparator();
     add(panels, tr("&Reset Layout"), {}, [this] { restoreState(default_layout_, kLayoutVersion); });
     QMenu* themes = view->addMenu(tr("T&heme"));
@@ -418,6 +437,10 @@ void MainWindow::build_actions() {
     study->addSeparator();
     add_tool(study, Tool::Fault, tr("Place &Fault"), "F", "fault");
     bar->addAction(with_icon(add(study, tr("Fault &Levels at All Buses"), QKeySequence("F6"), [this] { show_fault_levels(); }), "summary"));
+    bar->addAction(with_icon(add(study, tr("Relay C&oordination"), QKeySequence("F7"), [this] {
+        if (coordination_dock_->isVisible()) coordination_dock_->hide();
+        else show_coordination();
+    }), "coordination"));
     study->addSeparator();
     QAction* new_flow = with_icon(add(study, tr("&New Power Flow Case..."), {}, [this] { new_power_flow_case(); }), "solve");
     save_fault_ = with_icon(add(study, tr("Save Fault as &Case..."), {}, [this] { save_fault_case(); }), "fault");
@@ -469,6 +492,8 @@ void MainWindow::update_actions() {
     properties_->setEnabled(refs.size() == 1);
 
     const NetworkModel& net = doc_.network();
+    const bool one_branch = refs.size() == 1 && branch;
+    coordination_->set_branch(one_branch ? std::optional(refs.front()) : std::nullopt);
     properties_panel_->show_selection(net, refs);
     equipment_->set_selected(refs);
     counts_->setText(tr("%1 buses, %2 lines, %3 transformers")
@@ -491,6 +516,14 @@ void MainWindow::show_context_menu(const QPoint& global) {
         if (unbend_->isEnabled()) menu.addAction(unbend_);
         if (copy_->isEnabled()) menu.addAction(copy_);
         menu.addAction(delete_);
+        const auto refs = scene_->selected();
+        if (refs.size() == 1 && (refs.front().kind == Kind::Line || refs.front().kind == Kind::Transformer2W)) {
+            menu.addSeparator();
+            menu.addAction(tr("Show Relays"), this, [this, ref = refs.front()] {
+                show_coordination();
+                coordination_->set_branch(ref);
+            });
+        }
     }
     menu.exec(global);
 }
@@ -685,6 +718,16 @@ QString MainWindow::run_fault() {
     return QString::fromStdString(solved.problem);
 }
 
+void MainWindow::show_coordination() {
+    coordination_dock_->show();
+    coordination_dock_->raise();
+    // A panel that was hidden comes back as narrow as it can be. Give this one about half the window.
+    QTimer::singleShot(0, this, [this] {
+        if (coordination_dock_->isFloating() || coordination_dock_->width() >= width() * 45 / 100) return;
+        resizeDocks({coordination_dock_, inspector_dock_}, {width() * 50 / 100, 330}, Qt::Horizontal);
+    });
+}
+
 void MainWindow::show_fault_levels() {
     if (!show_issues(edit::check_fault_data(doc_.network(), true))) {
         statusBar()->showMessage(tr("Fix the problems listed below, then try again."));
@@ -862,6 +905,7 @@ void MainWindow::update_shown() {
         conditions = conditions_text(doc_.network(), *shown_flow_);
     }
     cases_->set_shown(shown, changed);
+    coordination_->set_fault(scene_->fault());
     save_fault_->setEnabled(fault_panel_->has_location());
     if (changed) name += tr(" (changed)");
     showing_->setText(name.isEmpty() ? conditions : conditions.isEmpty() ? tr("Case: %1").arg(name) : tr("Case: %1. %2").arg(name, conditions));
@@ -1068,10 +1112,13 @@ QJsonObject MainWindow::answer_script(const QJsonObject& request) {
         Study edited = io::JsonModelIO::from_json_string(request["study"].toString().toStdString());
         edited.warnings = now.warnings;
         const bool same_cases = edited.cases.power_flow == now.cases.power_flow && edited.cases.fault == now.cases.fault;
-        const bool same_model = io::JsonModelIO::to_json_string(edited.network, edited.relay_groups) ==
-                                io::JsonModelIO::to_json_string(now.network, now.relay_groups);
-        if (!same_model || !same_cases) {
-            doc_.commit(request["name"].toString(), std::move(edited), same_model ? Document::Change::Cases : Document::Change::Network);
+        const bool same_network = io::JsonModelIO::to_json_string(edited.network) == io::JsonModelIO::to_json_string(now.network);
+        const bool same_relays = io::JsonModelIO::to_json_string({}, edited.relay_groups) == io::JsonModelIO::to_json_string({}, now.relay_groups);
+        if (!same_network || !same_relays || !same_cases) {
+            const auto change = same_network && same_relays   ? Document::Change::Cases
+                                : same_network && same_cases ? Document::Change::Relays
+                                                             : Document::Change::Network;
+            doc_.commit(request["name"].toString(), std::move(edited), change);
         }
         return {{"revision", doc_.revision()}};
     }

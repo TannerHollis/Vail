@@ -1,6 +1,7 @@
 // Drives the one-line editor with real mouse and key events, without showing a window.
 
 #include "../src/app/cases.hpp"
+#include "../src/app/coordination_panel.hpp"
 #include "../src/app/equipment_dialog.hpp"
 #include "../src/app/main_window.hpp"
 #include "../src/app/one_line_scene.hpp"
@@ -18,6 +19,9 @@
 
 #include <QAction>
 #include <QBuffer>
+#include <QCheckBox>
+#include <QMouseEvent>
+#include <QTableWidget>
 #include <QComboBox>
 #include <QDialog>
 #include <QDockWidget>
@@ -86,6 +90,61 @@ private:
         const bool in_time = QTest::qWaitFor([&done] { return done; }, 30000);
         QObject::disconnect(connection);
         QVERIFY2(in_time, qPrintable("The script did not end: " + output()));
+    }
+};
+
+/// A window with the sample's relays, the coordination panel open and a fault on the first line.
+struct Coordination {
+    MainWindow window;
+    CoordinationPanel* panel{window.findChild<CoordinationPanel*>()};
+    CurvePlot* plot{window.findChild<CurvePlot*>()};
+    OneLineScene* scene{window.findChild<OneLineScene*>()};
+    const RelayRef phase{1, RelayRef::Part::Overcurrent, "67P"};
+
+    Coordination() {
+        window.load_sample({benchmarks::create_aspen_benchmark_6bus(), benchmarks::create_aspen_benchmark_relays(), {}});
+        window.resize(1600, 1000);
+        window.show();
+        trigger("Relay C&oordination");
+        (void)QTest::qWaitFor([this] { return plot->width() > 300; }, 3000);
+        emit scene->fault_requested({Kind::Line, 1}, 50.0);
+    }
+    void trigger(const QString& text) {
+        for (QAction* a : window.findChildren<QAction*>()) {
+            if (a->text() == text) a->trigger();
+        }
+        QCoreApplication::processEvents();
+    }
+    Document& doc() { return window.document(); }
+    const protection::OvercurrentElement& element() { return doc().study().relay_groups[0].oc_elements[0]; }
+    const Curve& curve() {
+        for (const Curve& c : plot->curves()) {
+            if (c.ref == phase) return c;
+        }
+        throw std::runtime_error("curve not shown");
+    }
+    void mouse(QEvent::Type type, QPointF at, Qt::MouseButton button, Qt::MouseButtons buttons) {
+        QMouseEvent e(type, at, plot->mapToGlobal(at), button, buttons, Qt::NoModifier);
+        QCoreApplication::sendEvent(plot, &e);
+    }
+    void drag(QPointF from, QPointF to, bool release = true) {
+        mouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+        mouse(QEvent::MouseMove, 0.5 * (from + to), Qt::NoButton, Qt::LeftButton);
+        mouse(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+        if (release) mouse(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+    }
+    template <class T>
+    T* field(const QString& name) {
+        for (T* w : panel->findChildren<T*>(name)) {
+            if (!w->signalsBlocked()) return w; // the others are on their way out
+        }
+        return nullptr;
+    }
+    void type(const QString& name, const QString& text) {
+        auto* edit = field<QLineEdit>(name);
+        QVERIFY2(edit, qPrintable(name));
+        edit->setText(text);
+        emit edit->editingFinished();
     }
 };
 
@@ -1091,6 +1150,172 @@ private slots:
         dialog.accept();
         QCOMPARE(r.id, 600);
         QCOMPARE(s.network.lines()[3].bus_from, 600);
+    }
+
+    void coordination_shows_the_engines_times() {
+        Coordination c;
+        QCOMPARE(c.plot->curves().size(), 4u); // the phase element of every relay
+        const auto& study = c.doc().study();
+        for (const double percent : {10.0, 50.0, 90.0}) {
+            emit c.scene->fault_requested({Kind::Line, 1}, percent);
+            const auto seen = protection::ProtectionEngine::evaluate_relays(study.network, study.relay_groups, *c.scene->fault());
+            int operating = 0;
+            for (const Curve& curve : c.plot->curves()) {
+                const auto& ev = seen[static_cast<std::size_t>(curve.ref.relay - 1)];
+                const auto op = std::find_if(ev.element_ops.begin(), ev.element_ops.end(), [&](const auto& o) { return o.element_id == curve.ref.element; });
+                QVERIFY(op != ev.element_ops.end());
+                QCOMPARE(curve.fault_sec().has_value(), op->relay_operate_time_sec.has_value());
+                if (!curve.fault_sec()) continue;
+                ++operating;
+                QVERIFY(std::abs(*curve.fault_sec() - *op->relay_operate_time_sec) < 1e-9);
+            }
+            QVERIFY(operating >= 2);
+        }
+        c.trigger("Clear &Results");
+        QVERIFY(!c.curve().fault_sec());
+    }
+
+    void dragging_a_curve_changes_the_relay() {
+        Coordination c;
+        const auto power = [&] { return c.scene->fault() != nullptr; };
+        const Real dial = c.element().time_dial;
+        const Real amps = 5.0 * c.element().pickup_sec_amps * c.curve().ct_ratio;
+        const Real now = *c.element().compute_curve_time_sec(5.0);
+        const QPointF on = c.plot->to_screen(amps, now);
+        const auto back = c.plot->from_screen(on);
+        QVERIFY(std::abs(back.amps / amps - 1.0) < 1e-9 && std::abs(back.seconds / now - 1.0) < 1e-9);
+
+        // All four curves lie on top of each other, so choose one first. Then drag it to twice the time.
+        c.panel->select(c.phase);
+        c.drag(on, c.plot->to_screen(amps, 2.0 * now));
+        QVERIFY(std::abs(c.element().time_dial - 2.0 * dial) < 0.02);
+        QVERIFY(power()); // the fault stays on screen
+        QCOMPARE(c.doc().undo_stack().undoText(), QString("Change Time Dial"));
+        QVERIFY(std::abs(*c.curve().fault_sec() - *protection::operate_time_sec(c.element(), *c.curve().amps / c.curve().ct_ratio)) < 1e-12);
+        QCOMPARE(c.field<QLineEdit>("Time dial")->text().toDouble(), c.element().time_dial);
+
+        // The grip on the axis moves the pickup.
+        const Real pickup = c.element().pickup_sec_amps;
+        const QPointF grip = c.plot->pickup_grip(c.curve()) - QPointF(0, 5);
+        c.drag(grip, {c.plot->to_screen(1.5 * pickup * c.curve().ct_ratio, 1.0).x(), grip.y()});
+        QVERIFY(std::abs(c.element().pickup_sec_amps - 1.5 * pickup) < 0.02);
+
+        // Escape gives up a drag, and undo takes back the others.
+        c.drag(c.plot->pickup_grip(c.curve()) - QPointF(0, 5), grip, false);
+        QTest::keyClick(c.plot, Qt::Key_Escape);
+        c.mouse(QEvent::MouseButtonRelease, grip, Qt::LeftButton, Qt::NoButton);
+        QCOMPARE(c.doc().undo_stack().count(), 2);
+        QVERIFY(std::abs(c.curve().element.pickup_sec_amps - 1.5 * pickup) < 0.02);
+        c.doc().undo_stack().undo();
+        c.doc().undo_stack().undo();
+        QCOMPARE(c.element().time_dial, dial);
+        QCOMPARE(c.element().pickup_sec_amps, pickup);
+        QVERIFY(!c.doc().modified());
+    }
+
+    void relay_settings_can_be_typed() {
+        Coordination c;
+        c.panel->select(c.phase);
+        c.type("Pickup", "6.25");
+        QCOMPARE(c.element().pickup_sec_amps, 6.25);
+        for (const char* bad : {"abc", "-1", ""}) c.type("Pickup", bad);
+        QCOMPARE(c.element().pickup_sec_amps, 6.25);
+        QCOMPARE(c.field<QLineEdit>("Pickup")->text(), QString("6.25"));
+        QCOMPARE(c.doc().undo_stack().count(), 1);
+        emit c.field<QLineEdit>("Time dial")->editingFinished(); // leaving a field alone changes nothing
+        QCOMPARE(c.doc().undo_stack().count(), 1);
+
+        // Rows come and go with what they belong to.
+        QVERIFY(!c.field<QLineEdit>("Instant pickup"));
+        c.field<QCheckBox>("Instantaneous")->setChecked(true);
+        QCoreApplication::processEvents();
+        c.type("Instant pickup", "30");
+        QVERIFY(c.element().inst_enabled);
+        QCOMPARE(c.element().inst_pickup_sec_amps, 30.0);
+
+        // An element keeps its curve when it is renamed, and no two share a name.
+        c.type("name", "67N");
+        QCOMPARE(c.element().id, std::string("67P"));
+        c.type("name", "51P");
+        QCOMPARE(c.element().id, std::string("51P"));
+        QCOMPARE(c.plot->curves().size(), 4u);
+        QCOMPARE(c.panel->selected()->element, std::string("51P"));
+
+        // Ohms change with their unit, the zone does not.
+        c.panel->select({1, RelayRef::Part::Zone, "Z1P"});
+        const auto zone = [&] { return c.doc().study().relay_groups[0].distance_zones[0]; };
+        const Real reach = zone().reach_ohms;
+        const auto before = c.window.findChild<ReachPlot*>()->contents().zones[0].outline[0];
+        auto* units = c.field<QComboBox>("Ohms are");
+        units->setCurrentIndex(1);
+        emit units->activated(1);
+        QVERIFY(!zone().in_primary_ohms);
+        QVERIFY(std::abs(zone().reach_ohms - reach * 160.0 / 1200.0) < 1e-9);
+        QVERIFY(std::abs(c.window.findChild<ReachPlot*>()->contents().zones[0].outline[0] - before) < 1e-9);
+    }
+
+    void relays_can_be_added_and_deleted() {
+        Coordination c;
+        const auto& groups = [&]() -> const std::vector<protection::RelayGroup>& { return c.doc().study().relay_groups; };
+        c.scene->select({{Kind::Line, 4}});
+        c.panel->add_relay({Kind::Line, 4}, false);
+        QCOMPARE(groups().size(), 5u);
+        QCOMPARE(groups().back().transformers.vt_primary_kv_ll, 138.0); // known from the bus
+        QCOMPARE(groups().back().transformers.ct_primary_amps, 0.0);    // not known
+        c.panel->add_element(RelayRef::Part::Overcurrent);
+        c.panel->add_element(RelayRef::Part::Zone);
+        const auto& added = groups().back();
+        QCOMPARE(added.oc_elements[0].pickup_sec_amps, 0.0);
+        QCOMPARE(added.distance_zones[0].reach_ohms, 0.0);
+        QVERIFY(std::abs(added.distance_zones[0].line_angle_deg - 81.87) < 0.01);
+        QVERIFY(std::abs(added.distance_zones[0].k0_factor - Complex(2.0 / 3.0, 0.0)) < 1e-9);
+        (void)io::JsonModelIO::from_json_string(io::JsonModelIO::to_json_string(c.doc().study())); // can be saved and read
+
+        c.panel->delete_selected(); // the zone
+        QVERIFY(groups().back().distance_zones.empty());
+        c.panel->select({4, RelayRef::Part::Relay, {}});
+        c.panel->delete_selected();
+        QCOMPARE(groups().size(), 4u);
+        QCOMPARE(groups()[2].pilot_scheme.remote_relay_group_id, -1); // it was the other end of this one
+        while (c.doc().undo_stack().canUndo()) c.doc().undo_stack().undo();
+        QCOMPARE(groups().size(), 4u);
+        QCOMPARE(groups()[2].pilot_scheme.remote_relay_group_id, 4);
+
+        // Deleting the line deletes its relays and their curves.
+        c.scene->select({{Kind::Line, 1}});
+        c.scene->delete_selected();
+        QCOMPARE(groups().size(), 2u);
+        QCOMPARE(c.plot->curves().size(), 2u);
+        c.window.load_sample({benchmarks::create_ieee14_protection_benchmark(), {}, {}});
+        QVERIFY(c.plot->curves().empty());
+        QVERIFY(!c.panel->selected());
+    }
+
+    void a_pair_opens_its_fault() {
+        Coordination c;
+        c.panel->check_pairs();
+        QTableWidget* pairs = nullptr;
+        for (auto* t : c.panel->findChildren<QTableWidget*>()) {
+            if (t->columnCount() == 7) pairs = t;
+        }
+        QVERIFY(pairs);
+        QCOMPARE(pairs->rowCount(), 24);
+        // The times in the row must be those of the fault it opens.
+        for (int row = 0; row < pairs->rowCount(); ++row) {
+            emit pairs->cellClicked(row, 0);
+            QVERIFY(c.scene->fault());
+            const auto& study = c.doc().study();
+            const auto seen = protection::ProtectionEngine::evaluate_relays(study.network, study.relay_groups, *c.scene->fault());
+            const QString primary = pairs->item(row, 1)->text();
+            for (const auto& ev : seen) {
+                if (!ev.will_trip || primary != QString::fromStdString(ev.relay_group_name + " " + ev.fastest_element_id)) continue;
+                QCOMPARE(pairs->item(row, 2)->text(), QString("%1 s").arg(ev.fastest_relay_time_sec, 0, 'f', 3));
+            }
+            QCOMPARE(c.plot->curves().size(), 2u);
+        }
+        c.panel->select(c.phase);
+        c.type("Pickup", "7");
+        QCOMPARE(pairs->rowCount(), 0); // no longer true
     }
 };
 

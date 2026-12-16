@@ -13,8 +13,8 @@ How the Vale window is put together, and why. The structure follows LogicElement
 | Theme presets built from a small set of named colours, with one generated stylesheet | The same. `Theme` in `src/app/theme.hpp`; Dark, Slate Blue, Nordic Frost and Light use its values |
 | Panels can be moved, floated, closed and restored from View | View > Panels, plus Reset Layout |
 | Number boxes without step arrows | The same |
-| Small live curve plots beside the settings they come from | Planned for the coordination viewer |
-| Two cursors that read out the difference between them | Planned for the coordination viewer |
+| Small live curve plots beside the settings they come from | Coordination panel: curves and settings side by side, each changes the other |
+| Two cursors that read out the difference between them | Coordination panel: two time cursors on the curves |
 
 ## Rules
 
@@ -37,15 +37,17 @@ Push the divider to an edge, or double-click it, to go back to one view.
 The fault tool takes a click on a bus, or anywhere along a line. Changing any setting solves again at once, and currents
 and voltages are written on the diagram. Currents are those leaving each bus.
 
-## Coordination viewer (next)
+## Coordination viewer
 
-It opens beside the diagram and stays linked to it and to the current fault. Proposed parts:
+Study > Relay Coordination (F7) opens it beside the diagram. It stays linked to the diagram and to the current fault.
+[COORDINATION.md](COORDINATION.md) explains how it works.
 
 - time-current curves on log-log axes for any set of relays, in primary amps at a chosen voltage;
 - the present fault drawn on the curves, with each relay's operating time and the margin between pairs;
 - pickup and time dial changed by dragging a curve, through the same undo as everything else;
 - an R-X view of distance zones with the apparent impedance of the fault;
-- a table of primary and backup pairs that fall short of the required margin, where a click shows that fault.
+- a list of everything that operates for the present fault, fastest first;
+- a table of primary and backup pairs, worst first, where a click shows that fault.
 
 ## Python scripting
 

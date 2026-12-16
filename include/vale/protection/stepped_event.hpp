@@ -48,23 +48,6 @@ struct SteppedEventReport {
     std::vector<SteppedEventStepSnapshot> snapshots;
 };
 
-struct CoordinationPairViolation {
-    int primary_relay_group_id{0};
-    std::string primary_relay_name;
-    std::string primary_element_id;
-    Real primary_operate_time_sec{0.0};
-
-    int backup_relay_group_id{0};
-    std::string backup_relay_name;
-    std::string backup_element_id;
-    Real backup_operate_time_sec{0.0};
-
-    Real actual_cti_sec{0.0};
-    Real required_cti_sec{0.30};
-    shortcircuit::FaultSpec fault_spec{};
-    std::string violation_reason;
-};
-
 class ProtectionEngine {
 public:
     /// Evaluate all relay groups for a given solved FaultResult (including pilot scheme interactions).
@@ -81,13 +64,6 @@ public:
         const shortcircuit::FaultSpec& fault_spec,
         const shortcircuit::ShortCircuitOptions& sc_options = shortcircuit::ShortCircuitOptions{},
         int max_steps = 8);
-
-    /// Run an automated Primary/Backup Relay Coordination & Zone 1 Overreach Audit across the network.
-    [[nodiscard]] static std::vector<CoordinationPairViolation> check_coordination(
-        const NetworkModel& net,
-        const std::vector<RelayGroup>& relay_groups,
-        Real min_cti_sec = 0.25,
-        const shortcircuit::ShortCircuitOptions& sc_options = shortcircuit::ShortCircuitOptions{});
 };
 
 } // namespace vale::protection

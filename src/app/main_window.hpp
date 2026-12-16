@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cases.hpp"
+#include "coordination_panel.hpp"
 #include "one_line_scene.hpp"
 #include "panels.hpp"
 #include "results_panel.hpp"
@@ -86,6 +87,7 @@ private:
     QString run_fault();
     void clear_fault();
     void show_fault_levels();
+    void show_coordination();
 
     Document doc_;
     OneLineScene* scene_;
@@ -100,9 +102,11 @@ private:
     ScriptsPanel* scripts_;
     OutputPanel* output_;
     ResultsPanel* results_;
+    CoordinationPanel* coordination_;
     QDockWidget* scripts_dock_;
     QDockWidget* output_dock_;
     QDockWidget* results_dock_;
+    QDockWidget* coordination_dock_;
     PropertiesPanel* properties_panel_;
     FaultPanel* fault_panel_;
     FaultSummary* fault_levels_;

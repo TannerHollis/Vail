@@ -236,6 +236,7 @@ void OneLineScene::rebuild() {
 
         const NetworkModel& net = doc_.network();
         ctx_.network = &net;
+        ctx_.relays = &doc_.study().relay_groups;
         ctx_.results = results_ ? &*results_ : nullptr;
         ctx_.fault = fault_ ? &*fault_ : nullptr;
         compute_lanes();

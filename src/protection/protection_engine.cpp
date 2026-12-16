@@ -1,5 +1,7 @@
 #include <vale/protection/stepped_event.hpp>
 
+#include <vale/protection/coordination.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -27,10 +29,6 @@ std::optional<Real> OvercurrentElement::compute_curve_time_sec(Real multiple_m) 
             A = 19.610; B = 0.4910; P = 2.0000; break;
         case TCCCurveType::IEEE_ExtremelyInverse_U3:
             A = 28.200; B = 0.1217; P = 2.0000; break;
-        case TCCCurveType::IEEE_ShortTimeInverse_U4:
-            A = 0.16758; B = 0.11858; P = 0.0200; break;
-        case TCCCurveType::IEEE_LongTimeInverse_U5:
-            A = 5.9500; B = 0.1800; P = 2.0000; break;
 
         // IEC 60255 Standard Equations (TMS typically 0.05..1.0)
         case TCCCurveType::IEC_StandardInverse_A:
@@ -41,8 +39,24 @@ std::optional<Real> OvercurrentElement::compute_curve_time_sec(Real multiple_m) 
             A = 80.000; B = 0.0; P = 2.0000; break;
         case TCCCurveType::IEC_LongTimeInverse:
             A = 120.00; B = 0.0; P = 1.0000; break;
+        case TCCCurveType::IEC_ShortTimeInverse:
+            A = 0.0500; B = 0.0; P = 0.0400; break;
+
+        case TCCCurveType::US_U1_ModeratelyInverse:
+            A = 0.0104; B = 0.0226; P = 0.0200; break;
+        case TCCCurveType::US_U2_Inverse:
+            A = 5.9500; B = 0.1800; P = 2.0000; break;
+        case TCCCurveType::US_U3_VeryInverse:
+            A = 3.8800; B = 0.0963; P = 2.0000; break;
+        case TCCCurveType::US_U4_ExtremelyInverse:
+            A = 5.6700; B = 0.0352; P = 2.0000; break;
+        case TCCCurveType::US_U5_ShortTimeInverse:
+            A = 0.00342; B = 0.00262; P = 0.0200; break;
 
         // US Electromechanical Legacy Curves
+        case TCCCurveType::US_CO2_ShortTimeInverse:
+            A = 0.16758; B = 0.11858; P = 0.0200; break;
+        case TCCCurveType::US_CO8_Duplicate:
         case TCCCurveType::US_CO8_Inverse:
             A = 5.9500; B = 0.1800; P = 2.0000; break;
         case TCCCurveType::US_CO9_VeryInverse:
@@ -71,8 +85,8 @@ std::optional<Real> OvercurrentElement::compute_curve_time_sec(Real multiple_m) 
 
     // Custom Tabular Log-Log Interpolation
     if (tabular_points.empty()) return std::nullopt;
-    if (multiple_m <= tabular_points.front().first) return tabular_points.front().second;
-    if (multiple_m >= tabular_points.back().first) return tabular_points.back().second;
+    if (multiple_m <= tabular_points.front().first) return std::max(min_definite_time_sec, tabular_points.front().second);
+    if (multiple_m >= tabular_points.back().first) return std::max(min_definite_time_sec, tabular_points.back().second);
 
     for (std::size_t i = 0; i + 1 < tabular_points.size(); ++i) {
         const auto [m0, t0] = tabular_points[i];
@@ -404,6 +418,8 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
         auto it_br = target_map.find(rg.branch_id);
         if (it_br == target_map.end()) continue;
         const auto& br = *(it_br->second);
+        const auto ends = shortcircuit::branch_end_currents(fault_result, br);
+        if (!(rg.at_from_terminal ? ends.from : ends.to)) continue; // the fault holds this breaker open
 
         ev.terminal_bus_id = rg.at_from_terminal ? br.bus_from : br.bus_to;
         auto it_bus = bus_map.find(ev.terminal_bus_id);
@@ -412,6 +428,7 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
 
         const Real ct_r = rg.transformers.ct_ratio();
         const Real vt_r = rg.transformers.vt_ratio();
+        if (ct_r <= 0.0 || vt_r <= 0.0) continue; // not entered yet
 
         // Primary currents (Amps) and voltages (Volts LN)
         const PhaseABC i_pri_amps = rg.at_from_terminal ? br.i_from_abc_amps : br.i_to_abc_amps;
@@ -463,13 +480,7 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
             op.active_loop = loop_label;
 
             if (dir_ok) {
-                std::optional<Real> best_t = oc.compute_curve_time_sec(mult);
-                if (oc.inst_enabled && oc.inst_pickup_sec_amps > 0.0 && i_op_sec >= oc.inst_pickup_sec_amps) {
-                    if (!best_t || oc.inst_delay_sec < *best_t) {
-                        best_t = oc.inst_delay_sec;
-                    }
-                }
-                if (best_t) {
+                if (const auto best_t = operate_time_sec(oc, i_op_sec)) {
                     op.picked_up = true;
                     op.relay_operate_time_sec = *best_t;
                     op.breaker_clear_time_sec = *best_t + rg.breaker_interrupt_time_sec;
@@ -706,7 +717,7 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
         }
         // Check if remote terminal breaker of this line is open (for POTT Echo logic!)
         for (const auto& l : net.lines()) {
-            if (l.id == rg.branch_id) {
+            if (!rg.is_transformer && l.id == rg.branch_id) {
                 remote_breaker_open = rg.at_from_terminal ? (!l.breaker_to_closed[0]) : (!l.breaker_from_closed[0]);
                 break;
             }
@@ -899,80 +910,6 @@ SteppedEventReport ProtectionEngine::run_stepped_event(
     }
 
     return report;
-}
-
-std::vector<CoordinationPairViolation> ProtectionEngine::check_coordination(
-    const NetworkModel& net,
-    const std::vector<RelayGroup>& relay_groups,
-    Real min_cti_sec,
-    const shortcircuit::ShortCircuitOptions& sc_options) {
-    std::vector<CoordinationPairViolation> violations;
-
-    // For each primary relay group on a line (bus_from -> bus_to), test close-in (5%) and far-end (95%) faults
-    // and check any backup relay group on an adjacent line feeding into bus_from!
-    for (const auto& pri_rg : relay_groups) {
-        if (!pri_rg.in_service || pri_rg.is_transformer) continue;
-
-        const TransmissionLine* pri_line = nullptr;
-        for (const auto& l : net.lines()) {
-            if (l.id == pri_rg.branch_id) { pri_line = &l; break; }
-        }
-        if (!pri_line) continue;
-
-        const int local_bus = pri_rg.at_from_terminal ? pri_line->bus_from : pri_line->bus_to;
-
-        const Real test_pcts[] = {10.0, 50.0, 90.0};
-        const shortcircuit::FaultType test_ftypes[] = {
-            shortcircuit::FaultType::LLLG,
-            shortcircuit::FaultType::LG_A
-        };
-
-        for (Real pct : test_pcts) {
-            const Real eff_pct = pri_rg.at_from_terminal ? pct : (100.0 - pct);
-            for (auto ft : test_ftypes) {
-                const auto fspec = shortcircuit::FaultSpec::sliding_fault(pri_line->id, eff_pct, ft);
-                const auto fres = shortcircuit::ShortCircuitSolver::simulate_fault(net, fspec, sc_options);
-                if (!fres.success) continue;
-
-                const auto evals = evaluate_relays(net, relay_groups, fres);
-                const RelayGroupEvaluation* pri_ev = nullptr;
-                for (const auto& ev : evals) {
-                    if (ev.relay_group_id == pri_rg.id) { pri_ev = &ev; break; }
-                }
-                if (!pri_ev || !pri_ev->will_trip) continue;
-
-                // Find backup relays on other branches whose remote terminal is local_bus
-                for (std::size_t b_idx = 0; b_idx < relay_groups.size(); ++b_idx) {
-                    const auto& bak_rg = relay_groups[b_idx];
-                    if (!bak_rg.in_service || bak_rg.id == pri_rg.id || bak_rg.branch_id == pri_rg.branch_id) continue;
-
-                    int bak_remote_bus = -1;
-                    for (const auto& l : net.lines()) {
-                        if (l.id == bak_rg.branch_id) {
-                            bak_remote_bus = bak_rg.at_from_terminal ? l.bus_to : l.bus_from;
-                            break;
-                        }
-                    }
-                    if (bak_remote_bus != local_bus) continue;
-
-                    const auto& bak_ev = evals[b_idx];
-                    if (!bak_ev.will_trip) continue;
-
-                    const Real cti = bak_ev.fastest_relay_time_sec - pri_ev->fastest_relay_time_sec;
-                    if (cti < min_cti_sec) {
-                        violations.push_back(CoordinationPairViolation{
-                            pri_rg.id, pri_rg.name, pri_ev->fastest_element_id, pri_ev->fastest_relay_time_sec,
-                            bak_rg.id, bak_rg.name, bak_ev.fastest_element_id, bak_ev.fastest_relay_time_sec,
-                            cti, min_cti_sec, fspec,
-                            "CTI margin violation (" + std::to_string(cti) + "s < " + std::to_string(min_cti_sec) + "s)"
-                        });
-                    }
-                }
-            }
-        }
-    }
-
-    return violations;
 }
 
 } // namespace vale::protection

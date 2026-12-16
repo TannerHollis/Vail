@@ -14,13 +14,14 @@
 namespace vale::protection {
 
 /// Standard Time-Current Characteristic (TCC) curve families (IEEE C37.112, IEC 60255, US CO, Recloser/Fuse).
+/// The numbers are stored in study files: add new curves at the end.
 enum class TCCCurveType : std::uint8_t {
     DefiniteTime = 0,
     IEEE_ModeratelyInverse_U1 = 1,
     IEEE_VeryInverse_U2 = 2,
     IEEE_ExtremelyInverse_U3 = 3,
-    IEEE_ShortTimeInverse_U4 = 4,
-    IEEE_LongTimeInverse_U5 = 5,
+    US_CO2_ShortTimeInverse = 4,
+    US_CO8_Duplicate = 5, // was called IEEE long-time inverse, but has always had the CO8 equation
     IEC_StandardInverse_A = 6,
     IEC_VeryInverse_B = 7,
     IEC_ExtremelyInverse_C = 8,
@@ -30,7 +31,14 @@ enum class TCCCurveType : std::uint8_t {
     Fuse_Fast_K = 12,
     Fuse_Slow_T = 13,
     CustomEquation = 14,
-    CustomTabular = 15
+    CustomTabular = 15,
+    // The US equations as most digital relays have them, on their own time dial scale
+    US_U1_ModeratelyInverse = 16,
+    US_U2_Inverse = 17,
+    US_U3_VeryInverse = 18,
+    US_U4_ExtremelyInverse = 19,
+    US_U5_ShortTimeInverse = 20,
+    IEC_ShortTimeInverse = 21
 };
 
 enum class OCQuantity : std::uint8_t {
