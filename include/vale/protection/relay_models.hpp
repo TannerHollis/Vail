@@ -270,6 +270,9 @@ struct ElementOperation {
     Real multiple_of_pickup{0.0};
     Complex apparent_impedance_ohms{0.0, 0.0};
     std::string active_loop;      // e.g., "AG", "BC", "3I0"
+    // For a distance zone: what its loops AB, BC and CA, or AG, BG and CG, come to in primary ohms, whether the fault is on
+    // those phases or not. 1e6 where there is less current than the zone needs.
+    std::array<Complex, 3> loops_pri_ohms{};
     std::optional<Real> relay_operate_time_sec;
     std::optional<Real> breaker_clear_time_sec;
 };

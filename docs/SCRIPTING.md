@@ -120,6 +120,8 @@ print(fault.relay_table())                          # everything that operates, 
 
 study.plot_curves([relay, *study.lines[2].relays], fault)
 relay.plot_reach(fault)                            # blinders=True draws whole zones with their blinders
+relay.plot_reach(fault, trajectory=True)           # and what it measures as the fault moves along the line
+print(relay.zones["Z1P"].trajectory(fault)[:3])     # the same as (percent, ohms)
 
 study.transformers[1].self_cooled_mva = 60          # what a damage curve needs
 line.update(conductor_kcmil=336.4, conductor_start_c=75, conductor_limit_c=200)

@@ -272,7 +272,8 @@ void MainWindow::update_shown() {
         conditions = conditions_text(doc_.network(), *shown_flow_);
     }
     cases_->set_shown(look_ ? -1 : contingency_, shown, changed);
-    coordination_->set_fault(scene_->fault());
+    const auto asked = fault_panel_->has_location() ? std::optional(fault_panel_->fault()) : std::nullopt;
+    coordination_->set_fault(scene_->fault(), asked ? &*asked : nullptr);
     relays_->set_fault(scene_->fault());
     save_fault_->setEnabled(fault_panel_->has_location());
     save_fault_->setText(look_ && look_->key.backup_id != 0 ? tr("Add &Fault to Pair") : tr("Save Fault as &Case..."));

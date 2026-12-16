@@ -274,6 +274,31 @@ void ReachPlot::draw(QPainter& p, const QRectF& whole, const PlotColors& colors,
         p.setPen(colors.text);
         p.drawText(end + QPointF(-10.0 - m.horizontalAdvance(l.end), 4.0), l.end);
     }
+    // Percents are on the left, away from what the marks say.
+    std::vector<QRectF> percents;
+    for (const Path& path : contents_.paths) {
+        QPolygonF line;
+        for (const auto& point : path.points) line << place(a, point.ohms);
+        QColor faint = colors.fault;
+        faint.setAlpha(150);
+        p.setPen(QPen(faint, 1.5));
+        p.setBrush(Qt::NoBrush);
+        p.drawPolyline(line);
+        for (const auto& point : path.points) {
+            if (std::abs(std::remainder(point.percent, 10.0)) > 1e-6) continue;
+            const QPointF at = place(a, point.ohms);
+            if (!a.contains(at)) continue;
+            p.setPen(Qt::NoPen);
+            p.setBrush(colors.fault);
+            p.drawEllipse(at, 2.5, 2.5);
+            const QString text = QString("%1%").arg(point.percent, 0, 'f', 0);
+            const QRectF label(at - QPointF(8.0 + m.horizontalAdvance(text), 0.5 * m.height()), QSizeF(m.horizontalAdvance(text), m.height()));
+            if (std::any_of(percents.begin(), percents.end(), [&label](const QRectF& w) { return w.intersects(label); })) continue;
+            percents.push_back(label);
+            p.setPen(colors.muted);
+            p.drawText(label, Qt::AlignRight | Qt::AlignVCenter | Qt::TextDontClip, text);
+        }
+    }
     for (const Relay& r : contents_.relays) {
         const QPointF at = place(a, r.at);
         p.setPen(QPen(colors.background, 1.5));

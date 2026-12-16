@@ -79,9 +79,9 @@ Real ct_ratio_of(const RelayGroup& rg, const std::string& element) {
 CoordinationPanel::CoordinationPanel(QWidget* parent)
     : RelayView(parent), tabs_(new QTabBar), pages_(new QStackedWidget), curves_(new CurvePlot), order_(strip()), reach_(new ReachPlot), reach_note_(strip()),
       fault_table_(plain_list({tr("Relay"), tr("Element"), tr("Sees"), tr("Relay time"), tr("Breaker open")})), fault_note_(strip()), pick_(new QToolButton),
-      pick_menu_(new QMenu(this)), voltage_(new QComboBox), whose_(new QComboBox), fit_(new QToolButton), cursors_(new QToolButton), blinders_(new QToolButton), layout_(new QToolButton), copy_(new QToolButton),
+      pick_menu_(new QMenu(this)), voltage_(new QComboBox), whose_(new QComboBox), fit_(new QToolButton), cursors_(new QToolButton), blinders_(new QToolButton), layout_(new QToolButton), path_(new QToolButton), copy_(new QToolButton),
       save_(new QToolButton) {
-    for (auto* b : {pick_, fit_, copy_, save_, cursors_, blinders_, layout_}) {
+    for (auto* b : {pick_, fit_, copy_, save_, cursors_, blinders_, layout_, path_}) {
         b->setProperty("tool", true);
         b->setIconSize({18, 18});
     }
@@ -102,6 +102,8 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
     blinders_->setCheckable(true);
     layout_->setObjectName("layout");
     layout_->setCheckable(true);
+    path_->setObjectName("path");
+    path_->setCheckable(true);
     copy_->setToolTip(tr("Copy the chart as a picture"));
     save_->setToolTip(tr("Save the chart as PDF, SVG or PNG"));
 
@@ -119,7 +121,7 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
     row->addWidget(whose_);
     row->addWidget(voltage_);
     row->addSpacing(6);
-    for (QWidget* w : std::initializer_list<QWidget*>{pick_, cursors_, layout_, blinders_, fit_, copy_, save_}) row->addWidget(w);
+    for (QWidget* w : std::initializer_list<QWidget*>{pick_, cursors_, layout_, path_, blinders_, fit_, copy_, save_}) row->addWidget(w);
     layout->addWidget(pages_, 1);
     const std::tuple<QString, QWidget*, QLabel*> pages[] = {
         {tr("Curves"), curves_, order_}, {tr("Reach"), reach_, reach_note_}, {tr("This Fault"), fault_table_, fault_note_}};
@@ -166,6 +168,7 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
     connect(fit_, &QToolButton::clicked, this, [this] { tabs_->currentIndex() == kReach ? reach_->fit() : curves_->fit(); });
     connect(cursors_, &QToolButton::toggled, curves_, &CurvePlot::show_cursors);
     connect(blinders_, &QToolButton::toggled, reach_, &ReachPlot::show_blinders);
+    connect(path_, &QToolButton::toggled, this, &CoordinationPanel::update_reach);
     connect(layout_, &QToolButton::toggled, this, [this] {
         update_reach();
         reach_->fit();
@@ -177,7 +180,7 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
         const bool chart = page != kFault;
         for (QWidget* w : std::initializer_list<QWidget*>{pick_, fit_, copy_, save_}) w->setVisible(chart);
         for (QWidget* w : std::initializer_list<QWidget*>{voltage_, cursors_}) w->setVisible(page == kCurves);
-        for (QWidget* w : std::initializer_list<QWidget*>{whose_, blinders_}) w->setVisible(page == kReach);
+        for (QWidget* w : std::initializer_list<QWidget*>{whose_, blinders_, path_}) w->setVisible(page == kReach);
         layout_->setVisible(page == kReach && both_);
     };
     connect(tabs_, &QTabBar::currentChanged, this, open_page);
@@ -194,6 +197,7 @@ void CoordinationPanel::update_icons() {
     cursors_->setIcon(themed_icon("cursors"));
     blinders_->setIcon(themed_icon("blinders"));
     layout_->setIcon(themed_icon("layout"));
+    path_->setIcon(themed_icon("path"));
     fit_->setIcon(themed_icon("zoom_fit"));
     copy_->setIcon(themed_icon("copy"));
     save_->setIcon(themed_icon("save"));
@@ -242,8 +246,10 @@ void CoordinationPanel::set_study(const Document& doc, const shortcircuit::Fault
         for (const auto& x : net().transformers_2w()) add_damage({Kind::Transformer2W, x.id});
         for (const auto& l : net().lines()) add_damage({Kind::Line, l.id});
     }
+    slid_.reset(); // the relays or the network may have changed
     fill_voltages();
-    set_fault(fault);
+    const auto asked = fault_;
+    set_fault(fault, asked ? &*asked : nullptr);
 }
 
 Real CoordinationPanel::margin_of(const study::PairKey& key) const {
@@ -253,8 +259,9 @@ Real CoordinationPanel::margin_of(const study::PairKey& key) const {
     return study_->cases.coordination.min_margin_sec;
 }
 
-void CoordinationPanel::set_fault(const shortcircuit::FaultResult* fault) {
+void CoordinationPanel::set_fault(const shortcircuit::FaultResult* fault, const study::FaultCase* asked) {
     evaluate(fault);
+    fault_ = fault && asked ? std::optional(*asked) : std::nullopt;
     damage_amps_.clear();
     if (fault && study_) {
         for (const auto& [branch, curve] : damage_) {
@@ -615,7 +622,18 @@ void CoordinationPanel::add_zones(ReachPlot::Contents& c, const RelayGroup& rg, 
                 if (!op.held_by.empty()) operating << tr("%1 is held back, because %2 does not pick up").arg(name.toHtmlEscaped(), QString::fromStdString(op.held_by).toHtmlEscaped());
                 const QString loop = only.empty() ? QString::fromStdString(op.active_loop) : label_of({rg.id, Part::Relay, {}}) + " " + QString::fromStdString(op.active_loop);
                 const bool listed = std::any_of(c.loops.begin(), c.loops.end(), [&](const auto& l) { return l.name == loop; });
-                if (!op.active_loop.empty() && op.operating_quantity < 1e5 && !listed) c.loops.push_back({loop, op.apparent_impedance_ohms * to_primary + offset});
+                if (op.active_loop.empty() || op.operating_quantity >= 1e5 || listed) continue;
+                c.loops.push_back({loop, op.apparent_impedance_ohms * to_primary + offset});
+                if (!slid_) continue;
+                for (const auto& piece : study::trajectory(steps_, rg.id, z.id, op.active_loop, from_first_bus_)) {
+                    ReachPlot::Path path;
+                    for (const auto& point : piece) path.points.push_back({point.percent, point.ohms * scale + offset});
+                    const bool drawn = std::any_of(c.paths.begin(), c.paths.end(), [&path](const auto& other) { // as phase and ground loops of a 3LG
+                        return std::equal(path.points.begin(), path.points.end(), other.points.begin(), other.points.end(),
+                                          [](const auto& x, const auto& y) { return std::abs(x.ohms - y.ohms) < 1e-3 * (1.0 + std::abs(y.ohms)); });
+                    });
+                    if (!drawn) c.paths.push_back(std::move(path));
+                }
             }
         }
         if (!only.empty() || !zones_hidden_.contains({rg.id, Part::Zone, z.id})) c.zones.push_back(std::move(shape));
@@ -645,6 +663,28 @@ void CoordinationPanel::reach_of_check(ReachPlot::Contents& c, QStringList& note
     if (second) c.lines.push_back({offset, offset + *second * scale, tr("line end")});
     if (exists({primary.id, Part::Zone, check_->check.primary})) add_zones(c, primary, check_->check.primary, offset, scale, 0, note);
     if (exists({backup.id, Part::Zone, check_->check.backup})) add_zones(c, backup, check_->check.backup, {0.0, 0.0}, 1.0, 1, note);
+}
+
+void CoordinationPanel::slide_fault() {
+    const bool on_line = fault_ && fault_->where != shortcircuit::FaultLocationKind::Bus;
+    path_->setEnabled(on_line);
+    path_->setToolTip(on_line ? tr("Show the path of the fault: what the relay measures as it moves along the line")
+                              : tr("Place a fault on a line to see what the relay measures as it moves along"));
+    if (!on_line || !path_->isChecked()) {
+        slid_.reset();
+        return;
+    }
+    study::FaultCase along = *fault_; // the same wherever on the line it is
+    along.id = 0;
+    along.name.clear();
+    along.where = shortcircuit::FaultLocationKind::SlidingLine;
+    along.percent = 50.0;
+    if (slid_ != along) {
+        steps_ = study::slide_fault(study_->network, study_->relay_groups, along);
+        slid_ = std::move(along);
+    }
+    const RelayGroup* viewer = both_ && check_ ? relay(check_->key.primary_id) : selected_ ? relay(selected_->relay) : nullptr;
+    from_first_bus_ = !viewer || study::counts_from_first_bus(net(), *viewer, fault_->line_id);
 }
 
 std::optional<CoordinationPanel::Place> CoordinationPanel::place_of_backup() const {
@@ -701,6 +741,7 @@ void CoordinationPanel::update_reach() {
     ReachPlot::Contents c;
     QStringList note;
     const RelayGroup* rg = selected_ ? relay(selected_->relay) : nullptr;
+    slide_fault();
     const bool two = both_ && check_;
     const bool meet = two && place_of_backup();
     layout_->setVisible(two && tabs_->currentIndex() == kReach);
@@ -725,6 +766,15 @@ void CoordinationPanel::update_reach() {
     if (!has_fault_) note << tr("Place a fault on the diagram to see what the relay measures.");
     for (const auto& l : c.loops) {
         if (!both_) note << tr("%1 measures %2 Ω ∠%3°").arg(l.name).arg(std::abs(l.ohms), 0, 'f', 2).arg(angle_deg(l.ohms), 0, 'f', 1);
+    }
+    if (!c.paths.empty()) {
+        const auto* line = find_number(net().lines(), fault_->line_id);
+        const Bus* start = line ? find_number(net().buses(), from_first_bus_ ? line->bus_from : line->bus_to) : nullptr;
+        if (start) {
+            note << tr("Dots: the fault every 10% of %1, from %2 %3").arg(equipment_name(net(), {Kind::Line, line->id}).toHtmlEscaped()).arg(start->id)
+                        .arg(QString::fromStdString(start->name).toHtmlEscaped()) +
+                        (fault_->where == shortcircuit::FaultLocationKind::SlidingLine ? QString() : tr(", with the breakers at both ends closed"));
+        }
     }
     reach_note_->setText(note.join(kBetween));
     const bool blocked = std::any_of(c.zones.begin(), c.zones.end(), [](const auto& z) { return !z.limits.empty(); });

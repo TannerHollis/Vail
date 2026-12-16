@@ -35,6 +35,13 @@ public:
         Complex from, to;
         QString end; // what is written there
     };
+    struct Path { // what a relay measures while the fault moves along its line
+        struct Point {
+            Real percent;
+            Complex ohms;
+        };
+        std::vector<Point> points;
+    };
     struct Relay { // marked where it sits
         QString name;
         Complex at;
@@ -48,6 +55,7 @@ public:
         std::vector<Zone> zones;
         std::vector<Line> lines; // one after the other, as seen from the relay
         std::vector<Loop> loops;
+        std::vector<Path> paths;
         std::vector<Relay> relays; // only where the chart is drawn as the lines lie
         std::optional<Load> load; // zones should stay out of it
         QString empty; // shown when there are no zones

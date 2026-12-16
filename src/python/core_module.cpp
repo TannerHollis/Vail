@@ -16,6 +16,7 @@
 #include <vale/shortcircuit/short_circuit_solver.hpp>
 #include <vale/edit/diagram.hpp>
 #include <vale/study/results.hpp>
+#include <vale/study/trajectory.hpp>
 #include <vale/study/run.hpp>
 
 #include <algorithm>
@@ -1198,6 +1199,32 @@ Owned relay_rows(const std::vector<protection::RelayGroup>& relays, const std::v
     return rows;
 }
 
+/// What one loop of a zone measures while a fault moves along its line, in unbroken pieces of (percent, ohms).
+PyObject* study_trajectory(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        PyObject* conditions = nullptr;
+        study::FaultCase fault;
+        int where = 0, type = 0, from_flow = 0, inverters = 0, id = 0;
+        const char* name = nullptr;
+        const char* loop = nullptr;
+        parse(args, "O!(iiiiddd)ppiss", &PyTuple_Type, &conditions, &where, &type, &fault.bus_id, &fault.line_id, &fault.percent, &fault.r_ohm, &fault.x_ohm,
+              &from_flow, &inverters, &id, &name, &loop);
+        static_cast<study::Case&>(fault) = read_conditions(conditions);
+        fault.where = static_cast<shortcircuit::FaultLocationKind>(where);
+        fault.type = static_cast<shortcircuit::FaultType>(type);
+        fault.from_power_flow = from_flow != 0;
+        fault.inverters = inverters != 0;
+        auto& rg = need_relay(self, id);
+        (void)need_element(rg.distance_zones, name);
+        if (fault.where == shortcircuit::FaultLocationKind::Bus) throw StudyError("This fault is not on a line.");
+        const auto& study = model(self).study;
+        std::vector<study::FaultStep> steps;
+        unlocked([&] { steps = study::slide_fault(study.network, study.relay_groups, fault); });
+        return list_of(study::trajectory(steps, id, name, loop, study::counts_from_first_bus(study.network, rg, fault.line_id)),
+                       [](const auto& piece) { return list_of(piece, [](const auto& p) { return tuple(p.percent, p.ohms); }); });
+    });
+}
+
 /// Solve faults. Arguments: conditions, [(where, type, bus, line, percent, r ohm, x ohm)], from power flow, inverters,
 /// whole network, relays. Returns one dictionary per fault.
 PyObject* study_faults(PyObject* self, PyObject* args) {
@@ -1829,6 +1856,7 @@ PyMethodDef study_methods[] = {
     {"curve_points", study_curve_points, METH_VARARGS, nullptr},
     {"zone_outline", study_zone_outline, METH_VARARGS, nullptr},
     {"load_limits", study_load_limits, METH_VARARGS, nullptr},
+    {"trajectory", study_trajectory, METH_VARARGS, nullptr},
     {"convert_zone", study_convert_zone, METH_VARARGS, nullptr},
     {nullptr, nullptr, 0, nullptr},
 };

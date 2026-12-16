@@ -50,6 +50,9 @@ struct Outcome {
 [[nodiscard]] Outcome<powerflow::PowerFlowResult> solve(NetworkModel net, const FlowSetup& setup);
 [[nodiscard]] Outcome<shortcircuit::FaultResult> solve(const NetworkModel& net, const FaultSetup& setup);
 
+/// The same fault at each of these percents of its line, with the breakers at both ends closed.
+[[nodiscard]] Outcome<std::vector<shortcircuit::FaultResult>> solve_along(const NetworkModel& net, const FaultSetup& setup, const std::vector<Real>& percents);
+
 /// A contingency or a pair's case as one that can be run by itself, with the same number and name.
 [[nodiscard]] PowerFlowCase as_case(const CaseStudy& study, const Contingency& contingency);
 [[nodiscard]] FaultCase as_case(const PairCase& of_pair);

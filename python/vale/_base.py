@@ -629,13 +629,14 @@ class RelayBase(Equipment):
         self.study._core.rule_out_coverage(self.id, self.study._refs(outages), None)
         self.study._changed()
 
-    def plot_reach(self, fault: Fault | None = None, *, blinders: bool = False) -> Any:
+    def plot_reach(self, fault: Fault | None = None, *, blinders: bool = False, trajectory: bool = False) -> Any:
         """Plot its distance zones on the R-X plane in primary ohms, with what it sees of a fault. Returns the matplotlib axes.
 
-        With blinders, zones that are blocked for load are drawn whole, with their blinders or load area."""
+        With blinders, zones that are blocked for load are drawn whole, with their blinders or load area.
+        With trajectory, a faint line shows what it measures while the fault moves along its line, marked every 10 %."""
         from . import _plots
 
-        return _plots.reach(self, fault, blinders)
+        return _plots.reach(self, fault, blinders, trajectory)
 
     @classmethod
     def _stored(cls, study: Study, name: str, value: Any) -> dict[str, Any]:
@@ -826,6 +827,20 @@ class DistanceZoneBase(RelayElement):
     def outline(self, *, whole: bool = False) -> list[complex]:
         """Corners of the zone on the R-X plane, in primary ohms. Without what is blocked for load, unless you ask for the whole zone."""
         return self.relay.study._core.zone_outline(self.relay.id, self._name, whole)
+
+    def trajectory(self, fault: Fault) -> list[tuple[float, complex]]:
+        """What it measures while this fault moves along its line: (percent of the line, primary ohms), from 1 % to 99 %.
+
+        Percents count from the relay, or from the near end of a line beyond. It follows the loop that the zone measures for the
+        fault itself. Places where the relay has less current than the zone needs are left out. Empty if the zone measures nothing."""
+        return [point for piece in self._trajectory(fault) for point in piece]
+
+    def _trajectory(self, fault: Fault) -> list[list[tuple[float, complex]]]:
+        study, asked = self.relay.study, fault._asked
+        if asked is None or asked.study is not study or asked.fault is None:
+            raise StudyError("The fault should come from fault() of the same study.")
+        loop = next((e.loop for e in fault.relays[self.relay].elements if e.element == self._name and e.ohms is not None), "")
+        return study._core.trajectory(asked.conditions, asked.fault, asked.from_power_flow, asked.inverters, self.relay.id, self._name, loop)
 
     def load_limits(self) -> list[list[complex]]:
         """Its blinders, or the edges of its load area, as lines on the R-X plane in primary ohms. Empty if nothing blocks load."""

@@ -775,6 +775,23 @@ class Relays(unittest.TestCase):
             with self.subTest(wrong), self.assertRaises(vale.StudyError):
                 zone.update(**wrong)
 
+    def test_trajectory(self):
+        zone = self.relay.zones["Z1P"]
+        for type, r_ohm in (("3LG", 0), ("LL", 0), ("LL", 2)):
+            path = dict(zone.trajectory(self.study.fault(self.line.point(50), type, r_ohm=r_ohm)))
+            self.assertEqual((min(path), max(path)), (1, 99))
+            for percent in (10, 80):  # the same as faults solved one by one
+                seen = self.study.fault(self.line.point(percent), type, r_ohm=r_ohm).relays[self.relay]["Z1P"]
+                self.assertAlmostEqual(path[percent], seen.ohms, 6)
+        ground = self.study.fault(self.line.point(50), "1LG")
+        self.assertAlmostEqual(dict(self.relay.zones["Z1G"].trajectory(ground))[50], ground.relays[self.relay]["Z1G"].ohms, 6)
+        with self.assertRaises(vale.StudyError):
+            zone.trajectory(self.study.fault(self.relay.bus))
+        # It stops where the relay has less current than the zone needs.
+        amps = self.study.fault(self.line.point(62)).relays[self.relay].current.highest
+        zone.min_current_pct = 100 * amps / zone.ct_primary_amps
+        self.assertEqual(max(zone.trajectory(self.study.fault(self.line.point(50))))[0], 60)
+
     def test_what_relays_see(self):
         """A bolted three-phase fault on a line: the relay sees the line's own impedance up to it."""
         self.line.b1_pu = 0  # charging current would change it a little
@@ -1465,6 +1482,8 @@ class Plots(unittest.TestCase):
         whole = relay.plot_reach(fault, blinders=True)
         self.assertEqual(whole.get_xlim(), reach.get_xlim())  # blinders go on without end and leave the axes alone
         self.assertEqual(len(whole.lines), len(reach.lines) + 1)
+        path = relay.plot_reach(fault, trajectory=True)
+        self.assertTrue({f"{p}%" for p in range(10, 100, 10)} <= {t.get_text() for t in path.texts})
         self.assertIn("out of reach", relay.plot_reach(study.fault(study.lines[4].point(90), outages=[study.lines[1]])).get_title("left"))
         new = study.relays.add(study.lines[4], "from")
         new.overcurrent.add("51", ct_primary_amps=600)

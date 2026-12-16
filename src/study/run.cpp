@@ -1,5 +1,7 @@
 #include <vale/study/run.hpp>
 
+#include <vale/core/parallel.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -208,8 +210,12 @@ Outcome<powerflow::PowerFlowResult> solve(NetworkModel net, const FlowSetup& set
     return out;
 }
 
-Outcome<shortcircuit::FaultResult> solve(const NetworkModel& net, const FaultSetup& setup) {
-    Outcome<shortcircuit::FaultResult> out;
+namespace {
+
+/// Solve the faults of `setup` that `solve_with` asks for, once everything they need is there.
+template <class Result, class F>
+Outcome<Result> solve_faults(const NetworkModel& net, const FaultSetup& setup, F solve_with) {
+    Outcome<Result> out;
     const Ref at = setup.at();
     if (!edit::exists(net, at)) {
         out.problem = "The faulted equipment is not in the study.";
@@ -241,10 +247,34 @@ Outcome<shortcircuit::FaultResult> solve(const NetworkModel& net, const FaultSet
         }
         options.pre_fault = shortcircuit::PreFaultCondition::PowerFlow;
     }
-    auto result = shortcircuit::ShortCircuitSolver::simulate_fault(solved ? *solved : net, spec_of(setup), options);
-    if (result.success) out.result = std::move(result);
-    else out.problem = "This fault could not be solved.";
+    out.result = solve_with(solved ? *solved : net, options);
+    if (!out.result) out.problem = "This fault could not be solved.";
     return out;
+}
+
+} // namespace
+
+Outcome<shortcircuit::FaultResult> solve(const NetworkModel& net, const FaultSetup& setup) {
+    return solve_faults<shortcircuit::FaultResult>(net, setup, [&](const NetworkModel& with, const auto& options) {
+        auto result = shortcircuit::ShortCircuitSolver::simulate_fault(with, spec_of(setup), options);
+        return result.success ? std::optional(std::move(result)) : std::nullopt;
+    });
+}
+
+Outcome<std::vector<shortcircuit::FaultResult>> solve_along(const NetworkModel& net, const FaultSetup& setup, const std::vector<Real>& percents) {
+    using Results = std::vector<shortcircuit::FaultResult>;
+    if (setup.where == shortcircuit::FaultLocationKind::Bus) return {std::nullopt, "This fault is not on a line.", {}};
+    return solve_faults<Results>(net, setup, [&](const NetworkModel& with, const auto& options) {
+        Results results(percents.size());
+        in_parallel(percents.size(), [&](std::size_t i) {
+            FaultSetup f = setup;
+            f.where = shortcircuit::FaultLocationKind::SlidingLine;
+            f.percent = percents[i];
+            results[i] = shortcircuit::ShortCircuitSolver::simulate_fault(with, spec_of(f), options);
+        });
+        const bool all = std::all_of(results.begin(), results.end(), [](const auto& r) { return r.success; });
+        return all ? std::optional(std::move(results)) : std::nullopt;
+    });
 }
 
 Outcome<powerflow::PowerFlowResult> run(const NetworkModel& net, const PowerFlowCase& c) {

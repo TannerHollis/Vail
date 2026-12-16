@@ -49,6 +49,7 @@ set(VALE_CORE_SOURCES
     src/study/results.cpp
     src/study/run.cpp
     src/study/search_common.cpp
+    src/study/trajectory.cpp
 )
 
 add_library(vale_core STATIC ${VALE_CORE_SOURCES})

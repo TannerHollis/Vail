@@ -620,6 +620,16 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
             const Real max_i_pri = std::max({std::abs(i_pri_a[0]), std::abs(i_pri_a[1]), std::abs(i_pri_a[2])});
 
             for (std::size_t p = 0; p < 3; ++p) {
+                const Complex i_comp = i_pri_a[p] + 3.0 * dz.k0_factor * i0_pri_a + 3.0 * dz.k0m_factor * i0_par_pri_a;
+                const bool phases = dz.loop_type == DistanceLoopType::Phase21P;
+                const bool enough = std::abs(i_pri_a[p]) >= least_amps && (!phases || std::abs(i_pri_a[(p + 1) % 3]) >= least_amps);
+                op.loops_pri_ohms[p] = !enough                   ? Complex{1e6, 1e6}
+                                       : phases                  ? ev.z_phase_loops_pri_ohms[p]
+                                       : std::abs(i_comp) > 1e-3 ? v_pri_v[p] / i_comp
+                                                                 : Complex{1e6, 1e6};
+            }
+
+            for (std::size_t p = 0; p < 3; ++p) {
                 if (!dir_32_ok) break;
                 if (std::abs(i_pri_a[p]) < least_amps) continue;
                 Complex z_loop_pri{1e6, 1e6};
@@ -632,16 +642,13 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
                     if (std::abs(i_pri_a[q]) < least_amps) continue;
                     // Faulted-phase supervision: both phases p and q must carry significant fault current
                     if (std::abs(i_pri_a[p]) >= 0.35 * max_i_pri && std::abs(i_pri_a[q]) >= 0.35 * max_i_pri) {
-                        z_loop_pri = ev.z_phase_loops_pri_ohms[p];
+                        z_loop_pri = op.loops_pri_ohms[p];
                     }
                     v_fault_loop = v_pri_v[p] - v_pri_v[q];
                     v_mem_loop = v_mem_v[p] - v_mem_v[q];
                     lbl = phase_names[p];
                 } else {
-                    const Complex i_comp = i_pri_a[p] + 3.0 * dz.k0_factor * i0_pri_a + 3.0 * dz.k0m_factor * i0_par_pri_a;
-                    if (std::abs(i_comp) > 1e-3 && std::abs(i_pri_a[p]) >= 0.35 * max_i_pri) {
-                        z_loop_pri = v_pri_v[p] / i_comp;
-                    }
+                    if (std::abs(i_pri_a[p]) >= 0.35 * max_i_pri) z_loop_pri = op.loops_pri_ohms[p];
                     v_fault_loop = v_pri_v[p];
                     v_mem_loop = v_mem_v[p];
                     lbl = gnd_names[p];

@@ -57,6 +57,10 @@ operates while that one picks up: a zone with a fault detector, or an overcurren
 - The phase and ground zone with the same number share a color. Where they also have the same outline and delay, they are drawn as one.
 - For a check between zones, the Reach page shows both from the backup: its own line first, then the primary's. The fault is where
   each relay measures it. With infeed the backup measures it farther away than it is, so the two points come apart.
+- The path button on the Reach page draws a faint line through what the relay measures as the fault moves along its line, with a dot every
+  10 %. It is the same fault under the same conditions, solved again at each place, so it shows what infeed and fault resistance do.
+  Percents count from the relay, or from the near end of a line beyond. It follows the loops that are marked for the fault on screen. The
+  line stops where the relay has less current than the zone needs, and breaks where that current turns around.
 - Experimental: the button beside the blinders one draws such a check as the lines lie. The primary relay is at the origin, with its line and
   zone as usual. The backup's line runs up to the origin from behind at its own angle, its zone starts at the backup, and the fault it
   measures moves with it. A backup at the far end of the primary's own line, or on another line from the same bus, looks the other way, so

@@ -4,6 +4,7 @@
 #include "relay_view.hpp"
 
 #include <vale/study/pairs.hpp>
+#include <vale/study/trajectory.hpp>
 
 #include <map>
 #include <set>
@@ -33,7 +34,7 @@ public:
     /// Follow the document after a change.
     void set_study(const Document& doc, const shortcircuit::FaultResult* fault, Document::Change change);
     /// Null when there is no fault on screen.
-    void set_fault(const shortcircuit::FaultResult* fault);
+    void set_fault(const shortcircuit::FaultResult* fault, const study::FaultCase* asked);
     /// The line or transformer selected on the diagram, if any.
     void set_branch(const std::optional<Ref>& branch) { branch_ = branch; }
 
@@ -88,6 +89,8 @@ private:
     };
     /// Nothing if their lines do not meet.
     [[nodiscard]] std::optional<Place> place_of_backup() const;
+    /// Solve the fault along its line if that is wanted and has not been done.
+    void slide_fault();
     void add_zones(ReachPlot::Contents& c, const protection::RelayGroup& rg, const std::string& only, Complex offset, Real scale, int slot, QStringList& operating);
     void update_order();
     void update_fault_table();
@@ -109,6 +112,10 @@ private:
     std::map<Ref, Real> damage_amps_;               // in the fault on screen
     std::set<Ref> damage_shown_;
     std::set<RelayRef> zones_hidden_;
+    std::optional<study::FaultCase> fault_; // on screen
+    std::optional<study::FaultCase> slid_;  // what steps_ are for, wherever it is on the line
+    std::vector<study::FaultStep> steps_;
+    bool from_first_bus_{true};             // how their percents count
 
     QTabBar* tabs_;
     QStackedWidget* pages_;
@@ -126,6 +133,7 @@ private:
     QToolButton* cursors_;
     QToolButton* blinders_;
     QToolButton* layout_; // experimental
+    QToolButton* path_;
     QToolButton* copy_;
     QToolButton* save_;
 };

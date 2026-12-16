@@ -287,11 +287,13 @@ def _branch_amps(branch: Any, kv: float, fault: Fault | None) -> float | None:
                for amps in (end.a, end.b, end.c))
 
 
-def reach(relay: Any, fault: Fault | None, blinders: bool = False) -> Any:
+def reach(relay: Any, fault: Fault | None, blinders: bool = False, trajectory: bool = False) -> Any:
     zones = [(z, z.outline(whole=blinders)) for z in relay.zones if z.enabled]
     zones = [(z, outline) for z, outline in zones if outline]
     if not zones:
         raise StudyError(f"{relay} has no distance zones with a reach.")
+    if trajectory and fault is None:
+        raise StudyError("A trajectory needs a fault on a line.")
     plt = _pyplot()
     with plt.rc_context(_STYLE):
         _, ax = plt.subplots(figsize=(8.2, 6.4))
@@ -322,6 +324,18 @@ def reach(relay: Any, fault: Fault | None, blinders: bool = False) -> Any:
         for z1, names in loops.items():
             ax.plot([z1.real], [z1.imag], linestyle="", marker="X", markersize=9, color=_BAD, markeredgecolor="white", zorder=6)
             ax.annotate(", ".join(names), (z1.real, z1.imag), xytext=(8, -3), textcoords="offset points", zorder=6)
+        drawn: list[list[tuple[float, complex]]] = []
+        for z, _ in zones if trajectory else ():
+            for piece in z._trajectory(fault):
+                if any(len(piece) == len(d) and all(abs(p[1] - q[1]) < 1e-3 * (1 + abs(q[1])) for p, q in zip(piece, d)) for d in drawn):
+                    continue  # phase and ground loops measure the same for a 3LG
+                drawn.append(piece)
+                ax.add_artist(plt.Line2D([p.real for _, p in piece], [p.imag for _, p in piece], color=_BAD, linewidth=1.2, alpha=0.6, zorder=5.5))
+                for percent, p in piece:
+                    if percent % 10 == 0:
+                        ax.add_artist(plt.Line2D([p.real], [p.imag], linestyle="", marker=".", markersize=6, color=_BAD, zorder=5.6))
+                        ax.annotate(f"{percent:.0f}%", (p.real, p.imag), xytext=(-6, 0), textcoords="offset points", ha="right", va="center",
+                                    fontsize=7, annotation_clip=True, zorder=5.6)
         ax.axhline(0, color="#b8b8b8", linewidth=1)
         ax.axvline(0, color="#b8b8b8", linewidth=1)
         ax.set_aspect("equal", adjustable="datalim")

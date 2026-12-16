@@ -2107,6 +2107,44 @@ private slots:
         }
     }
 
+    void the_path_of_a_fault() {
+        Coordination c;
+        auto& window = c.window.coordination_window();
+        auto* reach = window.findChild<ReachPlot*>();
+        auto* button = window.findChild<QToolButton*>("path");
+        c.panel->select({1, RelayRef::Part::Zone, "Z1P"});
+        QVERIFY(button->isEnabled() && reach->contents().paths.empty());
+        button->setChecked(true);
+        const auto point = [&](Real percent) {
+            for (const auto& path : reach->contents().paths) {
+                for (const auto& p : path.points) if (std::abs(p.percent - percent) < 1e-9) return p.ohms;
+            }
+            return Complex{};
+        };
+        const auto mark = [&] { return reach->contents().loops.at(0).ohms; };
+        QVERIFY(reach->contents().paths.size() >= 1);
+        QVERIFY(reach->contents().paths[0].points.front().percent > 0.0 && reach->contents().paths[0].points.back().percent < 100.0);
+        QVERIFY(std::abs(point(50.0) - mark()) < 1e-9); // the fault is at 50 %
+        const Complex at_30 = point(30.0);
+        emit c.scene->fault_requested({Kind::Line, 1}, 30.0); // the path stays, and the mark moves on it
+        QVERIFY(std::abs(point(30.0) - at_30) < 1e-9 && std::abs(at_30 - mark()) < 1e-9);
+
+        // The relay at the other end counts from its own end.
+        const auto& groups = c.doc().study().relay_groups;
+        const auto far = std::find_if(groups.begin(), groups.end(), [](const auto& g) { return g.branch_id == 1 && !g.is_transformer && !g.at_from_terminal; });
+        QVERIFY(far != groups.end());
+        c.panel->select({far->id, RelayRef::Part::Zone, far->distance_zones[0].id});
+        QVERIFY(std::abs(point(70.0) - mark()) < 1e-9);
+
+        // It needs a line.
+        emit c.scene->fault_requested({Kind::Bus, 2}, 50.0);
+        QVERIFY(!button->isEnabled() && reach->contents().paths.empty());
+        emit c.scene->fault_requested({Kind::Line, 1}, 50.0);
+        QVERIFY(button->isEnabled() && !reach->contents().paths.empty());
+        button->setChecked(false);
+        QVERIFY(reach->contents().paths.empty());
+    }
+
     /// The experimental view has the primary at the origin and puts the backup where its line leaves it.
     void a_check_drawn_as_the_lines_lie() {
         Coordination c;
