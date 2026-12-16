@@ -120,7 +120,8 @@ private:
     std::optional<Ref> branch_;
     std::optional<RelayRef> selected_;
     std::map<RelayRef, int> shown_; // curves on the chart, with their color slots
-    std::map<Ref, protection::DamageCurve> damage_; // of every branch with the data for one
+    std::map<Ref, protection::DamageCurve> damage_;       // of every branch with the data for one, without the system's impedance
+    std::map<Ref, protection::DamageCurve> damage_exact_; // of those on the chart, as they take fault solutions
     std::map<Ref, Real> damage_amps_;               // in the fault on screen
     std::set<Ref> damage_shown_;
     std::vector<protection::PairCheck> pairs_;

@@ -54,8 +54,9 @@ long it withstands it.
   when through faults are frequent, and always above 30 MVA. Where heat is the lower limit, that is used.
 - The dashed curve is for delta and grounded-wye transformers. A ground fault on the wye side shows only 58 % of its
   current on the delta side, so a relay there has to clear the dashed curve.
-- Z is the transformer's own. The system's impedance is not added, which would lower the mechanical part for large units.
-- The points were taken from published summaries of the standard, not from its text.
+- Up to 5 MVA, Z is the transformer's own. Above that the standard adds the system's. Vale solves a three-phase fault at each
+  side of the transformer and takes the larger current through it, so the curve changes with the network around it.
+- The points and rules were taken from published summaries of the standard, not from its text.
 
 **Conductors** follow ICEA P-32-382: all the heat of the fault stays in the metal. Use the aluminum area of a conductor with a
 steel core. Reclosing is not counted: the conductor heats again before it has cooled, so add the times of all shots together.

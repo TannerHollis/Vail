@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <exception>
 #include <numbers>
 
 namespace vale::protection {
@@ -12,6 +13,7 @@ namespace {
 // Points every category shares: multiple of the rated current, seconds.
 constexpr std::array<CurvePoint, 6> kThermal{{{2.0, 1800.0}, {3.0, 300.0}, {4.75, 60.0}, {6.3, 30.0}, {11.3, 10.0}, {25.0, 2.0}}};
 constexpr Real kThermalI2t = 1250.0; // beyond the last point
+constexpr Real kSystemCountsMva = 5.0; // above this, the system limits the largest current too
 
 /// Straight between points on log-log axes.
 Real between(const CurvePoint& a, const CurvePoint& b, Real amps) {
@@ -35,14 +37,16 @@ bool is_delta(WindingConnection c) { return c == WindingConnection::DeltaLagging
 
 } // namespace
 
-std::vector<CurvePoint> transformer_damage(Real self_cooled_mva, Real impedance_pu, bool frequent_faults) {
+std::vector<CurvePoint> transformer_damage(Real self_cooled_mva, Real impedance_pu, bool frequent_faults, std::optional<Real> largest) {
     if (!(self_cooled_mva >= 0.015) || !(impedance_pu > 0.0)) return {};
-    const Real most = 1.0 / impedance_pu;
+    Real most = 1.0 / impedance_pu;
+    // A system too weak to reach the curve at all leaves the transformer's own limit.
+    if (largest && self_cooled_mva > kSystemCountsMva && *largest > kThermal.front().amps) most = std::min(most, *largest);
     if (most <= kThermal.front().amps) return {};
 
     // Mechanical damage counts from this share of the largest current. Category I has no such part, and category IV always.
     Real mechanical_from = most;
-    if (self_cooled_mva > 30.0 || (self_cooled_mva > 5.0 && frequent_faults)) mechanical_from = 0.5 * most;
+    if (self_cooled_mva > 30.0 || (self_cooled_mva > kSystemCountsMva && frequent_faults)) mechanical_from = 0.5 * most;
     else if (self_cooled_mva > 0.5 && frequent_faults) mechanical_from = 0.7 * most;
 
     std::vector<CurvePoint> points;
@@ -74,16 +78,35 @@ std::vector<CurvePoint> conductor_damage(ConductorMetal metal, Real kcmil, int p
     return {{one_second / std::sqrt(10.0), 10.0}, {one_second * 10.0, 0.01}};
 }
 
-std::optional<DamageCurve> damage_curve(const NetworkModel& net, int branch_id, bool is_transformer) {
+std::optional<Real> through_fault_amps(const NetworkModel& net, int transformer_id) {
+    const auto* x = find_id(net.transformers_2w(), transformer_id);
+    if (!x || !x->in_service) return std::nullopt;
+    Real most = 0.0;
+    for (const int bus : {x->bus_primary, x->bus_secondary}) {
+        try {
+            const auto fault = shortcircuit::ShortCircuitSolver::simulate_fault(net, shortcircuit::FaultSpec::bus_fault(bus, shortcircuit::FaultType::LLLG));
+            if (fault.success) most = std::max(most, branch_fault_amps(net, fault, transformer_id, true).value_or(0.0));
+        } catch (const std::exception&) {
+            // Data is missing elsewhere in the study, which Model Check reports.
+        }
+    }
+    return most > 0.0 && std::isfinite(most) ? std::optional(most) : std::nullopt;
+}
+
+std::optional<DamageCurve> damage_curve(const NetworkModel& net, int branch_id, bool is_transformer, bool with_system) {
     DamageCurve out;
     if (is_transformer) {
         const auto* x = find_id(net.transformers_2w(), branch_id);
         const Bus* bus = x ? find_id(net.buses(), x->bus_primary) : nullptr;
         if (!bus || !(bus->base_kv > 0.0)) return std::nullopt;
         const Real impedance = std::abs(Complex{x->r1_pu, x->x1_pu}) * x->self_cooled_mva / net.base_mva();
-        out.points = transformer_damage(x->self_cooled_mva, impedance, x->frequent_faults);
-        out.base_kv = bus->base_kv;
         const Real rated = x->self_cooled_mva * 1000.0 / (std::numbers::sqrt3 * bus->base_kv);
+        std::optional<Real> largest;
+        if (with_system && x->self_cooled_mva > kSystemCountsMva) {
+            if (const auto amps = through_fault_amps(net, branch_id)) largest = *amps / rated;
+        }
+        out.points = transformer_damage(x->self_cooled_mva, impedance, x->frequent_faults, largest);
+        out.base_kv = bus->base_kv;
         for (auto& p : out.points) p.amps *= rated;
         if ((is_delta(x->conn_primary) && x->conn_secondary == WindingConnection::WyeGrounded) ||
             (is_delta(x->conn_secondary) && x->conn_primary == WindingConnection::WyeGrounded)) {

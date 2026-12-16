@@ -278,8 +278,22 @@ void damage() {
     const auto curve = damage_curve(net, x.id, true);
     const Real kv = net.bus_by_id(x.bus_primary).base_kv;
     VALE_CHECK(curve && curve->base_kv == kv);
-    // The largest current is what an unlimited source drives through the impedance, whatever the base.
-    VALE_CHECK_NEAR(curve->points.back().amps, net.base_mva() * 1000.0 / (std::sqrt(3.0) * kv) / std::abs(Complex{x.r1_pu, x.x1_pu}), 1e-6);
+    // Above 5 MVA the curve ends at the largest current in this network. Below that, at what an unlimited source would drive.
+    const Real unlimited = net.base_mva() * 1000.0 / (std::sqrt(3.0) * kv) / std::abs(Complex{x.r1_pu, x.x1_pu});
+    const auto through = through_fault_amps(net, x.id);
+    VALE_CHECK(through && *through < unlimited);
+    VALE_CHECK_NEAR(curve->points.back().amps, *through, 1e-6);
+    VALE_CHECK_NEAR(damage_curve(net, x.id, true, false)->points.back().amps, unlimited, 1e-6);
+    // Counting the system never allows more time.
+    for (const Real amps : {0.3 * *through, 0.5 * *through, 0.8 * *through, *through}) {
+        const auto strict = damage_time_sec(*curve, amps), loose = damage_time_sec(*damage_curve(net, x.id, true, false), amps);
+        VALE_CHECK(!loose || (strict && *strict <= *loose + 1e-9));
+    }
+    VALE_CHECK(transformer_damage(1.0, 0.06, true, 5.0).back().amps == 1.0 / 0.06);  // category II: the transformer alone
+    VALE_CHECK(transformer_damage(10.0, 0.08, true, 1.5).back().amps == 1.0 / 0.08); // too weak a system to matter
+    x.in_service = false;
+    VALE_CHECK(!through_fault_amps(net, x.id) && damage_curve(net, x.id, true));
+    x.in_service = true;
     const auto fault = shortcircuit::ShortCircuitSolver::simulate_fault(net, FaultSpec::bus_fault(x.bus_secondary, FaultType::LLLG));
     for (const auto& b : fault.branch_contributions) {
         if (!b.is_transformer || b.branch_id != x.id) continue;

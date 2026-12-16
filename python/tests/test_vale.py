@@ -320,11 +320,15 @@ class Relays(unittest.TestCase):
         self.assertAlmostEqual(line.damage_time(500_000 * math.sqrt(0.0297 * math.log10(484 / 324))), 1)
         line.conductors_per_phase = 2
         self.assertAlmostEqual(line.damage_time(1_000_000 * math.sqrt(0.0297 * math.log10(484 / 324))), 1)
+        x.self_cooled_mva = 4  # up to 5 MVA, only the transformer limits the current
+        self.assertAlmostEqual(x.damage_points()[-1][0], 100_000 / math.sqrt(3) / x.bus_primary.base_kv / abs(complex(x.r1_pu, x.x1_pu)))
         x.self_cooled_mva = 100
-        most, seconds = x.damage_points()[-1]
-        self.assertAlmostEqual(most, 100_000 / math.sqrt(3) / x.bus_primary.base_kv / abs(complex(x.r1_pu, x.x1_pu)))
+        simple = radial()  # source 0.1 and transformer 0.1 per unit: five times the base current, by hand
+        unit = simple.transformers.add("SOURCE", simple.buses.add(13.8), r1_pu=0.0, x1_pu=0.1, x0_pu=0.1, self_cooled_mva=50)
+        most, seconds = unit.damage_points()[-1]
+        self.assertAlmostEqual(most, 5 * 100_000 / math.sqrt(3) / 138, 3)
         self.assertEqual(seconds, 2)
-        self.assertAlmostEqual(x.damage_time(most / 2), 8)
+        self.assertAlmostEqual(unit.damage_time(most / 2), 8)
         self.assertIsNone(x.damage_time(1))
         again = vale.from_text(study._core.to_text())
         self.assertEqual(again.lines[1].damage_points(), line.damage_points())

@@ -181,13 +181,16 @@ class BranchBase(Equipment):
         """How long it withstands current, as (amps, seconds). Amps are at the voltage of the line, or of the primary bus of a transformer.
 
         Transformers follow the IEEE C57.109 curve for liquid-immersed units, conductors ICEA P-32-382.
+        Above 5 MVA the largest current through a transformer is taken from faults at both sides, so it depends on the network.
         """
         return self._damage()[0]
 
     def damage_time(self, amps: float) -> float | None:
         """Seconds it withstands this current, or None if the curve does not reach down to it. Amps as in damage_points()."""
-        self._damage()  # for its message if the data is missing
-        return self.study._core.damage_time(self.id, self.kind == "transformer", amps)
+        time = self.study._core.damage_time(self.id, self.kind == "transformer", amps)
+        if time is None:
+            self._damage()  # for its message if the data is missing
+        return time
 
 
 class LineBase(BranchBase):

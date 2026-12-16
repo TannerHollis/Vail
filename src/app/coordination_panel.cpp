@@ -410,6 +410,7 @@ void CoordinationPanel::set_study(const Document& doc, const shortcircuit::Fault
     study_ = doc.shared_study();
     if (change == Document::Change::Drawing || change == Document::Change::Cases) return; // nothing here depends on those
     const Study& study = *study_;
+    const bool new_network = change == Document::Change::Network || opened_ != doc.opened();
     if (opened_ != doc.opened()) {
         opened_ = doc.opened();
         shown_.clear();
@@ -435,12 +436,15 @@ void CoordinationPanel::set_study(const Document& doc, const shortcircuit::Fault
     fill_pairs();
     pairs_note_->setText(had_pairs ? tr("The study has changed. Check again.")
                                    : tr("Places faults along every line and compares each relay with those that back it up."));
-    damage_.clear();
-    const auto add_damage = [&](Ref branch) {
-        if (auto curve = protection::damage_curve(study.network, branch.id, branch.kind == Kind::Transformer2W)) damage_.emplace(branch, std::move(*curve));
-    };
-    for (const auto& x : study.network.transformers_2w()) add_damage({Kind::Transformer2W, x.id});
-    for (const auto& l : study.network.lines()) add_damage({Kind::Line, l.id});
+    if (new_network) {
+        damage_.clear();
+        damage_exact_.clear();
+        const auto add_damage = [&](Ref branch) {
+            if (auto curve = protection::damage_curve(study.network, branch.id, branch.kind == Kind::Transformer2W, false)) damage_.emplace(branch, std::move(*curve));
+        };
+        for (const auto& x : study.network.transformers_2w()) add_damage({Kind::Transformer2W, x.id});
+        for (const auto& l : study.network.lines()) add_damage({Kind::Line, l.id});
+    }
     fill_voltages();
     fill_tree();
     set_fault(fault);
@@ -733,8 +737,12 @@ void CoordinationPanel::update_plots() {
     std::sort(curves.begin(), curves.end(), [](const Curve& a, const Curve& b) { return a.slot < b.slot; });
     std::vector<DamageLine> damage;
     for (const Ref& branch : damage_shown_) {
-        const auto found = damage_.find(branch);
-        if (found == damage_.end() || kv <= 0.0) continue;
+        if (!damage_.contains(branch) || kv <= 0.0) continue;
+        auto found = damage_exact_.find(branch);
+        if (found == damage_exact_.end()) {
+            auto curve = protection::damage_curve(study_->network, branch.id, branch.kind == Kind::Transformer2W);
+            found = damage_exact_.emplace(branch, curve ? std::move(*curve) : damage_.at(branch)).first;
+        }
         const Real scale = found->second.base_kv / kv;
         DamageLine d{branch, equipment_name(study_->network, branch), found->second.points, found->second.ground_shift.value_or(0.0)};
         for (auto& p : d.points) p.amps *= scale;
