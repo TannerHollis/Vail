@@ -32,6 +32,7 @@ import vale
 from vale import _live
 from vale._core import StudyError
 
+_BACKEND = "module://vale._window_backend"
 _HERE = os.path.normcase(os.path.abspath(__file__))
 _PACKAGE = os.path.normcase(os.path.dirname(os.path.abspath(__file__)) + os.sep)
 
@@ -197,6 +198,7 @@ class Host:
             self._pipe.running = True
             try:
                 self._execute(code, name, "\n" * (request.get("first_line", 1) - 1), script)
+                self._figures(show=True)
             finally:
                 # Changes made before an error are kept, as one undo step.
                 if self._study:
@@ -212,6 +214,7 @@ class Host:
             status = "error"
             line = self._report(e, name)
         self._pipe.running = False
+        self._figures(show=False)
         for stream in (sys.stdout, sys.stderr):
             try:
                 stream.flush()
@@ -219,6 +222,13 @@ class Host:
                 pass  # the script may have replaced or closed them
         Output.send_all()
         self._pipe.send({"do": "done", "status": status, "line": line, "revision": self._study._revision if self._study else -1})
+
+    @staticmethod
+    def _figures(show: bool) -> None:
+        """Show the figures that plt.show() has not, or drop them after an error so the next script does not show them."""
+        plt = sys.modules.get("matplotlib.pyplot")
+        if plt and plt.get_fignums() and plt.get_backend() == _BACKEND:
+            plt.show() if show else plt.close("all")
 
     def _execute(self, code: str, name: str, padding: str, script: bool) -> None:
         tree = ast.parse(padding + code, name)
@@ -265,6 +275,7 @@ def main() -> None:
     Output._pipe = pipe
     sys.stdout, sys.stderr = Output(False), Output(True)
     builtins.input = _no_input
+    os.environ["MPLBACKEND"] = _BACKEND  # only read if a script uses matplotlib
 
     def interrupt(*_: Any) -> None:
         if pipe.running:

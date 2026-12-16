@@ -217,7 +217,8 @@ class Study:
             branches[kind, id] = BranchFlow(kind, id, names[kind][id], (start, end), loading if rated[kind][id] > 0.0 else None)
         for id, *ends in raw["transformers3"]:
             branches["transformer3", id] = BranchFlow("transformer3", id, names["transformer3"][id], tuple(ends), None)
-        buses = {("bus", row[0]): BusFlow("bus", row[0], names["bus"][row[0]], *row[1:]) for row in raw["buses"]}
+        low, high = (dict(zip(self._core.ids("bus"), self._core.column("bus", c))) for c in ("v_min_pu", "v_max_pu"))
+        buses = {("bus", id): BusFlow("bus", id, names["bus"][id], *row, low[id], high[id]) for id, *row in raw["buses"]}
         return PowerFlow(*raw["summary"], Results("bus", ("bus",), buses), Results("branch", tuple(_BRANCH_ENDS), branches),
                          _asked=Asked(self, self._edits, conditions))
 

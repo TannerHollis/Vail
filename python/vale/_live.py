@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from contextlib import contextmanager
 from typing import Any, Callable, Iterator, Literal
@@ -11,11 +12,26 @@ from ._base import CaseBase, Equipment, LinePoint
 from ._core import StudyError
 from ._study import Study
 from .results import FaultPoint, PowerFlow
+from .table import Table
 
 _KINDS = ("bus", "line", "transformer", "transformer3", "generator", "inverter", "load", "shunt")  # numbered as in C++
 
 Ask = Callable[..., "dict[str, Any]"]
 """Ask the window to do something and wait for its answer."""
+
+
+_MOST_ROWS = 100_000  # in the window
+
+
+def _plain(value: Any) -> Any:
+    """A table cell as the window can take it."""
+    if hasattr(value, "item"):  # a numpy number
+        value = value.item()
+    if value is None or isinstance(value, (bool, str)):
+        return value
+    if isinstance(value, float) and math.isfinite(value) or isinstance(value, int) and abs(value) < 2**53:
+        return value
+    return str(value)
 
 
 class _Refused(StudyError):
@@ -123,6 +139,12 @@ class View:
             values["base"] = self._study._revision  # only now, because sending changes raises it
         return self._ask(do, **values)
 
+    def _ask_window(self, do: str, **values: Any) -> dict[str, Any]:
+        """A request that has nothing to do with the study."""
+        if self._ask is None:
+            raise StudyError("There is no window here. vale.view works in scripts run from the Vale window.")
+        return self._ask(do, **values)
+
     def _refs(self, items: tuple[Any, ...]) -> list[list[int]]:
         refs = []
         for item in items:
@@ -159,15 +181,33 @@ class View:
             raise StudyError('how should be "beside", "below" or None.')
         self._request("split", how=how or "")
 
-    def show(self, result: PowerFlow | FaultPoint | CaseBase) -> None:
-        """Show a power flow, a fault, one fault of a sweep, or a saved case on the diagram."""
+    def show(self, result: PowerFlow | FaultPoint | CaseBase | Table | Any, name: str | None = None) -> None:
+        """Show a result in the window.
+
+        A power flow, a fault, one fault of a sweep or a saved case goes on the diagram.
+        A table or a matplotlib figure goes in the Results panel, in a tab with this name.
+        """
+        if isinstance(result, Table):
+            if len(result) > _MOST_ROWS:
+                raise StudyError(f"This table has {len(result)} rows, and the window shows up to {_MOST_ROWS}. Save it with to_csv().")
+            self._ask_window("table", name=name or "Table", columns=[str(c) for c in result.columns],
+                             rows=[[_plain(v) for v in row] for row in result.rows])
+            return
+        figure = result if hasattr(result, "savefig") else getattr(result, "figure", None)
+        if hasattr(figure, "savefig"):
+            from . import _window_backend
+
+            _window_backend.send(figure, name)
+            return
+        if name is not None:
+            raise StudyError("Only tables and figures take a name.")
         if isinstance(result, CaseBase):
             if self._study is None or result.study is not self._study:
                 raise StudyError("This case belongs to another study. The diagram shows vale.study.")
             self._request("show case", same_study=True, kind=result.kind, case=result.id)
             return
         if not isinstance(result, (PowerFlow, FaultPoint)):
-            raise StudyError("show() takes a power flow, a fault or a saved case.")
+            raise StudyError("show() takes a power flow, a fault, a saved case, a table or a figure.")
         if isinstance(result, PowerFlow) and not result.converged:
             raise StudyError("This power flow has no solution to show.")
         asked = result._asked

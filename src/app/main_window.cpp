@@ -37,7 +37,7 @@ namespace vale::app {
 namespace {
 
 constexpr int kMaxRecent = 8;
-constexpr int kLayoutVersion = 2; // raise when panels are added, so an older saved layout does not misplace them
+constexpr int kLayoutVersion = 3; // raise when panels are added, so an older saved layout does not misplace them
 const char* kFilter = QT_TRANSLATE_NOOP("MainWindow", "Vale studies (*.json)");
 
 /// Call f with the list of one kind of case.
@@ -220,7 +220,10 @@ void MainWindow::build_panels() {
         inspector_->setCurrentWidget(fault_panel_);
         run_fault();
     });
-    for (QDockWidget* d : {issues_dock_, levels_dock_, scripts_dock_, output_dock_}) d->hide();
+    results_ = new ResultsPanel;
+    results_dock_ = dock(tr("Results"), "results", results_, Qt::BottomDockWidgetArea);
+    splitDockWidget(issues_dock_, results_dock_, Qt::Horizontal);
+    for (QDockWidget* d : {issues_dock_, levels_dock_, scripts_dock_, output_dock_, results_dock_}) d->hide();
     resizeDocks({equipment_dock_, scripts_dock_, inspector_dock_}, {230, 520, 320}, Qt::Horizontal);
     resizeDocks({levels_dock_}, {230}, Qt::Vertical);
     resizeDocks({equipment_dock_, cases_dock_}, {540, 240}, Qt::Vertical);
@@ -360,7 +363,7 @@ void MainWindow::build_actions() {
     connect(split_, &SplitView::split_changed, one, [this, one] { one->setEnabled(split_->is_split()); });
     view->addSeparator();
     QMenu* panels = view->addMenu(tr("&Panels"));
-    for (QDockWidget* d : {equipment_dock_, cases_dock_, inspector_dock_, scripts_dock_, output_dock_, issues_dock_, levels_dock_}) panels->addAction(d->toggleViewAction());
+    for (QDockWidget* d : {equipment_dock_, cases_dock_, inspector_dock_, scripts_dock_, output_dock_, results_dock_, issues_dock_, levels_dock_}) panels->addAction(d->toggleViewAction());
     panels->addSeparator();
     add(panels, tr("&Reset Layout"), {}, [this] { restoreState(default_layout_, kLayoutVersion); });
     QMenu* themes = view->addMenu(tr("T&heme"));
@@ -918,6 +921,7 @@ void MainWindow::build_script_actions() {
     connect(output_, &OutputPanel::location_chosen, this, &MainWindow::show_script);
     connect(host_, &ScriptHost::started, this, [this] {
         script_time_.start();
+        results_->begin_run();
         update_script_actions();
         statusBar()->showMessage(tr("Running..."));
     });
@@ -1070,6 +1074,22 @@ QJsonObject MainWindow::answer_script(const QJsonObject& request) {
             doc_.commit(request["name"].toString(), std::move(edited), same_model ? Document::Change::Cases : Document::Change::Network);
         }
         return {{"revision", doc_.revision()}};
+    }
+    if (what == "plot" || what == "table") {
+        const QString name = request["name"].toString();
+        if (what == "plot") {
+            results_->show_plot(name, QByteArray::fromBase64(request["png"].toString().toLatin1()),
+                                QByteArray::fromBase64(request["svg"].toString().toLatin1()));
+        } else {
+            results_->show_table(name, request["columns"].toVariant().toStringList(), request["rows"].toArray());
+        }
+        if (results_dock_->isHidden()) { // not just behind another tab
+            results_dock_->show();
+            // A panel that was hidden comes back as small as it can be.
+            if (!results_dock_->isFloating()) resizeDocks({results_dock_}, {std::max(results_dock_->height(), height() * 45 / 100)}, Qt::Vertical);
+        }
+        results_dock_->raise();
+        return {};
     }
     if (request.contains("base") && request["base"].toInt() != doc_.revision()) {
         throw std::runtime_error("The study was changed in the window while the script was running. Run the script again.");

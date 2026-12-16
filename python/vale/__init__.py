@@ -13,7 +13,7 @@ Names carry their units, and phasors are ordinary complex numbers.
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Mapping
 
 from . import _core
 from ._base import Collection, Equipment, LinePoint
@@ -25,7 +25,7 @@ from ._live import View, view
 from ._study import Problem, Study
 from .table import Table
 
-__all__ = ["open", "new", "sample", "from_text", "Study", "StudyError", "Problem", "Table", "PowerFlow", "Fault", "FaultPoint", "Sweep",
+__all__ = ["open", "new", "sample", "from_text", "to_excel", "Study", "StudyError", "Problem", "Table", "PowerFlow", "Fault", "FaultPoint", "Sweep",
            "Phasors", "angle", "polar", "LinePoint", "Equipment", "Collection", "Bus", "Line", "Transformer", "Transformer3",
            "Generator", "Inverter", "Load", "Shunt", "MutualCoupling", "Substation",
            "PowerFlowCase", "FaultCase", "View", "view"]
@@ -57,6 +57,13 @@ def new(base_mva: float = 100.0, frequency_hz: float = 60.0) -> Study:
 def sample(name: Literal["6-bus", "14-bus"] = "6-bus") -> Study:
     """One of the sample studies."""
     return Study(_core.Study(name))
+
+
+def to_excel(path: str | os.PathLike[str], sheets: Mapping[str, Table]) -> None:
+    """Save tables as one Excel workbook, a sheet each: vale.to_excel("north.xlsx", {"Buses": flow.bus_table()})"""
+    from . import _xlsx
+
+    _xlsx.save(path, sheets)
 
 
 def from_text(text: str) -> Study:

@@ -54,6 +54,12 @@ class Table:
             writer.writerow(self.columns)
             writer.writerows(self.rows)
 
+    def to_excel(self, path: str | os.PathLike[str], sheet: str = "Sheet1") -> None:
+        """Save as an Excel workbook with one sheet. Use vale.to_excel() for several."""
+        from . import _xlsx
+
+        _xlsx.save(path, {sheet: self})
+
     def to_pandas(self) -> Any:
         """A pandas DataFrame. Needs pandas installed."""
         import pandas

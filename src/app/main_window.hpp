@@ -3,6 +3,7 @@
 #include "cases.hpp"
 #include "one_line_scene.hpp"
 #include "panels.hpp"
+#include "results_panel.hpp"
 #include "script_assist.hpp"
 #include "script_host.hpp"
 #include "scripts_panel.hpp"
@@ -98,8 +99,10 @@ private:
     AssistHost* assist_;
     ScriptsPanel* scripts_;
     OutputPanel* output_;
+    ResultsPanel* results_;
     QDockWidget* scripts_dock_;
     QDockWidget* output_dock_;
+    QDockWidget* results_dock_;
     PropertiesPanel* properties_panel_;
     FaultPanel* fault_panel_;
     FaultSummary* fault_levels_;

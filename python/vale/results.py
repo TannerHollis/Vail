@@ -8,7 +8,7 @@ from __future__ import annotations
 import cmath
 import math
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Generic, Iterator, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, Iterator, Literal, TypeVar
 
 from ._base import Equipment, LinePoint
 from ._core import StudyError
@@ -148,6 +148,10 @@ class BusFlow:
     """Real power used at the bus, MW."""
     load_mvar: float
     """Reactive power used at the bus, Mvar."""
+    v_min_pu: float
+    """Lowest acceptable voltage, per unit."""
+    v_max_pu: float
+    """Highest acceptable voltage, per unit."""
 
     @property
     def voltage(self) -> complex:
@@ -254,6 +258,19 @@ class PowerFlow:
         """One row per line and transformer."""
         names = ("kind", "id", "name", "mw", "mvar", "mva", "loading_pct", "losses_mw")
         return Table(names, ([getattr(b, n) for n in names] for b in self.branches))
+
+    def plot(self, what: Literal["voltages", "loading"] = "voltages") -> Any:
+        """Plot the bus voltages against their limits, or the most loaded lines and transformers.
+
+        Returns the matplotlib axes, to change or save: flow.plot().figure.savefig("voltages.png")
+        """
+        from . import _plots
+
+        if what not in ("voltages", "loading"):
+            raise StudyError('what should be "voltages" or "loading".')
+        if not self.converged:
+            raise StudyError("This power flow has no solution to plot.")
+        return _plots.voltages(self) if what == "voltages" else _plots.loading(self)
 
     def __repr__(self) -> str:
         if not self.converged:
@@ -424,6 +441,16 @@ class Sweep:
         return Table(("place", "percent", "type", "outage", "base_kv", "amps", "ground_amps", "ia", "ib", "ic", "i0", "i1", "i2", "x_over_r"),
                      ((p.place, p.percent, p.type, p.outage, p.base_kv, p.amps, p.ground_amps, *_sizes(p.current), p.x_over_r)
                       for p in self.points))
+
+    def plot(self, x: Literal["percent", "place"] | None = None,
+             y: Literal["amps", "ground_amps", "ia", "ib", "ic", "i0", "i1", "i2", "x_over_r"] = "amps") -> Any:
+        """Plot the faults: along the line if they are all on lines, or else one row for each place.
+
+        Returns the matplotlib axes, to change or save.
+        """
+        from . import _plots
+
+        return _plots.sweep(self, x, y)
 
     def __repr__(self) -> str:
         return f"<Sweep: {len(self)} faults>"

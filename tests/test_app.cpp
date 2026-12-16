@@ -5,6 +5,7 @@
 #include "../src/app/main_window.hpp"
 #include "../src/app/one_line_scene.hpp"
 #include "../src/app/panels.hpp"
+#include "../src/app/results_panel.hpp"
 #include "../src/app/script_assist.hpp"
 #include "../src/app/script_host.hpp"
 #include "../src/app/scripts_panel.hpp"
@@ -16,6 +17,7 @@
 #include <vale/study/run.hpp>
 
 #include <QAction>
+#include <QBuffer>
 #include <QComboBox>
 #include <QDialog>
 #include <QDockWidget>
@@ -32,6 +34,7 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QTableView>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextBlock>
@@ -929,6 +932,56 @@ private slots:
         QFile f(folder.filePath("a.py"));
         QVERIFY(f.open(QIODevice::ReadOnly));
         QCOMPARE(f.readAll(), QByteArray("y = 1\n"));
+    }
+
+    void results_from_scripts() {
+        if (!Scripts::python()) QSKIP("No Python to run scripts with");
+        Scripts s;
+        s.run("import vale\nt = vale.Table(('name', 'amps'), [('b, 1', 2.5), ('a', None), ('c', 1234.56789), ('d', 10)])\n"
+              "vale.view.show(t, 'Mine')\nvale.view.show(t, 'Mine')\n");
+        QCOMPARE(s.status, ScriptHost::Status::Finished);
+        auto* results = s.window.findChild<ResultsPanel*>();
+        QCOMPARE(results->names(), (QStringList{"Mine", "Mine"})); // two from one script are both kept
+        s.run("import vale\nvale.view.show(vale.Table(('name', 'amps'), [('b, 1', 2.5), ('a', None), ('c', 1234.56789), ('d', 10)]), 'Mine')\n");
+        QCOMPARE(results->names().size(), 2); // the next script replaces the first
+
+        auto* table = qobject_cast<TableView*>(results->current());
+        QVERIFY(table);
+        auto* view = table->findChild<QTableView*>();
+        const auto order = [&] {
+            QString all;
+            for (int r = 0; r < view->model()->rowCount(); ++r) all += view->model()->index(r, 0).data().toString().left(1);
+            return all;
+        };
+        QCOMPARE(order(), "bacd");
+        view->sortByColumn(1, Qt::AscendingOrder);
+        QCOMPARE(order(), "bdca"); // by number, and the empty one last
+        view->sortByColumn(1, Qt::DescendingOrder);
+        QCOMPARE(order(), "cdba");
+        QCOMPARE(view->model()->index(0, 1).data().toString(), "1234.6");
+        QCOMPARE(table->copied_text(), "name\tamps\nc\t1234.56789\nd\t10\nb, 1\t2.5\na\t\n");
+        QTemporaryDir folder;
+        table->set_filter("B,");
+        QCOMPARE(table->rows_shown(), 1);
+        table->save(folder.filePath("t.csv"));
+        QFile file(folder.filePath("t.csv"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray("\xEF\xBB\xBFname,amps\r\n\"b, 1\",2.5\r\n"));
+
+        QPixmap picture(400, 200);
+        picture.fill(Qt::red);
+        QByteArray png;
+        QBuffer buffer(&png);
+        QVERIFY(buffer.open(QIODevice::WriteOnly) && picture.save(&buffer, "PNG"));
+        results->show_plot("Red", png, "<svg/>");
+        auto* plot = qobject_cast<PlotView*>(results->current());
+        QVERIFY(plot && plot->fitted());
+        plot->zoom_by(2.0);
+        QVERIFY(!plot->fitted());
+        plot->zoom_by(0.01);
+        QVERIFY(plot->fitted());
+        plot->save(folder.filePath("p.svg"));
+        QCOMPARE(QFileInfo(folder.filePath("p.svg")).size(), 6);
     }
 
     void completion() {

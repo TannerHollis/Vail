@@ -1,6 +1,7 @@
 """Tests for the vale Python module. Run by ctest, or with the built package on PYTHONPATH."""
 
 import importlib.util
+import base64
 import json
 import math
 import subprocess
@@ -8,7 +9,9 @@ import sys
 import tempfile
 import threading
 import unittest
+import zipfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 import vale
 from vale import _core
@@ -396,6 +399,38 @@ for bad in (lambda: v.show(f), lambda: v.select(s.mutuals[1]), lambda: v.select(
         saved = next(m for m in self.window.asked if m["what"] == "show case")
         self.assertEqual((saved["kind"], saved["case"]), ("fault_case", 1))
 
+    def test_tables_go_to_the_window(self):
+        self.run_ok("vale.view.show(vale.Table(('a', 'b'), [(1, None), (float('nan'), 2**60)]), 'Mine')\nvale.view.show(vale.study.buses.table())")
+        mine, buses = self.window.asked
+        self.assertEqual((mine["name"], mine["columns"], mine["rows"]), ("Mine", ["a", "b"], [[1, None], ["nan", str(2**60)]]))
+        self.assertEqual(len(buses["rows"]), 6)
+
+    @unittest.skipUnless(importlib.util.find_spec("matplotlib"), "needs matplotlib")
+    def test_figures_go_to_the_window(self):
+        def sent():
+            names = [m["name"] for m in self.window.asked if m["what"] == "plot"]
+            self.window.asked.clear()
+            return names
+
+        self.run_ok("""
+import matplotlib.pyplot as plt
+plt.plot([1, 2]); plt.title("First"); plt.show()
+fig, ax = plt.subplots(); ax.plot([2, 1])
+vale.view.show(fig, "Second")
+plt.close(fig)
+vale.study.power_flow().plot()
+""")
+        picture = next(m for m in self.window.asked if m["what"] == "plot")
+        self.assertTrue(base64.b64decode(picture["png"]).startswith(b"\x89PNG"))
+        self.assertIn(b"<svg", base64.b64decode(picture["svg"]))
+        names = sent()
+        self.assertEqual(names[:2], ["First", "Second"])
+        self.assertTrue(names[2] == "Voltages" and len(names) == 3, names)
+        # A figure left by a script that failed does not turn up in the next one.
+        self.assertEqual(self.window.run("import matplotlib.pyplot as plt\nplt.plot([1])\n1/0")[0], "error")
+        self.run_ok("import matplotlib.pyplot as plt\nplt.plot([1, 2]); plt.title('Next')")
+        self.assertEqual(sent(), ["Next"])
+
     def test_save_leaves_the_file_name_to_the_window(self):
         self.assertEqual(self.run_ok("vale.study.loads[1].p_mw = 5\nvale.study.save()\nprint(vale.study.path)"), "renamed.json\n")
         self.assertEqual([m["what"] for m in self.window.asked], ["commit", "save"])
@@ -699,6 +734,66 @@ class Output(unittest.TestCase):
             self.assertIn(table.columns[0], str(table))
         self.assertIn("converged", repr(flow))
         self.assertIn("1LG", repr(fault))
+
+
+    def test_excel(self):
+        table = vale.Table(("name", "amps", "ok"), [("A & <b>\x01", 2.5, True), (None, float("inf"), 7)])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "out.xlsx"
+            vale.to_excel(path, {"One": table, "Two & three": table})
+            with zipfile.ZipFile(path) as book:
+                self.assertIsNone(book.testzip())
+                for name in book.namelist():
+                    ElementTree.fromstring(book.read(name))
+                sheet = ElementTree.fromstring(book.read("xl/worksheets/sheet2.xml"))
+                cells = {c.get("r"): "".join(c.itertext()) for c in sheet.iter() if c.tag.endswith("}c")}
+                self.assertIn("Two & three", [s.get("name") for s in ElementTree.fromstring(book.read("xl/workbook.xml")).iter()])
+            self.assertEqual(cells, {"A1": "name", "B1": "amps", "C1": "ok", "A2": "A & <b>", "B2": "2.5", "C2": "1", "B3": "inf", "C3": "7"})
+            for bad in ({}, {"a/b": table}, {"x" * 32: table}, {"One": table, "one": table}):
+                with self.assertRaises(vale.StudyError):
+                    vale.to_excel(path, bad)
+
+
+@unittest.skipUnless(importlib.util.find_spec("matplotlib"), "needs matplotlib")
+class Plots(unittest.TestCase):
+    def setUp(self):
+        import matplotlib
+
+        matplotlib.use("agg")
+        self.study = vale.sample("6-bus")
+
+    def tearDown(self):
+        import matplotlib.pyplot as plt
+
+        plt.close("all")
+
+    def test_voltages_use_the_limits_of_each_bus(self):
+        self.study.buses[3].v_max_pu = 0.5
+        flow = self.study.power_flow()
+        outside = sum(not b.v_min_pu <= b.v_pu <= b.v_max_pu for b in self.study.power_flow().buses)
+        self.assertGreater(outside, 0)
+        self.assertIn(f"{outside} of 6 outside", flow.plot().get_title("left"))
+
+    def test_loading_shows_the_highest_first(self):
+        flow = self.study.power_flow()
+        loading = [b.loading_pct for b in flow.branches if b.loading_pct is not None]
+        bars = [p.get_width() for p in flow.plot("loading").patches]
+        self.assertEqual(bars, sorted(loading, reverse=True))
+
+    def test_sweeps(self):
+        line = self.study.lines[1]
+        along = self.study.sweep(line.points(range(10, 100, 10)), ["3LG", "1LG"])
+        ax = along.plot()
+        self.assertEqual([t.get_text() for t in ax.get_legend().get_texts()], ["3LG", "1LG"])
+        self.assertEqual(list(ax.lines[0].get_ydata()), [p.amps for p in along if p.type == "3LG"])
+        ax = self.study.sweep(self.study.buses, outages=[None, *self.study.lines]).plot(y="i0")
+        self.assertEqual(len(ax.get_yticks()), 6)
+        many = self.study.sweep(line.points([20, 80]), ["3LG", "1LG", "2LG", "LL"], outages=[None, *self.study.lines]).plot()
+        self.assertTrue(any("others" in t.get_text() for t in many.get_legend().get_texts()))
+        for bad in (lambda: along.plot(y="volts"), lambda: self.study.sweep(3).plot(x="percent"), lambda: vale.Sweep([]).plot(),
+                    lambda: self.study.power_flow().plot("x")):
+            with self.assertRaises(vale.StudyError):
+                bad()
 
 
 class Generated(unittest.TestCase):

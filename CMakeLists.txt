@@ -122,6 +122,7 @@ if(VALE_BUILD_APP)
             src/app/script_assist.cpp src/app/script_assist.hpp
             src/app/script_editor.cpp src/app/script_editor.hpp
             src/app/script_host.cpp src/app/script_host.hpp
+            src/app/results_panel.cpp src/app/results_panel.hpp
             src/app/scripts_panel.cpp src/app/scripts_panel.hpp
             src/app/split_view.cpp src/app/split_view.hpp
             src/app/theme.cpp src/app/theme.hpp

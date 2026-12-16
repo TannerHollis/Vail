@@ -1,7 +1,7 @@
 # Python scripting in Vale: plan
 
-**Built so far: stages 1 to 4: the Python module, saved cases, running scripts in the window, and completion.** The
-rest is still a plan. Goal: anything that can be done by hand in Vale can be done from a Python script, written and
+**Built so far: stages 1 to 5: the Python module, saved cases, running scripts in the window, completion, and plots
+and data.** The rest is still a plan. Goal: anything that can be done by hand in Vale can be done from a Python script, written and
 run inside the application, with completion, plots and data output.
 
 ## What it must do
@@ -74,10 +74,16 @@ vale.view.show(study.fault(line.point(50), "1LG"))  # a fault, a power flow or a
 study.save()
 ```
 
-Still to come:
+Plots and data:
 
 ```python
-sweep.plot(x="percent", y="amps")
+flow.plot()                                         # voltages against the limits of each bus
+flow.plot("loading")                                # the most loaded lines and transformers
+ax = sweep.plot(y="i0")                             # along the line, or one row for each bus
+ax.figure.savefig("sweep.png")                      # ax is an ordinary matplotlib axes
+
+vale.view.show(sweep.table(), "Sweep")              # a table in the Results panel
+vale.to_excel("north.xlsx", {"Buses": flow.bus_table(), "Branches": flow.branch_table()})
 ```
 
 Names carry their units (`p_mw`, `r_ohm`, `v_pu`) and match the study file. A misspelled property is an error, not a
@@ -138,10 +144,10 @@ Scripts open as tabs beside the diagram, so the two can be seen together.
 - Names from the open study complete too: `study.lines["` offers the real line names
 - Errors underlined as you type; a traceback in the output is clickable and jumps to the line
 - Run (the whole script or a selection), Stop, and a console that keeps the variables for trying things out
-- Output panel for text, and a Plots panel where each figure can be zoomed, copied and saved
+- Output panel for text, and a Results panel where plots and tables can be looked at, copied and saved
 - A debugger with breakpoints, after the rest is solid
 
-Working now: everything except the Plots panel and the debugger, which belong to stages 5 and 6. The line where a script
+Working now: everything except the debugger, which belongs to stage 6. The line where a script
 failed is marked too.
 
 | Keys | |
@@ -171,6 +177,17 @@ Not understood yet: what `b` is in `key=lambda b: b.`, and the keywords of `wher
 Jedi 0.20.2 and parso 0.8.8 are in `third_party/python`, both MIT licensed. The build unpacks them beside the programs,
 and scripts do not see them.
 
+### Plots and tables
+
+- Any matplotlib figure made by a script appears in the Results panel, at `plt.show()` or when the script ends. Plots can
+  be zoomed, copied, and saved as PNG or SVG. They stay light in dark themes, as they will be in a report.
+- Tables sort by clicking a heading, filter by typing, copy into Excel, and save as CSV. The window shows up to 100,000
+  rows.
+- Running a script again replaces the tabs with the same names. Two results with one name from the same script are both kept.
+- Plots need matplotlib in the Python that Vale uses. Tables, CSV and Excel files need nothing extra.
+- With more than eight curves, a sweep plot colors up to three with everything in service, the highest and the lowest. The rest are
+  gray.
+
 The editor is adapted from the script editor in mgui Studio and built on Qt's own text widget. QScintilla, the ready-made alternative, is GPL or paid.
 
 ## The existing Python wrapper
@@ -191,7 +208,7 @@ Each stage is usable and tested before the next one starts.
 2. **Cases. Done.** Named power flow and fault cases in the core, in the study file, in the window, and in Python.
 3. **Run scripts in Vale. Done.** Editor tabs, Run and Stop, output, the live connection, undo, selection and zoom.
 4. **Completion. Done.** Type information, Jedi, parameter hints, hover help, live study names, error underlining.
-5. **Plots and data.** Plots panel, table viewer, CSV and Excel output, ready-made plots for profiles and sweeps.
+5. **Plots and data. Done.** Results panel, table viewer, CSV and Excel output, ready-made plots for profiles and sweeps.
 6. **Later.** Debugger, coordination curves and relay settings from Python, a script library, scripts as menu commands.
 
 ## Risks to settle early
