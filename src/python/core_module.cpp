@@ -15,12 +15,14 @@
 #include <vale/protection/stepped_event.hpp>
 #include <vale/shortcircuit/short_circuit_solver.hpp>
 #include <vale/edit/diagram.hpp>
+#include <vale/study/results.hpp>
 #include <vale/study/run.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <exception>
+#include <map>
 #include <memory>
 #include <type_traits>
 #include <unordered_map>
@@ -107,6 +109,12 @@ template <> struct Names<ConductorMetal> {
 template <> struct Names<Kind> { // the first eight kinds below
     static constexpr const char* list[] = {"bus", "line", "transformer", "transformer3", "generator", "inverter", "load", "shunt"};
 };
+template <> struct Names<study::StudyType> {
+    static constexpr const char* list[] = {"coordination", "power flow"};
+};
+template <> struct Names<study::Setting::What> {
+    static constexpr const char* list[] = {"mw", "mvar", "voltage", "tap primary", "tap secondary", "tap tertiary"};
+};
 template <> struct Names<powerflow::PowerFlowMethod> {
     static constexpr const char* list[] = {"newton", "fast decoupled", "dc"};
 };
@@ -139,8 +147,12 @@ template <> struct Names<protection::DistanceZoneShape> {
 template <> struct Names<protection::PilotSchemeType> {
     static constexpr const char* list[] = {"none", "PUTT", "POTT", "DCB", "DCUB"};
 };
-template <> struct Names<protection::PairCheck::Verdict> {
-    static constexpr const char* list[] = {"too short", "primary does not operate", "backup does not operate", "good", "backup not involved"};
+template <> struct Names<protection::PairKind> {
+    static constexpr const char* list[] = {"time", "blocking"};
+};
+template <> struct Names<protection::PairVerdict> {
+    static constexpr const char* list[] = {"primary does not operate", "neither operates", "too short", "good", "backup does not operate", "not involved",
+                                           "backup overreaches", "backup does not see it"};
 };
 
 // --- Python to C++ ----------------------------------------------------------
@@ -254,15 +266,16 @@ E enum_value(PyObject* o, const char* key) {
     wrong(key, "should be one of " + allowed);
 }
 
+void assign(Ref& v, PyObject* o, const char* key) {
+    const auto parts = items_of(o, key);
+    if (parts.size() != 2) wrong(key, "should give equipment as (kind, number)");
+    v.kind = enum_value<Kind>(parts[0].get(), key);
+    assign(v.id, parts[1].get(), key);
+}
+
 void assign(std::vector<Ref>& v, PyObject* o, const char* key) {
     std::vector<Ref> refs;
-    for (const auto& item : items_of(o, key)) {
-        const auto parts = items_of(item.get(), key);
-        if (parts.size() != 2) wrong(key, "should list equipment as (kind, number)");
-        Ref& r = refs.emplace_back();
-        r.kind = enum_value<Kind>(parts[0].get(), key);
-        assign(r.id, parts[1].get(), key);
-    }
+    for (const auto& item : items_of(o, key)) assign(refs.emplace_back(), item.get(), key);
     v = std::move(refs);
 }
 
@@ -275,9 +288,14 @@ inline constexpr bool is_struct =
 template <class T>
 inline constexpr bool is_element_list =
     std::is_same_v<T, std::vector<protection::OvercurrentElement>> || std::is_same_v<T, std::vector<protection::DistanceZone>> ||
-    std::is_same_v<T, std::vector<protection::DifferentialElement>>;
+    std::is_same_v<T, std::vector<protection::DifferentialElement>> || std::is_same_v<T, std::vector<study::Setting>> ||
+    std::is_same_v<T, std::vector<study::StudyTerminal>>;
+/// Results kept with a study. Only accepting new ones changes them.
+template <class T>
+inline constexpr bool is_accepted = std::is_same_v<T, std::optional<study::FlowNumbers>> || std::is_same_v<T, std::optional<protection::PairResult>>;
 
 template <class T> Owned to_dict(const T& item);
+Owned to_py(const Ref& r) { return tuple(Names<Kind>::list[static_cast<int>(r.kind)], int{r.id}); }
 
 struct Getter {
     const char* want; // null = everything, into dict
@@ -293,11 +311,12 @@ struct Getter {
     template <class T> void operator()(const char* key, T& v) {
         if (skip(key)) return;
         if constexpr (is_struct<T>) take(key, to_dict(v));
+        else if constexpr (is_accepted<T>) take(key, v ? to_dict(*v) : own(Py_NewRef(Py_None)));
         else if constexpr (is_element_list<T>) take(key, list_of(v, [](const auto& e) { return to_dict(e); }));
         else if constexpr (std::is_same_v<T, std::vector<std::pair<Real, Real>>>) take(key, list_of(v, [](const auto& p) { return tuple(Real{p.first}, Real{p.second}); }));
         else if constexpr (std::is_same_v<T, std::array<bool, 3>>) take(key, tuple(bool{v[0]}, bool{v[1]}, bool{v[2]}));
         else if constexpr (std::is_same_v<T, std::vector<DiagramPoint>>) take(key, list_of(v, [](DiagramPoint p) { return to_py(p); }));
-        else if constexpr (std::is_same_v<T, std::vector<Ref>>) take(key, list_of(v, [](const Ref& r) { return tuple(Names<Kind>::list[static_cast<int>(r.kind)], int{r.id}); }));
+        else if constexpr (std::is_same_v<T, std::vector<Ref>>) take(key, list_of(v, [](const Ref& r) { return to_py(r); }));
         else take(key, to_py(v));
     }
     template <class E> void operator()(const char* key, E& v, E) {
@@ -318,6 +337,8 @@ struct Setter {
             T draft = v;
             fill(draft, value);
             v = draft;
+        } else if constexpr (is_accepted<T>) {
+            wrong(key, "is only set by accepting results");
         } else if constexpr (is_element_list<T>) {
             T all;
             for (const auto& item : items_of(value, key)) {
@@ -387,12 +408,15 @@ Owned to_dict(const T& item) {
 
 /// The first eight match vale::Kind.
 constexpr const char* kKinds[] = {"bus", "line", "transformer", "transformer3", "generator",
-                                  "inverter", "load", "shunt", "mutual", "substation", "power_flow_case", "fault_case", "relay"};
-constexpr int kKindCount = 13;
+                                  "inverter", "load", "shunt", "mutual", "substation", "power_flow_case", "fault_case", "relay",
+                                  "case_study", "contingency", "pair_case"};
+constexpr int kRelay = 12, kCaseStudy = 13, kContingency = 14, kPairCase = 15;
+constexpr int kKindCount = 16;
 
 struct Model {
     Study study;
     std::array<std::unordered_map<int, std::size_t>, kKindCount> index; // rebuilt when found to be out of date
+    std::map<study::PairKey, study::PairSearch> searches; // the last one of each pair
 };
 
 int kind_number(const std::string& name) {
@@ -419,6 +443,9 @@ auto with(Study& s, int kind, F f) {
         case 9: return f(n.substations_mut());
         case 10: return f(s.cases.power_flow);
         case 11: return f(s.cases.fault);
+        case kCaseStudy: return f(s.cases.studies);
+        case kContingency: return f(s.cases.contingencies);
+        case kPairCase: return f(s.cases.pair_cases);
         default: return f(s.relay_groups);
     }
 }
@@ -453,13 +480,23 @@ template <class T>
 void check_links(Model& m, const T& e) {
     NetworkModel& n = m.study.network;
     if constexpr (std::is_base_of_v<study::Case, T>) {
-        for (const Ref& out : e.outages) {
-            if (!study::can_be_out(out.kind)) throw StudyError("A bus cannot be taken out of service. Take out what is connected to it.");
-            if (!edit::exists(n, out)) throw StudyError("An outage is not in this study.");
-        }
-        if constexpr (std::is_same_v<T, study::FaultCase>) {
+        if (const auto problem = study::conditions_problem(n, e)) throw StudyError(*problem);
+        if constexpr (std::is_same_v<T, study::FaultCase> || std::is_same_v<T, study::PairCase>) {
             if (!edit::exists(n, e.at())) throw StudyError("The faulted bus or line is not in this study.");
         }
+        if constexpr (std::is_same_v<T, study::Contingency>) {
+            if (need(m, kCaseStudy, m.study.cases.studies, e.study_id).type != study::StudyType::PowerFlow) {
+                throw StudyError("Only power flow studies have contingencies. A coordination study shows the pairs of its terminals.");
+            }
+        }
+    } else if constexpr (std::is_same_v<T, study::CaseStudy>) {
+        if (e.type != study::StudyType::Coordination && !e.terminals.empty()) throw StudyError("Only coordination studies have terminals.");
+        for (const auto& at : e.terminals) {
+            if ((at.branch.kind != Kind::Line && at.branch.kind != Kind::Transformer2W) || !edit::exists(n, at.branch)) {
+                throw StudyError("A terminal should be at a line or two-winding transformer in this study.");
+            }
+        }
+        if (e.max_iterations < 1 || !(e.tolerance_pu > 0.0)) throw StudyError("max_iterations and tolerance_pu should be greater than zero.");
     } else if constexpr (std::is_same_v<T, protection::RelayGroup>) {
         if (const auto problem = edit::relay_problem(n, m.study.relay_groups, e)) throw StudyError(*problem);
     } else if constexpr (std::is_same_v<T, TransmissionLine>) {
@@ -484,13 +521,23 @@ void check_links(Model& m, const T& e) {
     }
 }
 
-/// Cases are found by name, so no two of a kind may share one.
+/// Cases are found by name, so no two of a kind may share one. In a study, that goes for each study or contingency.
 template <class T>
 void check_name(const std::vector<T>& all, const T& item) {
-    if constexpr (std::is_base_of_v<study::Case, T>) {
-        if (item.name.empty()) throw StudyError("A case needs a name.");
+    if constexpr (std::is_base_of_v<study::Case, T> || std::is_same_v<T, study::CaseStudy>) {
+        const char* what = std::is_same_v<T, study::CaseStudy>     ? "study"
+                           : std::is_same_v<T, study::Contingency> ? "contingency"
+                                                                   : "case";
+        if (item.name.empty()) throw StudyError(std::string("A ") + what + " needs a name.");
         for (const T& o : all) {
-            if (o.id != item.id && o.name == item.name) throw StudyError("There is already a case called \"" + item.name + "\".");
+            if (o.id == item.id || o.name != item.name) continue;
+            if constexpr (requires { o.study_id; }) {
+                if (o.study_id != item.study_id) continue;
+            }
+            if constexpr (requires { o.pair_id; }) { // the worst cases are named after their outage, so several can be the same
+                if (o.pair_id != item.pair_id || !o.custom || !item.custom) continue;
+            }
+            throw StudyError(std::string("There is already a ") + what + " called \"" + item.name + "\".");
         }
     }
 }
@@ -712,6 +759,9 @@ PyObject* study_set(PyObject* self, PyObject* args) {
                 if (given("x1_pu") && !given("x2_pu") && item.x2_pu == item.x1_pu) draft.x2_pu = draft.x1_pu;
                 if (given("b1_pu") && !given("b2_pu") && item.b2_pu == item.b1_pu) draft.b2_pu = draft.b1_pu;
             }
+            if constexpr (std::is_same_v<T, study::CaseStudy>) {
+                if (draft.type != item.type) throw StudyError("The type of a study cannot be changed. Add another study instead.");
+            }
             check_links(model(self), draft);
             check_name(all, draft);
             item = std::move(draft);
@@ -769,7 +819,8 @@ PyObject* study_add(PyObject* self, PyObject* args) {
                 if (given("pos_x") && given("pos_y")) item.has_position = true;
             }
             if constexpr (requires { item.name; }) {
-                const char* prefix[] = {"Bus ", "Line ", "T", "T3-", "G", "INV", "Load ", "Shunt ", "", "Substation ", "Case ", "Case ", "Relay "};
+                const char* prefix[] = {"Bus ", "Line ", "T", "T3-", "G", "INV", "Load ", "Shunt ", "", "Substation ", "Case ", "Case ", "Relay ",
+                                        "Study ", "Contingency ", "Case "};
                 if (!given("name")) item.name = prefix[k] + std::to_string(item.id);
             }
             check_name(all, item);
@@ -798,12 +849,18 @@ PyObject* study_remove(PyObject* self, PyObject* args) {
         NetworkModel& net = m.study.network;
         with(m.study, k, [&](auto& all) {
             need(m, k, all, id);
-            if (k == 10 || k == 11) std::erase_if(all, [&](const auto& e) { return e.id == id; });
+            if (k == 10 || k == 11 || k == kPairCase) std::erase_if(all, [&](const auto& e) { return e.id == id; });
             return 0;
         });
-        if (k == 12) {
+        if (k == kRelay) {
             edit::remove_relay(m.study.relay_groups, id);
+            study::forget_missing_relays(m.study);
+        } else if (k == kCaseStudy) {
+            study::remove_study(m.study.cases, id);
+        } else if (k == kContingency) {
+            study::remove_contingency(m.study.cases, id);
         } else if (k >= 10) {
+            study::tidy_pairs(m.study.cases);
         } else if (k < 8) {
             edit::remove(m.study, {{static_cast<edit::Kind>(k), id}});
         } else if (k == 8) {
@@ -835,7 +892,7 @@ PyObject* study_check(PyObject* self, PyObject* args) {
 
 // --- Study methods: elements of relays --------------------------------------
 
-protection::RelayGroup& need_relay(PyObject* self, int id) { return need(model(self), 12, model(self).study.relay_groups, id); }
+protection::RelayGroup& need_relay(PyObject* self, int id) { return need(model(self), kRelay, model(self).study.relay_groups, id); }
 
 template <class T>
 T& need_element(std::vector<T>& all, const char* name) {
@@ -844,9 +901,10 @@ T& need_element(std::vector<T>& all, const char* name) {
     return *it;
 }
 
-Real need_ct_ratio(const protection::RelayGroup& rg) {
-    const Real ratio = rg.transformers.ct_ratio();
-    if (!(ratio > 0.0)) throw StudyError(rg.name + " has no CT ratio yet. Set ct_primary_amps.");
+template <class T>
+Real need_ct_ratio(const protection::RelayGroup& rg, const T& element) {
+    const Real ratio = element.transformers.ct_ratio();
+    if (!(ratio > 0.0)) throw StudyError(rg.name + " " + element.id + " has no CT ratio yet. Set ct_primary_amps.");
     return ratio;
 }
 
@@ -858,9 +916,36 @@ PyObject* study_blank_element(PyObject* self, PyObject* args) {
         parse(args, "is", &id, &list);
         const auto& rg = need_relay(self, id);
         const std::string which = list;
-        if (which == "oc_elements") return to_dict(edit::blank_overcurrent());
+        if (which == "oc_elements") return to_dict(edit::blank_overcurrent(model(self).study.network, rg));
         if (which == "distance_zones") return to_dict(edit::blank_zone(model(self).study.network, rg));
-        return to_dict(edit::blank_differential());
+        return to_dict(edit::blank_differential(model(self).study.network, rg));
+    });
+}
+
+PyObject* study_rename_element(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        int id = 0;
+        const char* from = nullptr;
+        const char* to = nullptr;
+        parse(args, "iss", &id, &from, &to);
+        Model& m = model(self);
+        protection::RelayGroup changed = need_relay(self, id);
+        if (std::string(from) == to) return none();
+        if (edit::free_element_name(changed, to) != to) throw StudyError(std::string("This relay already has an element called \"") + to + "\".");
+        edit::rename_element(changed, from, to);
+        if (const auto problem = edit::relay_problem(m.study.network, m.study.relay_groups, changed)) throw StudyError(*problem);
+        study::rename_element(m.study, id, from, to);
+        return none();
+    });
+}
+
+PyObject* study_remove_element(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        int id = 0;
+        const char* name = nullptr;
+        parse(args, "is", &id, &name);
+        edit::remove_element(need_relay(self, id), name);
+        return none();
     });
 }
 
@@ -872,7 +957,8 @@ PyObject* study_curve_time(PyObject* self, PyObject* args) {
         double amps = 0.0;
         parse(args, "isd", &id, &name, &amps);
         auto& rg = need_relay(self, id);
-        return to_py(protection::operate_time_sec(need_element(rg.oc_elements, name), amps / need_ct_ratio(rg)));
+        const auto& e = need_element(rg.oc_elements, name);
+        return to_py(protection::operate_time_sec(e, amps / need_ct_ratio(rg, e)));
     });
 }
 
@@ -885,7 +971,7 @@ PyObject* study_curve_dial(PyObject* self, PyObject* args) {
         parse(args, "isdd", &id, &name, &amps, &seconds);
         auto& rg = need_relay(self, id);
         const auto& e = need_element(rg.oc_elements, name);
-        const Real ratio = need_ct_ratio(rg);
+        const Real ratio = need_ct_ratio(rg, e);
         if (!(e.pickup_sec_amps > 0.0)) throw StudyError(rg.name + " " + e.id + " has no pickup yet.");
         return to_py(protection::dial_for_time(e, amps / ratio / e.pickup_sec_amps, seconds));
     });
@@ -920,7 +1006,8 @@ PyObject* study_curve_points(PyObject* self, PyObject* args) {
         double to = 0.0;
         parse(args, "isd", &id, &name, &to);
         auto& rg = need_relay(self, id);
-        const auto points = protection::curve_points(need_element(rg.oc_elements, name), need_ct_ratio(rg), to);
+        const auto& e = need_element(rg.oc_elements, name);
+        const auto points = protection::curve_points(e, need_ct_ratio(rg, e), to);
         return list_of(points, [](const auto& p) { return tuple(Real{p.amps}, Real{p.seconds}); });
     });
 }
@@ -933,8 +1020,8 @@ PyObject* study_zone_outline(PyObject* self, PyObject* args) {
         parse(args, "is", &id, &name);
         auto& rg = need_relay(self, id);
         auto zone = need_element(rg.distance_zones, name);
-        if (!zone.in_primary_ohms) need_ct_ratio(rg);
-        edit::convert_zone_ohms(zone, rg.transformers, true);
+        if (!zone.in_primary_ohms) need_ct_ratio(rg, zone);
+        edit::convert_zone_ohms(zone, true);
         return list_of(protection::zone_outline(zone), [](Complex z) { return to_py(z); });
     });
 }
@@ -946,8 +1033,8 @@ PyObject* study_convert_zone(PyObject* self, PyObject* args) {
         parse(args, "isp", &id, &name, &primary);
         auto& rg = need_relay(self, id);
         auto& zone = need_element(rg.distance_zones, name);
-        if (zone.in_primary_ohms != (primary != 0)) need_ct_ratio(rg);
-        if (!edit::convert_zone_ohms(zone, rg.transformers, primary != 0)) throw StudyError(rg.name + " has no VT ratio yet.");
+        if (zone.in_primary_ohms != (primary != 0)) need_ct_ratio(rg, zone);
+        if (!edit::convert_zone_ohms(zone, primary != 0)) throw StudyError(rg.name + " " + zone.id + " has no VT ratio yet.");
         return none();
     });
 }
@@ -978,13 +1065,14 @@ void refuse_if_blocked(const std::vector<edit::Issue>& found) {
     if (count) throw StudyError("The study cannot be solved yet:" + problems);
 }
 
-/// (load scale, generation scale, [(kind, id)], (method, flat start, iterations, tolerance, Q limits, taps))
+/// (load scale, generation scale, outages as [(kind, id)], (method, flat start, iterations, tolerance, Q limits, taps),
+/// what is put in service as [(kind, id)], settings as dictionaries)
 study::PowerFlowCase read_conditions(PyObject* o) {
     study::PowerFlowCase c;
-    PyObject* outages = nullptr;
+    PyObject *outages = nullptr, *restored = nullptr, *settings = nullptr;
     int method = 0, flat = 0, q_limits = 0, taps = 0;
-    parse(o, "ddO(ipidpp)", &c.load_scale, &c.generation_scale, &outages, &method, &flat, &c.max_iterations, &c.tolerance_pu,
-          &q_limits, &taps);
+    parse(o, "ddO(ipidpp)OO", &c.load_scale, &c.generation_scale, &outages, &method, &flat, &c.max_iterations, &c.tolerance_pu,
+          &q_limits, &taps, &restored, &settings);
     if (!std::isfinite(c.load_scale) || !std::isfinite(c.generation_scale)) throw StudyError("The scales should be finite numbers.");
     if (c.max_iterations < 1 || !(c.tolerance_pu > 0.0)) throw StudyError("max_iterations and tolerance_pu should be greater than zero.");
     c.method = static_cast<powerflow::PowerFlowMethod>(method);
@@ -992,6 +1080,8 @@ study::PowerFlowCase read_conditions(PyObject* o) {
     c.q_limits = q_limits != 0;
     c.tap_changers = taps != 0;
     assign(c.outages, outages, "outages");
+    assign(c.restored, restored, "restored");
+    Setter{"changes", settings}("changes", c.settings);
     return c;
 }
 
@@ -1023,12 +1113,25 @@ PyObject* study_power_flow(PyObject* self, PyObject* args) {
 
 Seq012 scaled(const Seq012& v, Real k) { return {v.v0 * k, v.v1 * k, v.v2 * k}; }
 
+template <class F>
+void each_element(const protection::RelayGroup& rg, F f) {
+    for (const auto& e : rg.oc_elements) f(e);
+    for (const auto& z : rg.distance_zones) f(z);
+    for (const auto& d : rg.diff_elements) f(d);
+}
+
 /// Why a relay measures nothing, or nothing.
 const char* silent_because(const protection::RelayGroup& rg, const protection::RelayGroupEvaluation& seen) {
     if (!rg.in_service) return "out of service";
-    if (!(rg.transformers.ct_ratio() > 0.0)) return "no CT ratio";
-    if (!(rg.transformers.vt_ratio() > 0.0)) return "no VT ratio";
-    return seen.terminal_bus_id ? "" : "branch out of service or breaker open";
+    if (!seen.terminal_bus_id) return "branch out of service or breaker open";
+    bool any = false, ct = false, vt = false;
+    each_element(rg, [&](const auto& e) {
+        if (!e.enabled) return;
+        any = true;
+        ct = ct || e.transformers.ct_ratio() > 0.0;
+        vt = vt || e.transformers.known();
+    });
+    return !any ? "" : !ct ? "no CT ratio" : !vt ? "no VT ratio" : "";
 }
 
 /// What each relay measures and does during one fault.
@@ -1045,20 +1148,22 @@ Owned relay_rows(const std::vector<protection::RelayGroup>& relays, const std::v
             if (distance && op.operating_quantity < 1e5) { // otherwise it had too little current to measure
                 const auto zone = std::find_if(rg.distance_zones.begin(), rg.distance_zones.end(), [&op](const auto& z) { return z.id == op.element_id; });
                 const bool primary = zone == rg.distance_zones.end() || zone->in_primary_ohms;
-                ohms = op.apparent_impedance_ohms / (primary ? 1.0 : rg.transformers.z_ohms_pri_to_sec_factor());
+                ohms = op.apparent_impedance_ohms / (primary ? 1.0 : zone->transformers.z_ohms_pri_to_sec_factor());
             }
             if (!distance && !pilot) {
-                amps = op.operating_quantity * rg.transformers.ct_ratio();
+                each_element(rg, [&](const auto& e) {
+                    if (e.id == op.element_id) amps = op.operating_quantity * e.transformers.ct_ratio();
+                });
                 multiple = op.multiple_of_pickup;
             }
             const char* type = distance ? "distance" : pilot ? "pilot" : op.element_type == "DIFF" ? "differential" : "overcurrent";
             const bool operates = op.picked_up && op.relay_operate_time_sec;
             return tuple(op.element_id, type, bool{operates}, bool{op.directional_ok}, op.active_loop, amps, multiple, ohms,
-                         operates ? op.relay_operate_time_sec : std::nullopt, operates ? op.breaker_clear_time_sec : std::nullopt);
+                         operates ? op.relay_operate_time_sec : std::nullopt, operates ? op.breaker_clear_time_sec : std::nullopt, bool{op.picked_up}, op.held_by);
         });
         const auto when = [&ev](Real t) { return ev.will_trip ? std::optional(t) : std::nullopt; };
         const Owned row = tuple(int{rg.id}, silent_because(rg, ev), ev.fastest_element_id, when(ev.fastest_relay_time_sec),
-                                when(ev.fastest_breaker_clear_time_sec), ev.i_sec_012, ev.v_sec_012, own(Py_NewRef(elements.get())));
+                                when(ev.fastest_breaker_clear_time_sec), ev.i_012_amps, ev.v_012_kv, own(Py_NewRef(elements.get())));
         if (PyList_Append(rows.get(), row.get()) < 0) throw PythonError{};
     }
     return rows;
@@ -1170,41 +1275,366 @@ PyObject* study_faults(PyObject* self, PyObject* args) {
     });
 }
 
-/// Check relays against those that back them up. Arguments: conditions, margin, percents, fault types, inverters.
-PyObject* study_pairs(PyObject* self, PyObject* args) {
+// --- Study methods: coordination pairs --------------------------------------
+
+study::PairKey read_key(PyObject* o) {
+    const char* kind = nullptr;
+    study::PairKey key;
+    parse(o, "iis", &key.primary_id, &key.backup_id, &kind);
+    key.kind = enum_value<protection::PairKind>(to_py(kind).get(), "kind");
+    return key;
+}
+Owned to_py(const study::PairKey& k) { return tuple(int{k.primary_id}, int{k.backup_id}, Names<protection::PairKind>::list[static_cast<int>(k.kind)]); }
+
+study::Pair need_pair(const Study& study, const study::PairKey& key) {
+    if (auto pair = study::pair_of(study, key)) return std::move(*pair);
+    throw StudyError("These two relays are not a coordination pair. Add one with study.pairs.add().");
+}
+std::vector<study::Pair> read_pairs(const Study& study, PyObject* keys) {
+    std::vector<study::Pair> pairs;
+    for (const auto& k : items_of(keys, "pairs")) pairs.push_back(need_pair(study, read_key(k.get())));
+    return pairs;
+}
+Owned refs_of(const std::vector<Ref>& refs) { return list_of(refs, [](const Ref& r) { return to_py(r); }); }
+
+/// Every pair: (key, found by Vale, on, own margin or None, notes, searched, [(outages ruled out, note)], [numbers of its cases]).
+PyObject* study_pairs(PyObject* self, PyObject*) {
     return guarded([&] {
-        PyObject* conditions = nullptr;
-        PyObject* percents = nullptr;
-        PyObject* types = nullptr;
-        protection::PairOptions options;
-        int inverters = 0;
-        parse(args, "O!dOOp", &PyTuple_Type, &conditions, &options.min_margin_sec, &percents, &types, &inverters);
-        options.solver.include_ibr_contributions = inverters != 0;
-        if (!std::isfinite(options.min_margin_sec)) throw StudyError("margin_sec should be a finite number.");
-        options.percents.clear();
-        for (const auto& p : items_of(percents, "percents")) {
-            assign(options.percents.emplace_back(), p.get(), "percents");
-            if (!(options.percents.back() > 0.0 && options.percents.back() < 100.0)) throw StudyError("percents should be between 0 and 100.");
-        }
-        options.types.clear();
-        bool ground = false;
-        for (const auto& t : items_of(types, "types")) {
-            int type = 0;
-            assign(type, t.get(), "types");
-            options.types.push_back(static_cast<shortcircuit::FaultType>(type));
-            ground = ground || study::to_ground(options.types.back());
-        }
-        const NetworkModel net = study::with_conditions(model(self).study.network, read_conditions(conditions));
-        const auto relays = model(self).study.relay_groups;
-        refuse_if_blocked(edit::check_fault_data(net, ground));
-        std::vector<protection::PairCheck> found;
-        unlocked([&] { found = protection::check_pairs(net, relays, options); });
-        return list_of(found, [](const protection::PairCheck& c) {
-            return tuple(int{c.primary_id}, int{c.backup_id}, int{c.fault.target_line_id}, Real{c.fault.line_location_pct},
-                         Names<shortcircuit::FaultType>::list[static_cast<int>(c.fault.fault_type)],
-                         Names<protection::PairCheck::Verdict>::list[static_cast<int>(c.verdict)], c.primary_element, c.primary_sec,
-                         c.backup_element, c.backup_sec);
+        const Study& s = model(self).study;
+        return list_of(study::pairs_of(s), [&](const study::Pair& p) {
+            std::vector<int> cases;
+            for (const auto& c : s.cases.pair_cases) {
+                if (c.pair_id == p.settings.id) cases.push_back(c.id);
+            }
+            return tuple(to_py(p.key()), bool{p.found}, p.on(), p.settings.min_margin_sec, p.settings.notes, !p.settings.searched.empty(),
+                         list_of(p.settings.ruled_out, [](const study::RuledOut& r) { return tuple(refs_of(r.outages), r.note); }),
+                         list_of(cases, [](int id) { return to_py(id); }));
         });
+    });
+}
+
+/// Change what is stored about a pair: any of on, added, min_margin_sec, notes and matrix. Returns its stored number.
+PyObject* study_set_pair(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        PyObject *wanted = nullptr, *values = nullptr;
+        parse(args, "O!O!", &PyTuple_Type, &wanted, &PyDict_Type, &values);
+        Study edited = model(self).study;
+        const auto key = read_key(wanted);
+        const bool adding = PyDict_GetItemString(values, "added") != nullptr;
+        if (adding) {
+            if (const auto problem = study::pair_problem(edited, key)) throw StudyError(*problem);
+            if (study::pair_of(edited, key)) throw StudyError("There is already a pair of these two.");
+        } else {
+            need_pair(edited, key);
+        }
+        study::PairSettings pair = study::settings_for(edited.cases, key);
+        PyObject *name = nullptr, *value = nullptr; // borrowed
+        for (Py_ssize_t at = 0; PyDict_Next(values, &at, &name, &value);) {
+            const std::string what = text(name, "A field name");
+            if (what == "on") {
+                bool on = true;
+                assign(on, value, "on");
+                pair.off = !on;
+            } else if (what == "added") {
+                pair.added = true;
+            } else if (what == "notes") {
+                assign(pair.notes, value, "notes");
+            } else if (what == "min_margin_sec") {
+                pair.min_margin_sec.reset();
+                if (value == Py_None) continue;
+                Real margin = 0.0;
+                assign(margin, value, "min_margin_sec");
+                if (!(margin > 0.0)) throw StudyError("min_margin_sec should be greater than zero, or None.");
+                pair.min_margin_sec = margin;
+            } else if (what == "matrix") {
+                const auto has = [&](int relay, const std::string& element) {
+                    if (element == protection::kAnyElement && key.kind == protection::PairKind::Time) return true;
+                    const auto all = protection::matrix_elements(need(model(self), kRelay, model(self).study.relay_groups, relay), key.kind);
+                    return std::any_of(all.begin(), all.end(), [&](const auto& e) { return e.id == element; });
+                };
+                std::vector<study::ElementPair> ticked;
+                for (const auto& cell : items_of(value, "matrix")) {
+                    const auto two = items_of(cell.get(), "matrix");
+                    if (two.size() != 2) wrong("matrix", "should list two element names for each tick");
+                    const study::ElementPair e{text(two[0].get(), "matrix"), text(two[1].get(), "matrix")};
+                    if (e == protection::kBackupSees && key.kind == protection::PairKind::Time) {
+                        ticked.push_back(e);
+                        continue;
+                    }
+                    if (!has(key.primary_id, e.primary)) throw StudyError("The primary has no element " + e.primary + " in use.");
+                    if (!has(key.backup_id, e.backup)) throw StudyError("The backup has no element " + e.backup + " in use.");
+                    ticked.push_back(e);
+                }
+                study::set_matrix(edited, pair, ticked);
+            } else {
+                throw StudyError("A pair has no " + what + ".");
+            }
+        }
+        const int id = pair.id;
+        study::settings_for(edited.cases, key) = std::move(pair);
+        if (PyDict_Size(values) > 0) study::tidy_pairs(edited.cases); // nothing to change: the number is wanted, for a case
+        model(self).study = std::move(edited);
+        return to_py(id);
+    });
+}
+
+PyObject* study_remove_pair(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        PyObject* wanted = nullptr;
+        parse(args, "O!", &PyTuple_Type, &wanted);
+        Model& m = model(self);
+        const auto key = read_key(wanted);
+        need_pair(m.study, key);
+        study::remove_pair(m.study.cases, key);
+        for (auto& index : m.index) index.clear();
+        return none();
+    });
+}
+
+Owned to_py(const study::ElementPair& e) { return tuple(e.primary, e.backup); }
+
+/// (elements of the primary, elements of the backup, [(ticked pair of them, what that check is called)]).
+PyObject* study_matrix(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        PyObject* wanted = nullptr;
+        parse(args, "O!", &PyTuple_Type, &wanted);
+        Model& m = model(self);
+        const auto pair = need_pair(m.study, read_key(wanted));
+        const auto names = [&](int relay) {
+            return list_of(protection::matrix_elements(need(m, kRelay, m.study.relay_groups, relay), pair.key().kind), [](const auto& e) { return to_py(e.id); });
+        };
+        return tuple(names(pair.settings.primary_id), names(pair.settings.backup_id),
+                     list_of(study::matrix_of(m.study, pair.settings),
+                             [&](const study::ElementPair& e) { return tuple(to_py(e), study::check_name(m.study, pair.key(), e)); }));
+    });
+}
+
+/// A fault and how a check of a pair came out, with the case it belongs to or 0.
+Owned pair_row(int case_id, const std::string& problem, const study::ElementPair& check, const study::Tried& t, const std::optional<study::PairResult>& r,
+               const std::vector<std::string>& changes) {
+    const study::FaultSetup& f = t.fault;
+    const study::PairResult& has = r ? *r : study::PairResult{};
+    return tuple(int{case_id}, problem, to_py(check), refs_of(t.outages), Names<shortcircuit::FaultLocationKind>::list[static_cast<int>(f.where)], int{f.at().id}, Real{f.percent}, Real{f.r_ohm},
+                 Names<shortcircuit::FaultType>::list[static_cast<int>(f.type)], r ? to_py(Names<protection::PairVerdict>::list[static_cast<int>(has.verdict)]) : none(),
+                 has.primary_element, has.primary_sec, has.backup_element, has.backup_sec, has.margin, t.primary_reach, t.backup_reach, t.share,
+                 list_of(changes, [](const std::string& w) { return to_py(w); }));
+}
+
+/// [(key, problem, search again, rows)], with a row for each check and type of fault in the base model and then one for each case.
+PyObject* study_evaluate_pairs(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        PyObject* keys = nullptr;
+        int keep = 0;
+        parse(args, "Op", &keys, &keep);
+        const Study copy = model(self).study;
+        const auto pairs = read_pairs(copy, keys);
+        study::StudyResults r;
+        unlocked([&] { r.pairs = study::evaluate_pairs(copy, pairs); });
+        if (keep) study::accept(model(self).study.cases, r);
+        return list_of(r.pairs, [&](const study::PairOutcome& o) {
+            Owned rows = own(PyList_New(0));
+            const auto add = [&rows](const Owned& row) {
+                if (PyList_Append(rows.get(), row.get()) < 0) throw PythonError{};
+            };
+            for (const auto& check : o.checks) {
+                for (const auto& n : check.normal) {
+                    if (n) add(pair_row(0, {}, check.check, *n, n->result, {}));
+                }
+            }
+            for (const auto& c : o.cases) {
+                const auto of = std::find_if(copy.cases.pair_cases.begin(), copy.cases.pair_cases.end(), [&c](const auto& e) { return e.id == c.case_id; });
+                add(pair_row(c.case_id, c.problem, of->check, {of->outages, *of, {}, {}, {}, c.share}, c.result, c.changes));
+            }
+            return tuple(to_py(o.key), o.problem, bool{o.search_again}, std::move(rows));
+        });
+    });
+}
+
+/// Search, and keep the worst cases. Returns [(key, problem, [every outage tried, the worst first, for each type of fault])].
+PyObject* study_find_worst(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        PyObject* keys = nullptr;
+        parse(args, "O", &keys);
+        Model& m = model(self);
+        const Study copy = m.study;
+        const auto pairs = read_pairs(copy, keys);
+        std::vector<study::PairSearch> found;
+        unlocked([&] { found = study::find_worst(copy, pairs); });
+        for (const auto& s : found) {
+            study::store_worst(m.study, s);
+            m.searches[s.key] = s;
+        }
+        for (auto& index : m.index) index.clear();
+        return list_of(found, [](const study::PairSearch& s) {
+            Owned rows = own(PyList_New(0));
+            for (const auto& check : s.checks) {
+                for (const auto& type : check.tried) {
+                    for (const auto& t : type) {
+                        if (PyList_Append(rows.get(), pair_row(0, {}, check.check, t, t.result, {}).get()) < 0) throw PythonError{};
+                    }
+                }
+            }
+            return tuple(to_py(s.key), s.problem, std::move(rows));
+        });
+    });
+}
+
+/// Put the worst cases of the last search in place, if it still holds. Otherwise the pair has to be searched again.
+void follow_search(Model& m, const study::PairKey& key) {
+    const auto search = m.searches.find(key);
+    const auto pair = study::pair_of(m.study, key);
+    if (search != m.searches.end() && pair && search->second.signature == study::signature_of(m.study, pair->settings)) study::store_worst(m.study, search->second);
+    study::tidy_pairs(m.study.cases);
+    for (auto& index : m.index) index.clear();
+}
+
+/// Make a case of a pair the worst one of its check and type of fault, whatever a search finds. Returns its new number.
+PyObject* study_choose_worst(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        int id = 0;
+        parse(args, "i", &id);
+        Model& m = model(self);
+        const study::PairCase from = need(m, kPairCase, m.study.cases.pair_cases, id);
+        const auto pair = std::find_if(m.study.cases.pairs.begin(), m.study.cases.pairs.end(), [&from](const auto& p) { return p.id == from.pair_id; });
+        const auto ticked = study::matrix_of(m.study, *pair);
+        if (std::find(ticked.begin(), ticked.end(), from.check) == ticked.end()) throw StudyError("This check is not ticked in the trip matrix.");
+        std::size_t type = 0; // the phases do not matter for which row it is
+        const auto name = [](shortcircuit::FaultType t) { return std::string(Names<shortcircuit::FaultType>::list[static_cast<int>(t)]).substr(0, 3); };
+        while (type < study::kPairFaults.size() && name(study::kPairFaults[type]) != name(from.type)) ++type;
+        if (type == study::kPairFaults.size() || !study::faults_of(m.study, pair->key(), from.check)[type]) throw StudyError("This type of fault does not test this check.");
+        const auto key = pair->key();
+        std::erase_if(m.study.cases.pair_cases, [id](const auto& c) { return c.id == id; });
+        const int made = study::choose_worst(m.study, key, from.check, study::kPairFaults[type], from, from);
+        for (auto& c : m.study.cases.pair_cases) {
+            if (c.id == made) c.notes = from.notes;
+        }
+        for (auto& index : m.index) index.clear();
+        return to_py(made);
+    });
+}
+
+PyObject* study_release_worst(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        int id = 0;
+        parse(args, "i", &id);
+        Model& m = model(self);
+        const auto& c = need(m, kPairCase, m.study.cases.pair_cases, id);
+        if (!c.fixed) throw StudyError("This worst case was found, not chosen.");
+        const auto pair = std::find_if(m.study.cases.pairs.begin(), m.study.cases.pairs.end(), [&c](const auto& p) { return p.id == c.pair_id; });
+        const auto key = pair->key();
+        study::release_worst(m.study.cases, id);
+        follow_search(m, key);
+        return none();
+    });
+}
+
+/// Rule an outage out for a pair, or bring it back with None for the note. The next worst case takes its place if the last
+/// search still holds. Otherwise the pair has to be searched again.
+PyObject* study_rule_out(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        PyObject *wanted = nullptr, *items = nullptr;
+        const char* note = nullptr;
+        parse(args, "O!Oz", &PyTuple_Type, &wanted, &items, &note);
+        Model& m = model(self);
+        const auto key = read_key(wanted);
+        const auto pair = need_pair(m.study, key);
+        std::vector<Ref> outages;
+        assign(outages, items, "outages");
+        if (outages.empty()) throw StudyError("Name the equipment that is out.");
+        if (note) study::rule_out(m.study.cases, key, outages, note);
+        else if (!study::ruled_out(pair.settings, outages)) throw StudyError("This outage is not ruled out.");
+        else study::bring_back(m.study.cases, key, outages);
+        follow_search(m, key);
+        return none();
+    });
+}
+
+/// [(branch, at its first end, keys of the pairs that are listed under it)] for a coordination study.
+PyObject* study_terminal_pairs(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        int id = 0;
+        parse(args, "i", &id);
+        Model& m = model(self);
+        const auto& in = need(m, kCaseStudy, m.study.cases.studies, id);
+        return list_of(study::pairs_in(m.study, in, study::pairs_of(m.study)), [](const study::TerminalPairs& t) {
+            return tuple(to_py(t.terminal.branch), bool{t.terminal.at_from}, list_of(t.pairs, [](const study::Pair& p) { return to_py(p.key()); }));
+        });
+    });
+}
+
+/// With a dictionary, changes the settings for all pairs. Returns them.
+PyObject* study_coordination(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        PyObject* values = nullptr;
+        parse(args, "|O!", &PyDict_Type, &values);
+        auto& setup = model(self).study.cases.coordination;
+        if (values) {
+            study::CoordinationSetup draft = setup;
+            Setter::fill(draft, values);
+            if (!(draft.min_margin_sec > 0.0)) throw StudyError("min_margin_sec should be greater than zero.");
+            if (draft.buses_out < 0) throw StudyError("buses_out should not be negative.");
+            if (!(draft.ground_r_ohm >= 0.0)) throw StudyError("ground_r_ohm should not be negative.");
+            setup = draft;
+        }
+        return to_dict(setup);
+    });
+}
+
+// --- Study methods: studies and contingencies -------------------------------
+
+/// Solve the power flows of a study or of one contingency, with 0 for the number not wanted.
+PyObject* study_results(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        study::Scope scope;
+        int keep = 0;
+        parse(args, "iip", &scope.study, &scope.contingency, &keep);
+        const Study copy = model(self).study;
+        study::StudyResults r;
+        unlocked([&] { r = study::evaluate(copy, scope); });
+        if (keep) study::accept(model(self).study.cases, r);
+        return list_of(r.flows, [&](const study::FlowOutcome& o) {
+            return tuple(int{o.contingency_id}, o.problem, o.numbers ? to_dict(*o.numbers) : none(), list_of(o.changes, [](const std::string& w) { return to_py(w); }),
+                         int{o.low}, int{o.high}, int{o.overloaded});
+        });
+    });
+}
+
+/// One contingency for each outage. Returns their numbers.
+PyObject* study_add_outages(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        int from = 0;
+        PyObject* items = nullptr;
+        parse(args, "iO", &from, &items);
+        Model& m = model(self);
+        need(m, kContingency, m.study.cases.contingencies, from);
+        std::vector<Ref> refs;
+        assign(refs, items, "outages");
+        for (const Ref& r : refs) {
+            if (!study::can_be_out(r.kind)) throw StudyError("A bus cannot be taken out of service. Take out what is connected to it.");
+        }
+        std::vector<int> before;
+        for (const auto& c : m.study.cases.contingencies) before.push_back(c.id);
+        study::add_outages(m.study, from, refs);
+        for (auto& index : m.index) index.clear();
+        Owned added = own(PyList_New(0));
+        for (const auto& c : m.study.cases.contingencies) {
+            if (std::find(before.begin(), before.end(), c.id) != before.end()) continue;
+            if (PyList_Append(added.get(), to_py(c.id).get()) < 0) throw PythonError{};
+        }
+        return added;
+    });
+}
+
+PyObject* study_duplicate(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        const char* kind = nullptr;
+        int id = 0;
+        parse(args, "si", &kind, &id);
+        Model& m = model(self);
+        const int made = kind_number(kind) == kCaseStudy ? study::duplicate_study(m.study.cases, id) : study::duplicate_contingency(m.study.cases, id);
+        if (!made) throw StudyError(std::string("There is no ") + kind + " " + std::to_string(id) + " in this study.");
+        for (auto& index : m.index) index.clear();
+        return to_py(made);
     });
 }
 
@@ -1223,7 +1653,6 @@ Owned describe(T item) {
 PyObject* module_schema(PyObject*, PyObject*) {
     return guarded([&] {
         Owned out = own(PyDict_New());
-        put(out.get(), "relay.transformers", describe(protection::InstrumentTransformers{}));
         put(out.get(), "relay.pilot_scheme", describe(protection::PilotSchemeConfig{}));
         put(out.get(), "relay.oc_elements", describe(protection::OvercurrentElement{}));
         put(out.get(), "relay.distance_zones", describe(protection::DistanceZone{}));
@@ -1257,8 +1686,23 @@ PyMethodDef study_methods[] = {
     {"check", study_check, METH_VARARGS, nullptr},
     {"power_flow", study_power_flow, METH_VARARGS, nullptr},
     {"faults", study_faults, METH_VARARGS, nullptr},
-    {"pairs", study_pairs, METH_VARARGS, nullptr},
+    {"pairs", study_pairs, METH_NOARGS, nullptr},
+    {"set_pair", study_set_pair, METH_VARARGS, nullptr},
+    {"remove_pair", study_remove_pair, METH_VARARGS, nullptr},
+    {"matrix", study_matrix, METH_VARARGS, nullptr},
+    {"evaluate_pairs", study_evaluate_pairs, METH_VARARGS, nullptr},
+    {"find_worst", study_find_worst, METH_VARARGS, nullptr},
+    {"rule_out", study_rule_out, METH_VARARGS, nullptr},
+    {"choose_worst", study_choose_worst, METH_VARARGS, nullptr},
+    {"release_worst", study_release_worst, METH_VARARGS, nullptr},
+    {"terminal_pairs", study_terminal_pairs, METH_VARARGS, nullptr},
+    {"coordination", study_coordination, METH_VARARGS, nullptr},
+    {"results", study_results, METH_VARARGS, nullptr},
+    {"add_outages", study_add_outages, METH_VARARGS, nullptr},
+    {"duplicate", study_duplicate, METH_VARARGS, nullptr},
     {"blank_element", study_blank_element, METH_VARARGS, nullptr},
+    {"rename_element", study_rename_element, METH_VARARGS, nullptr},
+    {"remove_element", study_remove_element, METH_VARARGS, nullptr},
     {"curve_time", study_curve_time, METH_VARARGS, nullptr},
     {"curve_dial", study_curve_dial, METH_VARARGS, nullptr},
     {"damage", study_damage, METH_VARARGS, nullptr},

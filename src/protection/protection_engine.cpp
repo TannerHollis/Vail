@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cmath>
 #include <sstream>
+#include <tuple>
 
 namespace vale::protection {
 
@@ -302,11 +303,22 @@ private:
     }
 };
 
+/// The CT ratio of a differential element's partner in the relay at the other end. A relay without one counts as having
+/// the same CTs as this end.
+Real remote_ct_ratio(const RelayGroup& remote, const DifferentialElement& local) {
+    const DifferentialElement* partner = nullptr;
+    for (const auto& d : remote.diff_elements) {
+        if (d.enabled && (!partner || d.id == local.id)) partner = &d;
+    }
+    return (partner ? *partner : local).transformers.ct_ratio();
+}
+
 /// Check directional supervision for an OvercurrentElement
 bool check_oc_direction(
     const OvercurrentElement& oc,
     const PhaseABC& v_sec_abc,
     const Seq012& v_sec_012,
+    const PhaseABC& v_memory_sec_abc,
     const PhaseABC& i_sec_abc,
     const Seq012& i_sec_012) noexcept {
     if (oc.direction == DirectionMode::NonDirectional) return true;
@@ -327,20 +339,20 @@ bool check_oc_direction(
         i_op = 3.0 * i_sec_012.v2;
     } else {
         // 90-degree Quadrature Phase Polarization: pick phase with largest current
-        const Real ia = std::abs(i_sec_abc.a);
-        const Real ib = std::abs(i_sec_abc.b);
-        const Real ic = std::abs(i_sec_abc.c);
-        if (ia >= ib && ia >= ic) {
-            i_op = i_sec_abc.a;
-            // V_BC rotated by +90 deg aligns with V_A at unity PF
-            v_pol = (v_sec_abc.b - v_sec_abc.c) * Complex{0.0, 1.0};
-        } else if (ib >= ia && ib >= ic) {
-            i_op = i_sec_abc.b;
-            v_pol = (v_sec_abc.c - v_sec_abc.a) * Complex{0.0, 1.0};
-        } else {
-            i_op = i_sec_abc.c;
-            v_pol = (v_sec_abc.a - v_sec_abc.b) * Complex{0.0, 1.0};
+        const std::array<Complex, 3> i{i_sec_abc.a, i_sec_abc.b, i_sec_abc.c};
+        std::size_t p = 0;
+        for (const std::size_t other : {std::size_t{1}, std::size_t{2}}) {
+            if (std::abs(i[other]) > std::abs(i[p])) p = other;
         }
+        i_op = i[p];
+        // V_BC rotated by +90 deg aligns with V_A at unity PF
+        const auto quadrature = [p](const PhaseABC& v) {
+            const std::array<Complex, 3> phases{v.a, v.b, v.c};
+            return (phases[(p + 1) % 3] - phases[(p + 2) % 3]) * Complex{0.0, 1.0};
+        };
+        v_pol = quadrature(v_sec_abc);
+        // A fault at the relay leaves no voltage, so it goes by the one from before the fault.
+        if (std::abs(v_pol) < 1e-6) v_pol = quadrature(v_memory_sec_abc);
     }
 
     if (std::abs(v_pol) < 1e-6 || std::abs(i_op) < 1e-6) {
@@ -364,6 +376,43 @@ bool check_oc_direction(
         return seq_dir_ok && pos_dir_ok;
     }
     return seq_dir_ok;
+}
+
+/// Hold back what is not enabled, and take the time from what does not trip. Goes by pickup: timers of the element that
+/// enables do not count.
+void apply_enabling(const RelayGroup& rg, std::vector<ElementOperation>& ops) {
+    struct Rule {
+        const std::string* enabled_by;
+        bool trips;
+    };
+    std::unordered_map<std::string, Rule> rules;
+    for (const auto& e : rg.oc_elements) rules[e.id] = {&e.enabled_by, e.trips};
+    for (const auto& z : rg.distance_zones) rules[z.id] = {&z.enabled_by, z.trips};
+    std::unordered_map<std::string, bool> measured;
+    for (const auto& op : ops) measured[op.element_id] = op.picked_up;
+
+    // An element that is not there or not in use has not picked up. Neither have elements that wait for each other.
+    const auto works = [&](const std::string& id) {
+        const std::string* at = &id;
+        for (std::size_t steps = 0; steps <= rules.size(); ++steps) {
+            const auto seen = measured.find(*at);
+            const auto rule = rules.find(*at);
+            if (seen == measured.end() || !seen->second || rule == rules.end()) return false;
+            if (rule->second.enabled_by->empty()) return true;
+            at = rule->second.enabled_by;
+        }
+        return false;
+    };
+    for (auto& op : ops) {
+        const Rule rule = rules.at(op.element_id);
+        if (op.picked_up && !rule.enabled_by->empty() && !works(*rule.enabled_by)) {
+            op.picked_up = false;
+            op.held_by = *rule.enabled_by;
+        }
+        if (op.picked_up && rule.trips) continue;
+        op.relay_operate_time_sec.reset();
+        op.breaker_clear_time_sec.reset();
+    }
 }
 
 } // namespace
@@ -426,49 +475,47 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
         if (it_bus == bus_map.end()) continue;
         const auto& bus_state = *(it_bus->second);
 
-        const Real ct_r = rg.transformers.ct_ratio();
-        const Real vt_r = rg.transformers.vt_ratio();
-        if (ct_r <= 0.0 || vt_r <= 0.0) continue; // not entered yet
-
         // Primary currents (Amps) and voltages (Volts LN)
         const PhaseABC i_pri_amps = rg.at_from_terminal ? br.i_from_abc_amps : br.i_to_abc_amps;
-        ev.i_sec_abc = {i_pri_amps.a / ct_r, i_pri_amps.b / ct_r, i_pri_amps.c / ct_r};
-        ev.i_sec_012 = ev.i_sec_abc.to_012();
-
-        ev.v_sec_abc = {
-            (bus_state.v_abc_kv_ln.a * 1000.0) / vt_r,
-            (bus_state.v_abc_kv_ln.b * 1000.0) / vt_r,
-            (bus_state.v_abc_kv_ln.c * 1000.0) / vt_r
-        };
-        ev.v_sec_012 = ev.v_sec_abc.to_012();
+        ev.i_abc_amps = i_pri_amps;
+        ev.i_012_amps = i_pri_amps.to_012();
+        ev.v_abc_kv = bus_state.v_abc_kv_ln;
+        ev.v_012_kv = ev.v_abc_kv.to_012();
 
         // Pre-fault positive-sequence voltage at this bus for memory polarization
         const PhaseABC v_pre_kv_ln = Seq012{{0.0, 0.0}, units::pu_to_kv_ln(bus_state.v1_pre_pu, bus_state.base_kv), {0.0, 0.0}}.to_abc();
 
+        const auto scaled = [](const PhaseABC& v, Real k) { return PhaseABC{v.a * k, v.b * k, v.c * k}; };
+
         // 1A. Evaluate Overcurrent Elements (50 / 51 / 67)
         for (const auto& oc : rg.oc_elements) {
-            if (!oc.enabled) continue;
+            if (!oc.enabled || !oc.transformers.known()) continue;
+
+            const Real to_sec_v = 1000.0 / oc.transformers.vt_ratio();
+            const PhaseABC i_sec_abc = scaled(ev.i_abc_amps, 1.0 / oc.transformers.ct_ratio());
+            const Seq012 i_sec_012 = i_sec_abc.to_012();
+            const PhaseABC v_sec_abc = scaled(ev.v_abc_kv, to_sec_v);
 
             Real i_op_sec = 0.0;
             std::string loop_label = "ABC";
             if (oc.quantity == OCQuantity::PhaseMaxABC) {
-                const Real ia = std::abs(ev.i_sec_abc.a);
-                const Real ib = std::abs(ev.i_sec_abc.b);
-                const Real ic = std::abs(ev.i_sec_abc.c);
+                const Real ia = std::abs(i_sec_abc.a);
+                const Real ib = std::abs(i_sec_abc.b);
+                const Real ic = std::abs(i_sec_abc.c);
                 i_op_sec = std::max({ia, ib, ic});
                 loop_label = (ia >= ib && ia >= ic) ? "A" : ((ib >= ic) ? "B" : "C");
             } else if (oc.quantity == OCQuantity::NeutralResidual3I0) {
-                i_op_sec = std::abs(3.0 * ev.i_sec_012.v0);
+                i_op_sec = std::abs(3.0 * i_sec_012.v0);
                 loop_label = "3I0";
             } else if (oc.quantity == OCQuantity::NegativeSeq3I2) {
-                i_op_sec = std::abs(3.0 * ev.i_sec_012.v2);
+                i_op_sec = std::abs(3.0 * i_sec_012.v2);
                 loop_label = "3I2";
             } else {
-                i_op_sec = std::abs(ev.i_sec_012.v1);
+                i_op_sec = std::abs(i_sec_012.v1);
                 loop_label = "I1";
             }
 
-            const bool dir_ok = check_oc_direction(oc, ev.v_sec_abc, ev.v_sec_012, ev.i_sec_abc, ev.i_sec_012);
+            const bool dir_ok = check_oc_direction(oc, v_sec_abc, v_sec_abc.to_012(), scaled(v_pre_kv_ln, to_sec_v), i_sec_abc, i_sec_012);
             const Real mult = (oc.pickup_sec_amps > 0.0) ? (i_op_sec / oc.pickup_sec_amps) : 0.0;
 
             ElementOperation op{};
@@ -479,7 +526,9 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
             op.multiple_of_pickup = mult;
             op.active_loop = loop_label;
 
-            if (dir_ok) {
+            if (dir_ok && !oc.trips) {
+                op.picked_up = oc.pickup_sec_amps > 0.0 && mult >= 1.0; // it has no curve
+            } else if (dir_ok) {
                 if (const auto best_t = operate_time_sec(oc, i_op_sec)) {
                     op.picked_up = true;
                     op.relay_operate_time_sec = *best_t;
@@ -521,9 +570,10 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
         }
 
         // Evaluate Distance Zones (21P / 21G)
-        const Real pri_to_sec_z = rg.transformers.z_ohms_pri_to_sec_factor();
         for (const auto& dz : rg.distance_zones) {
-            if (!dz.enabled) continue;
+            if (!dz.enabled || !dz.transformers.known()) continue;
+            const Real pri_to_sec_z = dz.transformers.z_ohms_pri_to_sec_factor();
+            const Real least_amps = dz.min_current_pct / 100.0 * dz.transformers.ct_primary_amps;
 
             // Optional parallel-line zero-sequence mutual current compensation 3*k0m*I0_parallel
             // Blocked when |I0_par| > |I0_local| (external fault on the parallel line per IEEE C37.113)
@@ -543,9 +593,9 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
 
             // Local sequence directional supervision (32P) using uncompensated local terminal current
             bool dir_32_ok = true;
-            if (dz.direction != DirectionMode::NonDirectional && std::abs(ev.i_sec_012.v1) > 1e-4) {
-                const Complex v1_ref = ev.v_sec_012.v1 * phasor_deg(1.0, -dz.line_angle_deg);
-                const Real t_32 = (ev.i_sec_012.v1 * std::conj(v1_ref)).real();
+            if (dz.direction != DirectionMode::NonDirectional && std::abs(ev.i_012_amps.v1) > 1e-4 * dz.transformers.ct_ratio()) {
+                const Complex v1_ref = ev.v_012_kv.v1 * phasor_deg(1.0, -dz.line_angle_deg);
+                const Real t_32 = (ev.i_012_amps.v1 * std::conj(v1_ref)).real();
                 dir_32_ok = (dz.direction == DirectionMode::Forward) ? (t_32 >= 0.0) : (t_32 < 0.0);
             }
 
@@ -561,6 +611,7 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
 
             for (std::size_t p = 0; p < 3; ++p) {
                 if (!dir_32_ok) break;
+                if (std::abs(i_pri_a[p]) < least_amps) continue;
                 Complex z_loop_pri{1e6, 1e6};
                 Complex v_fault_loop{1.0, 0.0};
                 Complex v_mem_loop{1.0, 0.0};
@@ -568,6 +619,7 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
 
                 if (dz.loop_type == DistanceLoopType::Phase21P) {
                     const std::size_t q = (p + 1) % 3;
+                    if (std::abs(i_pri_a[q]) < least_amps) continue;
                     // Faulted-phase supervision: both phases p and q must carry significant fault current
                     if (std::abs(i_pri_a[p]) >= 0.35 * max_i_pri && std::abs(i_pri_a[q]) >= 0.35 * max_i_pri) {
                         z_loop_pri = ev.z_phase_loops_pri_ohms[p];
@@ -606,6 +658,8 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
             ev.element_ops.push_back(std::move(op));
         }
 
+        apply_enabling(rg, ev.element_ops);
+
         // Determine pilot transmit assertions (Permissive TX from Zone 2 / Forward 67N, Blocking TX from Reverse Z3/67R)
         for (const auto& op : ev.element_ops) {
             if (!op.picked_up) continue;
@@ -639,27 +693,31 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
 
         // 2A. Differential Elements (87L / 87T)
         for (const auto& df : rg.diff_elements) {
-            if (!df.enabled || df.pickup_diff_sec_amps <= 0.0) continue; // not entered yet
+            if (!df.enabled || df.pickup_diff_sec_amps <= 0.0 || !df.transformers.known()) continue; // not entered yet
+            const Real ct_local = df.transformers.ct_ratio();
             ElementOperation op{};
             op.element_id = df.id;
             op.element_type = "DIFF";
 
-            Complex i_loc = ev.i_sec_abc.a;
+            Complex i_loc = ev.i_abc_amps.a / ct_local;
             Complex i_rem{0.0, 0.0};
             if (df.remote_relay_group_id >= 0) {
                 auto it_rem = rg_id_to_idx.find(df.remote_relay_group_id);
                 if (it_rem != rg_id_to_idx.end()) {
                     // Find phase with largest differential current |I_loc + I_rem|
                     const auto& rem_ev = evals[it_rem->second];
-                    const Real da = std::abs(ev.i_sec_abc.a + rem_ev.i_sec_abc.a);
-                    const Real db = std::abs(ev.i_sec_abc.b + rem_ev.i_sec_abc.b);
-                    const Real dc = std::abs(ev.i_sec_abc.c + rem_ev.i_sec_abc.c);
-                    if (da >= db && da >= dc) {
-                        i_loc = ev.i_sec_abc.a; i_rem = rem_ev.i_sec_abc.a; op.active_loop = "A";
-                    } else if (db >= dc) {
-                        i_loc = ev.i_sec_abc.b; i_rem = rem_ev.i_sec_abc.b; op.active_loop = "B";
-                    } else {
-                        i_loc = ev.i_sec_abc.c; i_rem = rem_ev.i_sec_abc.c; op.active_loop = "C";
+                    const auto [loc, rem] = std::pair{ev.i_abc_amps, rem_ev.i_abc_amps};
+                    const Real ct_remote = remote_ct_ratio(relay_groups[it_rem->second], df);
+                    if (ct_remote <= 0.0) continue; // not entered yet
+                    const std::array<std::tuple<Complex, Complex, const char*>, 3> phases{{
+                        {loc.a / ct_local, rem.a / ct_remote, "A"}, {loc.b / ct_local, rem.b / ct_remote, "B"}, {loc.c / ct_local, rem.c / ct_remote, "C"}}};
+                    Real most = -1.0;
+                    for (const auto& [l, r, phase] : phases) {
+                        if (std::abs(l + r) <= most) continue;
+                        most = std::abs(l + r);
+                        i_loc = l;
+                        i_rem = r;
+                        op.active_loop = phase;
                     }
                 }
             }

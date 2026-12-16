@@ -6,6 +6,7 @@
 #include <vale/powerflow/power_flow_solver.hpp>
 #include <vale/protection/relay_models.hpp>
 #include <vale/shortcircuit/short_circuit_solver.hpp>
+#include <vale/study/cases.hpp>
 
 #include <QColor>
 #include <QGraphicsItem>
@@ -27,8 +28,8 @@ struct DrawContext {
     const NetworkModel* network{nullptr};
     const powerflow::PowerFlowResult* results{nullptr};
     const shortcircuit::FaultResult* fault{nullptr};
-    const std::vector<protection::RelayGroup>* relays{nullptr};
-    std::set<Ref> outages; // out of service in the case the result is for
+    std::set<Ref> outages;  // out of service in the case or contingency on screen
+    std::set<Ref> restored; // in service there, although not in the base model
     FaultQuantity quantity{FaultQuantity::PhaseA};
     DiagramColors colors;
     std::map<Ref, int> lanes; // separates parallel branches between the same two buses
@@ -55,12 +56,11 @@ public:
 private:
     enum class Align { Left, Center, Right };
 
-    [[nodiscard]] bool live(bool in_service) const { return in_service && !ctx_.outages.contains(ref_); }
+    [[nodiscard]] bool live(bool in_service) const { return !ctx_.outages.contains(ref_) && (in_service || ctx_.restored.contains(ref_)); }
     void refresh_bus(const Bus& bus);
     void refresh_branch(const std::string& name, int from, int to, bool in_service, bool transformer);
     void refresh_transformer3(const Transformer3W& x);
     void refresh_hanging();
-    void add_relay_marks(const std::vector<DiagramPoint>& path);
     void set_end_label(std::size_t slot, const QString& text, const std::vector<DiagramPoint>& path, bool at_start);
     void set_label(std::size_t slot, const QString& text, QPointF at, Align align, bool vertical = false);
 
@@ -76,6 +76,32 @@ private:
     Real width_{1.5};
     bool in_service_{true};
     std::array<QGraphicsSimpleTextItem*, 4> labels_{};
+};
+
+/// The relays at one breaker: a square on the branch, next to the bus. The scene handles the mouse.
+class RelayMark : public QGraphicsItem {
+public:
+    /// While relays are chosen for a study, every mark stands out and says whether it is in.
+    enum class Look { Plain, InStudy, Candidate, Picked };
+
+    RelayMark(study::StudyTerminal at, const DrawContext& ctx);
+
+    [[nodiscard]] const study::StudyTerminal& terminal() const { return at_; }
+    /// Follow the branch.
+    void refresh();
+    void set_look(Look look, bool in_service, bool chosen);
+    [[nodiscard]] Look look() const { return look_; }
+
+    [[nodiscard]] QRectF boundingRect() const override { return {-13, -13, 26, 26}; }
+    void paint(QPainter* p, const QStyleOptionGraphicsItem* option, QWidget* widget) override;
+
+private:
+    study::StudyTerminal at_;
+    const DrawContext& ctx_;
+    QColor color_;
+    Look look_{Look::Plain};
+    bool in_service_{true};
+    bool chosen_{false}; // the relay panel shows it
 };
 
 } // namespace vale::app

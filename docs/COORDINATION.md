@@ -1,18 +1,23 @@
 # Coordination viewer
 
-A panel beside the diagram for setting relays and seeing whether they work together. It follows the open study and the
-fault on screen: place or move a fault, and every time in the panel is for that fault.
+Relays are set in the main window, in the Relays panel beside the diagram. Their charts are in the coordination window. Both
+follow the fault on screen: place or move a fault, and every time is for that fault.
 
 ## How it is put together
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| Calculations | `vale/protection/coordination.hpp` | Operating times, points of a curve, outline of a zone, check of relay pairs. No Qt |
+| Calculations | `vale/protection/coordination.hpp` | Operating times, points of a curve, outline of a zone. No Qt |
+| Pairs | `vale/protection/pairs.hpp` | Which relays back each other up, and how they do. No Qt. See [COORDINATION_STUDY.md](COORDINATION_STUDY.md) |
 | Changes | `vale/edit/relay_edit.hpp` | Starting values, checks, deleting, changing units. Used by the panel and by scripts. No Qt |
 | Damage | `vale/protection/damage.hpp` | How long transformers and conductors withstand current. No Qt |
 | Curves | `src/app/curve_plot` | Time-current curves on log-log axes. Draws, measures and drags; stores nothing |
+| Breaker | `src/app/breaker_dialog` | Name, trip time and pilot scheme of the relays at one breaker |
 | Reach | `src/app/reach_plot` | Distance zones and the fault on the R-X plane |
-| Panel | `src/app/coordination_panel` | List of relays, settings, and the Curves, Reach, This Fault and Pairs pages |
+| Window | `src/app/study_window` | A window of its own, for another monitor or snapped beside the main one |
+| Relays | `src/app/relays_panel` | In the main window: the relays, the small window with the settings of one, and its pairs |
+| Charts | `src/app/coordination_panel` | In the coordination window: the Curves, Reach and This Fault pages |
+| Both | `src/app/relay_view.hpp` | What those two have in common: the study they follow and what each relay does in the fault on screen |
 | Boxes of text | `src/app/plot_box.hpp` | Legends, readouts and the frame that both charts share |
 
 Rules:
@@ -21,15 +26,38 @@ Rules:
 - **Changing a relay keeps results.** Relay settings do not affect a power flow or fault, so `Change::Relays` leaves them on screen.
 - **Times come from the solver, not from the picture.** The engine uses each relay's own current, its direction and its CT.
   A curve alone cannot show infeed, or a relay that looks the other way.
-- **No made-up settings.** A new relay starts with an empty CT ratio and a new element with an empty pickup. The panel says what is missing.
+- **CT and VT ratios belong to each relay, not to the breaker.** Every overcurrent element, distance zone and differential
+  element has its own, with its other settings (double-click it in the list). The breaker (the relay group) has only what its relays share: the trip
+  time, a name and the pilot scheme. Those are in a dialog: double-click the breaker in the list, or right-click the line on the diagram.
+  Files from before this had one ratio for each breaker, and open with that ratio on all its relays.
+- **No made-up settings.** A new element starts without a pickup, and the first one at a breaker without a CT ratio. An element added while
+  another is selected starts with the ratios of that one. The panel says what is missing.
   What the model knows is filled in: bus voltage, line angle and zero-sequence compensation.
+
+## Conditions
+
+Every zone and overcurrent element can be **enabled by** one other zone or overcurrent element at the same breaker. It then only
+operates while that one picks up: a zone with a fault detector, or an overcurrent that a zone lets through (torque control).
+
+- Pickup counts, not the trip. The delay of the element that enables adds nothing.
+- The whole element counts, not phase by phase: any phase or loop of the one enables the other.
+- An element can wait for one that waits for another, but not in a ring. One that enables has to be in use.
+- Clear **Trips the breaker** for an element that only enables others, sends a pilot signal or is in the trip equation. It has a
+  pickup, but no curve or delay, and is left out of the charts and of checks that compare times. Blocking pairs still have it.
+- The list says "picks up" for such an element, and "held back" for one that sees the fault but is not enabled.
+- Renaming an element follows its name everywhere: in conditions, the trip equation, and the ticks and cases of pairs. Deleting one
+  leaves what it enabled without a condition, and says so.
 
 ## Reading the curves
 
 - Currents are primary amps. With relays at several voltages, each current is multiplied by the ratio of its own
   voltage to the one chosen above the chart.
-- The list is also the legend: a ticked box has the color of its curve or zone. The phase and ground zone with the same
-  number share a color. Where they also have the same outline and delay, they are drawn as one.
+- A check from the study's tree draws only its two elements. The + button adds any other curve, and those of damage. On the Reach
+  page it chooses which zones are drawn.
+- The phase and ground zone with the same number share a color. Where they also have the same outline and delay, they are drawn as one.
+- For a check between zones, the Reach page shows both from the backup: its own line first, then the primary's. The fault is where
+  each relay measures it. With infeed the backup measures it farther away than it is, so the two points come apart.
+- Double-click a curve for its settings.
 - A dot marks each relay's own current and time for the fault on screen. Relays rarely see the same current, so the dots need not line up.
 - Times are relay times, without the breaker. The margin between two relays therefore has to cover breaker time, overtravel and error.
 
@@ -46,7 +74,7 @@ named that way. It is no longer offered, and its times have not changed.
 
 ## Damage curves
 
-Select a line or transformer, then Add > Damage Curve. The data is stored with the equipment, and starts empty. The curve
+Select a line or transformer on the diagram, then press + above the curves and choose its damage curve. The data is stored with the equipment, and starts empty. The curve
 is fixed by that data, so it cannot be dragged. With a fault on screen, the square marks the branch's own current and how
 long it withstands it.
 
@@ -67,20 +95,18 @@ The curve stops at 10 s, beyond which the method is too strict.
 
 Three-winding transformers have no damage curve yet.
 
-## Pair check
+## Pairs
 
-For each relay on a line, faults are placed at 10, 50 and 90 % of the line, three-phase and one phase to ground. A backup is
-any relay on another line or transformer that looks towards the primary relay's bus. Each pair gets one of these:
+The Relays panel lists the pairs of the selected relay. What is checked, the trip matrix and the search for worst cases are
+in [COORDINATION_STUDY.md](COORDINATION_STUDY.md). Each check gets one of these:
 
-- **Short**: the backup is less than the required margin behind the primary, or ahead of it.
-- **Primary does not operate**.
-- **Backup does not operate**, although it carries current towards the fault. The settings leave a gap,
-  or the relay is not finished, for example without a CT ratio.
+- **Primary does not operate**, or neither of the two.
+- **Margin too short**: the backup is less than the required margin behind the primary, or ahead of it.
+- **The backup's zone reaches past the primary's.**
 - **Good**.
-- **Backup not involved**: it does not operate, and does not feed the fault either. Its settings are not at
-  fault, but another relay has to back up this one.
-
-Clicking a row puts that fault on the diagram and shows the curves of both relays.
+- **The backup does not see the fault**, although it carries current towards it. The settings leave a gap,
+  or an element is not finished, for example without a CT ratio.
+- **Not involved**: the fault says nothing about this check.
 
 ## Later
 

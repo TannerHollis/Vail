@@ -58,7 +58,7 @@ void check_file() {
 
     // Files from before cases existed still open.
     std::string older = io::JsonModelIO::to_json_string(s.network);
-    const auto version = older.find("\"version\": 3");
+    const auto version = older.find("\"version\": 4");
     VALE_CHECK(version != std::string::npos);
     older.replace(version, 12, "\"version\": 2");
     older.replace(older.find("power_flow_cases"), 16, "unknown_to_vale_");

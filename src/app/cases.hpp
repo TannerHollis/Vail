@@ -1,53 +1,91 @@
 #pragma once
 
 #include "document.hpp"
-#include "equipment_dialog.hpp"
 
-#include <vale/study/cases.hpp>
+#include <vale/study/results.hpp>
 
-#include <QDialog>
 #include <QWidget>
 
+#include <map>
 #include <optional>
-#include <string>
 #include <vector>
 
 class QAction;
-class QListWidget;
+class QLabel;
+class QMenu;
 class QToolButton;
 class QTreeWidget;
 class QTreeWidgetItem;
 
 namespace vale::app {
 
-/// Names a saved case.
+/// Names something in the study list.
 struct CaseRef {
-    enum class Type { PowerFlow, Fault };
+    /// PowerFlow and Fault are single cases, outside any study. Base is the model without any changes, and has no id.
+    /// PairCase belongs to a coordination pair, and is in the panel of those rather than in the list.
+    enum class Type { PowerFlow, Fault, Base, Study, Contingency, PairCase };
     Type type{Type::PowerFlow};
     int id{0};
     bool operator==(const CaseRef&) const = default;
 };
 
 /// What a case changes about the network, such as "Load 115%, out of service: Line 2-3". Empty if nothing.
-[[nodiscard]] QString conditions_text(const NetworkModel& net, const study::PowerFlowCase& c);
+[[nodiscard]] QString conditions_text(const NetworkModel& net, const study::Case& c);
 [[nodiscard]] QString conditions_text(const NetworkModel& net, const study::FaultCase& c);
 /// The fault itself, such as "1LG A, Line 2-3 at 50%".
-[[nodiscard]] QString fault_text(const NetworkModel& net, const study::FaultCase& c);
+[[nodiscard]] QString fault_text(const NetworkModel& net, const study::FaultSetup& c);
+/// Only where it is, such as "Line 2-3 at 50%".
+[[nodiscard]] QString fault_place(const NetworkModel& net, const study::FaultSetup& c);
+/// Such as "Line 2-3 at 2 SUBA".
+[[nodiscard]] QString terminal_text(const Study& study, const study::StudyTerminal& terminal);
+/// Such as "SUBA 2-3, then NORTH 1-2": the one that operates first comes first.
+[[nodiscard]] QString pair_name(const Study& study, const study::PairKey& key);
+[[nodiscard]] QString margin_text(study::PairKind kind, const study::ElementPair& check, const study::PairResult& result);
 
-/// The study's saved cases. It changes nothing itself: the signals ask the window to.
+/// A result in a word or two, and whether it needs a look.
+struct Verdict {
+    enum class Level { Good, Note, Problem };
+    Level level{Level::Good};
+    QString brief;    // for the list, such as "0.31 s"
+    QString text;     // "Margin too short"
+    QString details;  // what has changed, one sentence per line
+};
+[[nodiscard]] Verdict verdict_of(study::PairKind kind, const study::ElementPair& check, const study::PairResult& result);
+[[nodiscard]] Verdict verdict_of(study::PairKind kind, const study::PairCaseOutcome& result, bool accepted);
+/// The whole pair, or one of its checks: the worst result, and whether its worst cases are known.
+[[nodiscard]] Verdict verdict_of(const study::PairOutcome& pair, bool searched, const study::ElementPair* check = nullptr);
+
+/// The worst of everything that is known about a pair, or about one of its checks.
+struct WorstResult {
+    const study::PairResult* result{nullptr}; // null if no fault says anything
+    study::ElementPair check;
+    const study::Tried* normal{nullptr}; // where it is from: the model as it is,
+    int case_id{0};                      // or a case
+};
+[[nodiscard]] WorstResult worst_result(const study::PairOutcome& pair, const study::ElementPair* check = nullptr);
+[[nodiscard]] Verdict verdict_of(const study::FlowOutcome& result, bool accepted);
+
+/// The studies with their contingencies, then the single cases. It changes nothing itself: the signals ask
+/// the window to.
 class CaseList : public QWidget {
     Q_OBJECT
 
 public:
     explicit CaseList(QWidget* parent = nullptr);
     void set_new_actions(const QList<QAction*>& actions);
+    /// Also in the menu of a row, if they apply to it.
+    void set_more_actions(const QList<QAction*>& actions);
     void show_cases(const Study& study);
-    /// Mark the case whose result is on the diagram. `changed` means it no longer matches the saved one.
-    void set_shown(std::optional<CaseRef> shown, bool changed = false);
+    /// Null while they are being calculated: those on show are then out of date.
+    void show_results(const study::StudyResults* results);
+    /// Mark what is on the diagram: the open contingency, the base model with 0 or neither with -1, and the case whose result is shown.
+    /// `changed` means it no longer matches the saved one.
+    void set_shown(int contingency, std::optional<CaseRef> shown, bool changed = false);
     void select(CaseRef ref);
     [[nodiscard]] std::optional<CaseRef> selected() const;
 
 signals:
+    void selection_changed();
     void run_requested(vale::app::CaseRef ref);
     void edit_requested(vale::app::CaseRef ref);
     void duplicate_requested(vale::app::CaseRef ref);
@@ -58,6 +96,7 @@ protected:
 
 private:
     void mark_shown();
+    void mark_results();
     void update_buttons();
 
     QTreeWidget* tree_;
@@ -67,35 +106,14 @@ private:
     QAction* edit_;
     QAction* duplicate_;
     QAction* delete_;
+    QList<QAction*> more_;
+    study::Cases cases_;
+    std::map<int, std::vector<study::PairKey>> pairs_in_; // of each coordination study
+    study::StudyResults results_;
+    bool waiting_{false};
+    int opened_{0}; // the open contingency
     std::optional<CaseRef> shown_;
     bool shown_changed_{false};
-};
-
-/// Edits the name and conditions of a case. Where a fault is and its type are set in the fault panel instead.
-class CaseDialog : public QDialog {
-    Q_OBJECT
-
-public:
-    CaseDialog(const Study& study, study::PowerFlowCase& draft, QWidget* parent = nullptr);
-    CaseDialog(const Study& study, study::FaultCase& draft, QWidget* parent = nullptr);
-    void accept() override;
-
-private:
-    CaseDialog(const NetworkModel& net, study::Case& draft, QWidget* parent);
-    QLineEdit* number(const QString& label, Real& target, Real factor);
-    QCheckBox* check(const QString& label, bool& target);
-    void build_outages(const NetworkModel& net);
-    void update_outage_title();
-
-    study::Case& draft_;
-    std::vector<std::string> taken_; // names of the other cases
-    QFormLayout* form_;
-    QLineEdit* name_;
-    QLabel* outage_title_;
-    QListWidget* outages_;
-    std::vector<std::unique_ptr<NumberField>> fields_;
-    std::vector<std::function<void()>> store_;
-    std::vector<std::function<QString()>> checks_;
 };
 
 } // namespace vale::app

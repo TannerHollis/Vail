@@ -77,9 +77,13 @@ std::string AspenDxtIO::to_dxt_string(
 
     out << "[RELAY GROUP DATA]\n";
     for (const auto& rg : relays) {
+        // One ratio for each relay is all this format holds.
+        const auto ratios = !rg.oc_elements.empty()      ? rg.oc_elements.front().transformers
+                            : !rg.distance_zones.empty() ? rg.distance_zones.front().transformers
+                                                         : protection::InstrumentTransformers{.ct_primary_amps = 0.0};
         out << rg.id << ", '" << rg.name << "', " << rg.branch_id << ", "
-            << (rg.at_from_terminal ? 1 : 0) << ", " << rg.transformers.ct_primary_amps << ", "
-            << rg.transformers.vt_primary_kv_ll << "\n";
+            << (rg.at_from_terminal ? 1 : 0) << ", " << ratios.ct_primary_amps << ", "
+            << ratios.vt_primary_kv_ll << "\n";
     }
     out << "[END RELAY GROUP DATA]\n";
     return out.str();
@@ -165,8 +169,6 @@ SystemStudyBundle AspenDxtIO::from_dxt_string(const std::string& dxt_text) {
             rg.name = toks[1];
             rg.branch_id = std::stoi(toks[2]);
             rg.at_from_terminal = (std::stoi(toks[3]) != 0);
-            rg.transformers.ct_primary_amps = std::stod(toks[4]);
-            rg.transformers.vt_primary_kv_ll = std::stod(toks[5]);
             bundle.relay_groups.push_back(std::move(rg));
         }
     }

@@ -187,7 +187,8 @@ class View:
         """Show a result in the window.
 
         A power flow, a fault, one fault of a sweep or a saved case goes on the diagram.
-        A relay or one of its elements opens in the Coordination panel.
+        A contingency or a case of a coordination pair opens there too, and a study opens its results.
+        A relay or one of its elements opens in the coordination window.
         A table or a matplotlib figure goes in the Results panel, in a tab with this name.
         """
         if isinstance(result, Table):
@@ -220,7 +221,7 @@ class View:
                           element=element.name if element is not None else "")
             return
         if not isinstance(result, (PowerFlow, FaultPoint)):
-            raise StudyError("show() takes a power flow, a fault, a saved case, a relay, a table or a figure.")
+            raise StudyError("show() takes a power flow, a fault, a saved case, a study, a relay, a table or a figure.")
         if isinstance(result, PowerFlow) and not result.converged:
             raise StudyError("This power flow has no solution to show.")
         asked = result._asked
@@ -233,7 +234,7 @@ class View:
 
 
     def show_curves(self, *elements: RelayBase | OvercurrentBase | BranchBase | list[Any]) -> None:
-        """Draw these time-current curves in the Coordination panel, and no others.
+        """Draw these time-current curves in the coordination window, and no others.
 
         A relay stands for all of its curves, a line or transformer for its damage curve.
         """

@@ -1,5 +1,9 @@
 // Drives the one-line editor with real mouse and key events, without showing a window.
 
+#include "../src/app/case_dialogs.hpp"
+#include "../src/app/breaker_dialog.hpp"
+#include "../src/app/pair_cases.hpp"
+#include "../src/app/pair_dialog.hpp"
 #include "../src/app/cases.hpp"
 #include "../src/app/coordination_panel.hpp"
 #include "../src/app/equipment_dialog.hpp"
@@ -11,6 +15,7 @@
 #include "../src/app/script_host.hpp"
 #include "../src/app/scripts_panel.hpp"
 #include "../src/app/split_view.hpp"
+#include "../src/app/study_results.hpp"
 #include "../src/app/theme.hpp"
 
 #include <vale/core/benchmarks.hpp>
@@ -21,6 +26,8 @@
 #include <QBuffer>
 #include <QCheckBox>
 #include <QMouseEvent>
+#include <QPushButton>
+#include <QStatusBar>
 #include <QTableWidget>
 #include <QComboBox>
 #include <QDialog>
@@ -30,12 +37,14 @@
 #include <QFile>
 #include <QDoubleSpinBox>
 #include <QLabel>
+#include <QInputDialog>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QFormLayout>
 #include <QSettings>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTableView>
@@ -48,6 +57,78 @@
 using namespace vale;
 using namespace vale::app;
 using Tool = OneLineScene::Tool;
+
+static void trigger(MainWindow& window, const QString& text) {
+    for (auto* a : window.findChildren<QAction*>()) {
+        if (a->text().remove('&') == text) {
+            QVERIFY2(a->isEnabled(), qPrintable(text));
+            a->trigger();
+            return;
+        }
+    }
+    QFAIL(qPrintable("no action " + text));
+}
+/// Use a menu action whose dialog is filled in by f and then accepted.
+template <class Dialog, class F>
+void fill_in(MainWindow& window, const QString& text, F f) {
+    bool seen = false;
+    QTimer::singleShot(0, &window, [&] {
+        auto* dialog = qobject_cast<Dialog*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        seen = true;
+        f(*dialog);
+        dialog->accept();
+        if (dialog->isVisible()) dialog->reject();
+    });
+    trigger(window, text);
+    QVERIFY(seen);
+}
+static void take_out(CaseDialog& dialog, const char* name, Ref ref) {
+    dialog.findChildren<QLineEdit*>().first()->setText(name);
+    dialog.findChild<ConditionsTable*>()->cell(ref, ConditionsTable::kService)->setCheckState(Qt::Unchecked);
+}
+/// The same, for a dialog that `open` brings up.
+template <class Dialog, class F, class Open>
+void fill_in_dialog(MainWindow& window, F f, Open open) {
+    bool seen = false;
+    QTimer::singleShot(0, &window, [&] {
+        auto* dialog = qobject_cast<Dialog*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        seen = true;
+        f(*dialog);
+        dialog->accept();
+        if (dialog->isVisible()) dialog->reject();
+    });
+    open();
+    QVERIFY(seen);
+}
+
+/// A window with the sample's relays and its coordination pairs.
+using What = PairCasesPanel::Row::What;
+struct Pairs {
+    MainWindow window;
+    OneLineScene* scene{window.findChild<OneLineScene*>()};
+    FaultPanel* fault{window.findChild<FaultPanel*>()};
+    CoordinationPanel* curves{window.coordination_window().findChild<CoordinationPanel*>()};
+    RelaysPanel* relays{window.findChild<RelaysPanel*>()};
+    PairCasesPanel* panel{window.coordination_window().findChild<PairCasesPanel*>()};
+
+    Pairs() { window.load_sample({benchmarks::create_aspen_benchmark_6bus(), benchmarks::create_aspen_benchmark_relays(), {}}); }
+    const Study& study() { return window.document().study(); }
+    const study::Cases& cases() { return study().cases; }
+    QPushButton* button(const QString& text) {
+        for (auto* b : panel->findChildren<QPushButton*>()) {
+            if (b->text() == text) return b;
+        }
+        throw std::runtime_error("no such button");
+    }
+};
+
+static QString result_of(MainWindow& window, int row) {
+    auto* table = window.flow_window().findChild<StudyResultsPanel*>()->findChild<QTableWidget*>();
+    auto* item = table->item(row, table->columnCount() - 1);
+    return item ? item->text() : QString();
+}
 
 /// A window that runs scripts and waits for them.
 struct Scripts {
@@ -96,8 +177,9 @@ private:
 /// A window with the sample's relays, the coordination panel open and a fault on the first line.
 struct Coordination {
     MainWindow window;
-    CoordinationPanel* panel{window.findChild<CoordinationPanel*>()};
-    CurvePlot* plot{window.findChild<CurvePlot*>()};
+    CoordinationPanel* panel{window.coordination_window().findChild<CoordinationPanel*>()};
+    RelaysPanel* relays{window.findChild<RelaysPanel*>()};
+    CurvePlot* plot{window.coordination_window().findChild<CurvePlot*>()};
     OneLineScene* scene{window.findChild<OneLineScene*>()};
     const RelayRef phase{1, RelayRef::Part::Overcurrent, "67P"};
 
@@ -135,7 +217,7 @@ struct Coordination {
     }
     template <class T>
     T* field(const QString& name) {
-        for (T* w : panel->findChildren<T*>(name)) {
+        for (T* w : relays->findChildren<T*>(name)) {
             if (!w->signalsBlocked()) return w; // the others are on their way out
         }
         return nullptr;
@@ -635,23 +717,294 @@ private slots:
 
         CaseDialog dialog(s, flow);
         dialog.findChildren<QLineEdit*>().first()->setText("Light");
-        auto* outages = dialog.findChild<QListWidget*>();
-        QCOMPARE(outages->item(0)->checkState(), Qt::Checked);
-        outages->item(0)->setCheckState(Qt::Unchecked);
-        outages->item(1)->setCheckState(Qt::Checked);
+        auto* table = dialog.findChild<ConditionsTable*>();
+        QCOMPARE(table->cell({Kind::Line, 2}, ConditionsTable::kService)->checkState(), Qt::Unchecked);
+        QCOMPARE(table->cell({Kind::Line, 2}, ConditionsTable::kService)->row(), 0); // what is changed comes first
+        table->cell({Kind::Line, 2}, ConditionsTable::kService)->setCheckState(Qt::Checked);
+        table->cell({Kind::Line, 1}, ConditionsTable::kService)->setCheckState(Qt::Unchecked);
+        const Ref load{Kind::Load, s.network.loads().front().id};
+        const int mw = ConditionsTable::column_of(study::Setting::What::Mw);
+        const QString base = table->cell(load, mw)->text();
+        QVERIFY(!table->cell({Kind::Line, 1}, mw)); // a line has no MW to set
+        table->cell(load, mw)->setText("nonsense");
+        QCOMPARE(table->cell(load, mw)->text(), base);
+        table->cell(load, mw)->setText("12.5");
+        const int mvar = ConditionsTable::column_of(study::Setting::What::Mvar);
+        table->cell(load, mvar)->setText("3");
+        table->cell(load, mvar)->setText(""); // back to the base model
         dialog.accept();
         QCOMPARE(dialog.result(), static_cast<int>(QDialog::Accepted));
         QCOMPARE(flow.name, std::string("Light"));
         QCOMPARE(flow.outages, (std::vector<Ref>{{Kind::Line, 1}}));
+        QVERIFY(flow.settings == (std::vector<study::Setting>{{load, study::Setting::What::Mw, 12.5}}));
 
         // A name already in use is refused.
         Study two = s;
         flow.id = 2;
         flow.name = "Peak";
         CaseDialog refused(two, flow);
-        QTimer::singleShot(0, [] { if (auto* box = QApplication::activeModalWidget()) box->close(); });
         refused.accept();
         QVERIFY(refused.result() != static_cast<int>(QDialog::Accepted));
+    }
+
+    /// The whole flow: pairs, a trip matrix, worst cases, ruling out, a study of terminals, and a case of one's own.
+    void coordination_study() {
+        Pairs w;
+        // Every pair of the selected relay is listed with its result.
+        w.relays->select({1, RelayRef::Part::Relay, {}});
+        auto* list = w.window.findChild<QTableWidget*>("pairs");
+        const auto all = study::pairs_of(w.study());
+        QCOMPARE(list->rowCount(), static_cast<int>(std::count_if(all.begin(), all.end(), [](const auto& p) { return p.settings.primary_id == 1 || p.settings.backup_id == 1; })));
+        QVERIFY(list->rowCount() > 1);
+        QTRY_VERIFY(!list->item(0, 1)->text().isEmpty() && list->item(0, 1)->text() != "...");
+
+        // Opening one shows the fault with the shortest margin and the curves of both.
+        list->selectRow(0);
+        const auto key = *w.relays->selected_pair();
+        emit w.relays->pair_chosen(key);
+        QVERIFY(w.scene->fault());
+        for (const Curve& c : w.window.coordination_window().findChild<CurvePlot*>()->curves()) QVERIFY(c.ref.relay == key.primary_id || c.ref.relay == key.backup_id);
+        QCOMPARE(w.window.document().undo_stack().count(), 0); // looking changes nothing
+
+        // Turned off, and on again.
+        list->item(0, 0)->setCheckState(Qt::Unchecked);
+        QVERIFY(!study::pair_of(w.study(), key)->on());
+        list->item(0, 0)->setCheckState(Qt::Checked);
+        QVERIFY(w.cases().pairs.empty()); // nothing left to remember
+
+        // Find the worst outages of this pair.
+        emit w.panel->find_requested({key});
+        QTRY_VERIFY_WITH_TIMEOUT(!w.cases().pair_cases.empty(), 20000);
+        const auto first = w.cases().pair_cases.front();
+        QVERIFY(!first.outages.empty() && !first.custom && !first.accepted);
+        std::size_t type = 0;
+        while (study::kPairFaults[type] != first.type) ++type;
+        w.panel->show_relay(1);
+        const PairCasesPanel::Row row{What::Worst, key, first.check, type, 0};
+        w.panel->select(row);
+        const auto by_hand = study::run(w.study().network, study::as_case(first));
+        QCOMPARE(w.scene->fault()->max_phase_fault_amps, by_hand.result->max_phase_fault_amps);
+        QVERIFY(study::in_service(w.study().network, first.outages.front())); // the base model is as it was
+
+        // Rule it out: the next one takes its place and is on the diagram.
+        QTimer::singleShot(0, &w.window, [] {
+            auto* ask = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            ask->setTextValue("Never switched alone");
+            ask->accept();
+        });
+        emit w.panel->rule_out_requested(row, first.outages);
+        QCOMPARE(w.cases().pairs.front().ruled_out.front().note, std::string("Never switched alone"));
+        for (const auto& c : w.cases().pair_cases) QVERIFY(c.outages != first.outages);
+        emit w.panel->bring_back_requested(row, first.outages);
+        QVERIFY(w.cases().pairs.front().ruled_out.empty());
+        QVERIFY(w.cases().pair_cases.front().outages == first.outages || w.cases().pair_cases.size() > 1);
+
+        // Accept, change a relay, and the pair says what is different and that it has to be searched again.
+        QTRY_VERIFY(w.button("Accept All")->isEnabled());
+        w.button("Accept All")->click();
+        for (const auto& c : w.cases().pair_cases) QVERIFY(c.accepted);
+        QTRY_VERIFY(!w.button("Accept All")->isEnabled());
+        Study slower = w.study();
+        for (auto& rg : slower.relay_groups) {
+            if (rg.id != key.backup_id) continue;
+            for (auto& e : rg.oc_elements) e.time_dial *= 1.5;
+            for (auto& z : rg.distance_zones) z.delay_sec += 0.2;
+        }
+        w.window.document().commit("Slower", slower, Document::Change::Relays);
+        QTRY_VERIFY(w.button("Accept All")->isEnabled());
+        QTRY_VERIFY(list->item(0, 1)->toolTip().contains("search again"));
+
+        // A study of the first line: both terminals, each with its pairs.
+        w.scene->select({{Kind::Line, 1}});
+        trigger(w.window, "New Coordination Study");
+        QVERIFY(w.scene->picking());
+        emit w.scene->picking_finished(true);
+        QVERIFY(!w.scene->picking());
+        QCOMPARE(w.cases().studies.size(), std::size_t{1});
+        QCOMPARE(w.cases().studies[0].terminals.size(), std::size_t{2});
+        QCOMPARE(w.cases().contingencies.size(), std::size_t{0});
+        QVERIFY(w.window.coordination_window().findChild<QDockWidget*>("pair_cases")->isVisible());
+        std::size_t pairs = 0;
+        for (const auto& at : study::pairs_in(w.study(), w.cases().studies[0], study::pairs_of(w.study()))) pairs += at.pairs.size();
+        QCOMPARE(w.panel->pairs().size(), pairs);
+
+        // A case of the user's own starts from what is on screen, and is changed from the diagram.
+        fill_in_dialog<CaseDialog>(w.window, [](CaseDialog& d) { take_out(d, "Two out", {Kind::Line, 2}); }, [&] { emit w.panel->new_case_requested(key, first.check); });
+        const auto own = w.cases().pair_cases.back();
+        QVERIFY(own.custom && own.accepted && own.name == "Two out" && own.check == first.check);
+        QVERIFY(std::find(own.outages.begin(), own.outages.end(), Ref{Kind::Line, 2}) != own.outages.end());
+        w.panel->select({What::Custom, key, own.check, 0, own.id});
+        QCOMPARE(w.fault->loaded().id, own.id);
+        emit w.scene->fault_requested(own.at(), 33.0);
+        emit w.fault->save_requested(); // moving the fault starts a new case
+        QCOMPARE(w.cases().pair_cases.back().percent, 33.0);
+        QVERIFY(w.cases().pair_cases.back().outages == own.outages);
+
+        // Deleting what is open goes back to the base model.
+        emit w.panel->delete_requested(w.cases().pair_cases.back().id);
+        QVERIFY(!w.scene->fault());
+        emit w.scene->fault_requested({Kind::Line, 1}, 20.0);
+        study::FaultCase plain;
+        static_cast<study::FaultSetup&>(plain) = w.fault->fault();
+        QCOMPARE(w.scene->fault()->max_phase_fault_amps, study::run(w.study().network, plain).result->max_phase_fault_amps);
+
+        // A relay takes its pairs along.
+        Study fewer = w.study();
+        std::erase_if(fewer.relay_groups, [&key](const auto& rg) { return rg.id == key.primary_id; });
+        emit w.curves->edited("Delete relay", fewer.relay_groups);
+        QVERIFY(w.cases().pair_cases.empty() && w.cases().pairs.empty());
+        w.window.document().undo_stack().undo();
+        QVERIFY(!w.cases().pair_cases.empty());
+    }
+
+    /// Each type of study has a window that can be arranged, put on another monitor and closed by itself.
+    void studies_have_their_own_windows() {
+        // The other tests run without settings. This one needs some, but not the user's.
+        const QTemporaryDir folder;
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, folder.path());
+        QCoreApplication::setOrganizationName("ValeTest");
+        const auto reset = qScopeGuard([] {
+            QCoreApplication::setOrganizationName({});
+            QSettings::setDefaultFormat(QSettings::NativeFormat);
+        });
+        Pairs w;
+        w.window.show();
+        StudyWindow& coordination = w.window.coordination_window();
+        StudyWindow& flows = w.window.flow_window();
+        QVERIFY(!coordination.isVisible() && !flows.isVisible());
+        QAction *open_coordination = nullptr, *open_flows = nullptr, *undo = nullptr;
+        for (auto* a : w.window.findChildren<QAction*>()) {
+            if (a->shortcut() == QKeySequence("F7")) open_coordination = a;
+            if (a->shortcut() == QKeySequence("F8")) open_flows = a;
+            if (a->shortcut() == QKeySequence(QKeySequence::Undo)) undo = a;
+        }
+        QVERIFY(open_coordination && open_flows && undo);
+        open_coordination->trigger();
+        open_flows->trigger();
+        for (StudyWindow* s : {&coordination, &flows}) {
+            QVERIFY(s->isVisible() && s->isWindow());
+            QVERIFY(!s->parentWidget() && !s->windowHandle()->transientParent()); // or it would stay above the main window
+            QVERIFY(s->actions().contains(undo));
+            QVERIFY(s->minimumSizeHint().height() <= 520); // half of a common monitor. The width depends on the font.
+        }
+
+        coordination.resize(1200, 640);
+        coordination.close();
+        QVERIFY(!coordination.isVisible() && flows.isVisible() && w.window.isVisible());
+        open_coordination->trigger();
+        QCOMPARE(coordination.size(), QSize(1200, 640));
+        coordination.showMinimized();
+        open_coordination->trigger();
+        QVERIFY(!coordination.isMinimized());
+
+        flows.setGeometry(60, 50, 620, 410); // fits the small screen of the tests, or Qt makes it fit
+        const QRect place = flows.geometry();
+        w.window.close();
+        QVERIFY(!coordination.isVisible() && !flows.isVisible());
+        MainWindow again;
+        again.flow_window().present();
+        QCOMPARE(again.flow_window().geometry(), place);
+    }
+
+    void trip_matrix() {
+        Pairs w;
+        const auto all = study::pairs_of(w.study());
+        const auto pair = *std::find_if(all.begin(), all.end(), [](const auto& p) { return p.key().kind == study::PairKind::Time; });
+        const auto before = study::matrix_of(w.study(), pair.settings);
+        QVERIFY(!before.empty());
+
+        // An untouched dialog changes nothing; one tick changes one cell.
+        fill_in_dialog<PairDialog>(w.window, [](PairDialog&) {}, [&] { emit w.panel->matrix_requested(pair.key()); });
+        QCOMPARE(w.window.document().undo_stack().count(), 0);
+        fill_in_dialog<PairDialog>(w.window, [&](PairDialog& d) {
+            for (const auto& cell : before) QVERIFY(d.cell(cell.primary, cell.backup)->isChecked());
+            d.cell(before[0].primary, before[0].backup)->setChecked(false);
+        }, [&] { emit w.panel->matrix_requested(pair.key()); });
+        QCOMPARE(w.cases().pairs.size(), std::size_t{1});
+        QCOMPARE(w.cases().pairs[0].matrix.size(), std::size_t{1});
+        QCOMPARE(study::matrix_of(w.study(), w.cases().pairs[0]).size(), before.size() - 1);
+        w.window.document().undo_stack().undo();
+
+        // Two relays that Vale does not pair.
+        study::PairKey own;
+        for (const auto& a : w.study().relay_groups) {
+            for (const auto& b : w.study().relay_groups) {
+                const study::PairKey key{a.id, b.id, study::PairKind::Time};
+                if (a.id != b.id && !study::pair_of(w.study(), key) && !study::pair_problem(w.study(), key)) own = key;
+            }
+        }
+        QVERIFY(own.primary_id);
+        fill_in_dialog<PairDialog>(w.window, [&](PairDialog& d) { d.choose(own); }, [&] { emit w.relays->new_pair_requested(1); });
+        const auto added = study::pair_of(w.study(), own);
+        QVERIFY(added && added->settings.added && !added->found);
+        emit w.relays->pair_removed(own);
+        QVERIFY(!study::pair_of(w.study(), own));
+    }
+
+    void stopping_a_search() {
+        Pairs w;
+        std::vector<study::PairKey> keys;
+        for (const auto& p : study::pairs_of(w.study())) keys.push_back(p.key());
+        study::CoordinationSetup setup;
+        setup.buses_out = 3;
+        setup.two_out = true;
+        emit w.panel->search_setup_changed(setup);
+        auto* runner = w.window.findChild<SearchRunner*>();
+        QSignalSpy done(runner, &SearchRunner::done);
+        emit w.panel->find_requested(keys);
+        QVERIFY(runner->busy());
+        emit w.panel->stop_requested();
+        QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 20000);
+        QVERIFY(!runner->busy());
+        QVERIFY(w.cases().pair_cases.empty());
+    }
+
+    void power_flow_study() {
+        MainWindow window;
+        window.load_sample({benchmarks::create_aspen_benchmark_6bus(), {}, {}});
+        auto* scene = window.findChild<OneLineScene*>();
+        auto* list = window.findChild<CaseList*>();
+        const auto cases = [&]() -> const study::Cases& { return window.document().study().cases; };
+        fill_in<CaseStudyDialog>(window, "New Power Flow Study...", [](auto&) {});
+        QVERIFY(scene->results());
+        const double normal = scene->results()->total_loss_mw;
+        QVERIFY(cases().contingencies[0].accepted);
+
+        // Taking a line out in the contingency solves it again and leaves the base model alone.
+        fill_in<CaseDialog>(window, "New Contingency...", [](auto&) {});
+        scene->select({{Kind::Line, 2}});
+        trigger(window, "Take Out in \"Contingency\"");
+        QCOMPARE(cases().contingencies[1].outages, (std::vector<Ref>{{Kind::Line, 2}}));
+        QVERIFY(study::in_service(window.document().network(), {Kind::Line, 2}));
+        QVERIFY(scene->results() && scene->results()->total_loss_mw != normal);
+        QCOMPARE(scene->results()->total_loss_mw, cases().contingencies[1].accepted->loss_mw);
+        trigger(window, "Put in Service in \"Contingency\"");
+        QVERIFY(cases().contingencies[1].outages.empty());
+        QCOMPARE(scene->results()->total_loss_mw, normal);
+
+        // A change to the base model reaches every contingency.
+        list->select({CaseRef::Type::Contingency, 1});
+        fill_in<OutagesDialog>(window, "Add One Contingency per Outage...", [](OutagesDialog& d) {
+            auto* rows = d.findChild<QListWidget*>();
+            rows->item(0)->setCheckState(Qt::Checked);
+            rows->item(1)->setCheckState(Qt::Checked);
+        });
+        QCOMPARE(cases().contingencies.size(), std::size_t{4});
+        QTRY_VERIFY(result_of(window, 2).contains("new", Qt::CaseInsensitive));
+        Study heavier = window.document().study();
+        heavier.network.loads_mut()[0].p_mw *= 1.2;
+        window.document().commit("Heavier", heavier, Document::Change::Network);
+        QTRY_VERIFY(result_of(window, 0).contains("changed", Qt::CaseInsensitive));
+
+        // The base model is a click away, and another file has no contingency open.
+        emit list->run_requested({CaseRef::Type::Contingency, 2});
+        emit list->run_requested({CaseRef::Type::Base, 0});
+        QVERIFY(!scene->results());
+        emit list->run_requested({CaseRef::Type::Contingency, 2});
+        window.load_sample({benchmarks::create_aspen_benchmark_6bus(), {}, {}});
+        trigger(window, "Solve Power Flow");
+        QCOMPARE(scene->results()->total_loss_mw, study::run(window.document().network(), study::PowerFlowCase{}).result->total_loss_mw);
     }
 
     void saves_and_reopens() {
@@ -968,22 +1321,44 @@ private slots:
         QCOMPARE(s.window.findChild<FaultPanel*>()->fault().bus_id, 3);
     }
 
+    void scripts_make_studies() {
+        Scripts s;
+        if (!s.python()) QSKIP("No Python to run scripts with");
+        s.window.load_sample({benchmarks::create_aspen_benchmark_6bus(), benchmarks::create_aspen_benchmark_relays(), {}});
+        s.run("import vale\n"
+              "s, v = vale.study, vale.view\n"
+              "with s.edit('Study'):\n"
+              "    s.case_studies.add('Tie', terminals=s.lines[1])\n"
+              "    f = s.pairs[1, 4].add_case('Line 2 out', s.lines[1].point(50), '1LG', outages=s.lines[3])\n"
+              "v.show(f)\n"
+              "print(repr(f.run().amps))\n");
+        QVERIFY2(s.status == ScriptHost::Status::Finished, qPrintable(s.output()));
+        const auto& cases = s.window.document().study().cases;
+        QCOMPARE(cases.studies.size(), std::size_t{1});
+        QCOMPARE(cases.pair_cases.size(), std::size_t{1});
+        auto* scene = s.window.findChild<OneLineScene*>();
+        QVERIFY(scene->fault());
+        const double amps = s.output().section('\n', -2, -2).toDouble();
+        QVERIFY(std::abs(scene->fault()->max_phase_fault_amps - amps) < 1e-6 * amps);
+    }
+
     void scripts_show_relays() {
         Scripts s;
         if (!s.python()) QSKIP("No Python to run scripts with");
         s.window.load_sample({benchmarks::create_aspen_benchmark_6bus(), benchmarks::create_aspen_benchmark_relays(), {}});
-        auto* panel = s.window.findChild<CoordinationPanel*>();
-        auto* plot = s.window.findChild<CurvePlot*>();
+        auto* panel = s.window.coordination_window().findChild<CoordinationPanel*>();
+        auto* plot = s.window.coordination_window().findChild<CurvePlot*>();
         s.run("import vale\n"
               "s, v = vale.study, vale.view\n"
               "r = s.relays[1]\n"
-              "e = r.overcurrent.add('51N', quantity='3I0', curve='U3', pickup_sec_amps=1, time_dial=2)\n"
+              "e = r.overcurrent.add('51N', quantity='3I0', curve='U3', pickup_sec_amps=1, time_dial=2, ct_primary_amps=800)\n"
               "v.show_curves(e, s.relays[3])\n"
               "v.show(r.zones['Z2P'])\n");
         QVERIFY2(s.status == ScriptHost::Status::Finished, qPrintable(s.output()));
-        QVERIFY(panel->isVisibleTo(&s.window));
+        QVERIFY(panel->isVisible());
         QCOMPARE(plot->curves().size(), 3u);
         QVERIFY(panel->selected() == RelayRef({1, RelayRef::Part::Zone, "Z2P"}));
+        QVERIFY(s.window.findChild<RelaysPanel*>()->selected() == panel->selected());
         QCOMPARE(s.window.document().study().relay_groups[0].oc_elements.size(), 3u);
 
         // The window and the script give the same time for the same fault.
@@ -1316,6 +1691,7 @@ private slots:
 
         // All four curves lie on top of each other, so choose one first. Then drag it to twice the time.
         c.panel->select(c.phase);
+        c.relays->select(c.phase);
         c.drag(on, c.plot->to_screen(amps, 2.0 * now));
         QVERIFY(std::abs(c.element().time_dial - 2.0 * dial) < 0.02);
         QVERIFY(power()); // the fault stays on screen
@@ -1344,7 +1720,7 @@ private slots:
 
     void relay_settings_can_be_typed() {
         Coordination c;
-        c.panel->select(c.phase);
+        c.relays->select(c.phase);
         c.type("Pickup", "6.25");
         QCOMPARE(c.element().pickup_sec_amps, 6.25);
         for (const char* bad : {"abc", "-1", ""}) c.type("Pickup", bad);
@@ -1368,42 +1744,109 @@ private slots:
         c.type("name", "51P");
         QCOMPARE(c.element().id, std::string("51P"));
         QCOMPARE(c.plot->curves().size(), 4u);
-        QCOMPARE(c.panel->selected()->element, std::string("51P"));
+        QCOMPARE(c.relays->selected()->element, std::string("51P"));
 
         // Ohms change with their unit, the zone does not.
+        c.relays->select({1, RelayRef::Part::Zone, "Z1P"});
         c.panel->select({1, RelayRef::Part::Zone, "Z1P"});
         const auto zone = [&] { return c.doc().study().relay_groups[0].distance_zones[0]; };
         const Real reach = zone().reach_ohms;
-        const auto before = c.window.findChild<ReachPlot*>()->contents().zones[0].outline[0];
+        const auto before = c.window.coordination_window().findChild<ReachPlot*>()->contents().zones[0].outline[0];
         auto* units = c.field<QComboBox>("Ohms are");
         units->setCurrentIndex(1);
         emit units->activated(1);
         QVERIFY(!zone().in_primary_ohms);
         QVERIFY(std::abs(zone().reach_ohms - reach * 160.0 / 1200.0) < 1e-9);
-        QVERIFY(std::abs(c.window.findChild<ReachPlot*>()->contents().zones[0].outline[0] - before) < 1e-9);
+        QVERIFY(std::abs(c.window.coordination_window().findChild<ReachPlot*>()->contents().zones[0].outline[0] - before) < 1e-9);
+    }
+
+    void elements_enable_each_other() {
+        Coordination c;
+        const auto relay = [&]() -> const protection::RelayGroup& { return c.doc().study().relay_groups[0]; };
+        const auto zone = [&](const std::string& id) { return *find_element(relay().distance_zones, id); };
+        const RelayRef z2{1, RelayRef::Part::Zone, "Z2P"};
+        const auto choose = [&](const QString& name) {
+            auto* box = c.field<QComboBox>("Enabled by");
+            const int at = box->findText(name);
+            if (at < 0) return false;
+            box->setCurrentIndex(at);
+            emit box->activated(at);
+            QCoreApplication::processEvents();
+            return true;
+        };
+        c.relays->select(z2);
+        QCOMPARE(c.field<QComboBox>("Enabled by")->currentText(), QString("Always on"));
+        QCOMPARE(c.field<QComboBox>("Enabled by")->itemText(1), QString("67P")); // currents first for a zone
+        QVERIFY(choose("67P"));
+        QCOMPARE(zone("Z2P").enabled_by, std::string("67P"));
+        QCOMPARE(c.doc().undo_stack().count(), 1);
+
+        // The other way around would be a ring, so it is not in the list. An overcurrent has the zones first.
+        c.relays->select(c.phase);
+        QCOMPARE(c.field<QComboBox>("Enabled by")->itemText(1), QString("Z1P"));
+        QVERIFY(!choose("Z2P"));
+
+        // Without a trip there is no curve to set or draw, only a pickup.
+        const auto drawn = c.plot->curves().size();
+        c.field<QCheckBox>("Trips the breaker")->setChecked(false);
+        QCoreApplication::processEvents();
+        QVERIFY(!c.element().trips);
+        QVERIFY(c.field<QLineEdit>("Pickup") && !c.field<QComboBox>("Curve") && !c.field<QLineEdit>("Time dial"));
+        QCOMPARE(c.plot->curves().size(), drawn - 1);
+
+        // With a pickup above the fault, the zone is held back. The list says so.
+        auto* tree = c.relays->findChild<QTreeWidget*>("relays");
+        const auto row = [&](const QString& name) {
+            QTreeWidgetItem* top = tree->topLevelItem(0);
+            for (int i = 0; i < top->childCount(); ++i) {
+                if (top->child(i)->text(0) == name) return top->child(i);
+            }
+            return top;
+        };
+        c.type("Pickup", "0.1");
+        QCOMPARE(row("67P")->text(2), QString("picks up"));
+        c.type("Pickup", "900");
+        QVERIFY(row("67P")->text(2).isEmpty());
+        for (const auto& z : relay().distance_zones) {
+            if (z.enabled_by.empty()) QVERIFY(row(QString::fromStdString(z.id))->text(2) != "held back");
+        }
+        QVERIFY(row("Z2P")->text(1).contains("with 67P"));
+
+        // Names are followed, and deleting what enables releases the rest.
+        c.type("name", "FD");
+        QCOMPARE(zone("Z2P").enabled_by, std::string("FD"));
+        QCOMPARE(c.relays->selected()->element, std::string("FD"));
+        c.relays->delete_selected();
+        QVERIFY(zone("Z2P").enabled_by.empty());
+        QVERIFY(c.window.statusBar()->currentMessage().contains("Z2P"));
+        c.doc().undo_stack().undo();
+        QCOMPARE(zone("Z2P").enabled_by, std::string("FD"));
     }
 
     void relays_can_be_added_and_deleted() {
         Coordination c;
         const auto& groups = [&]() -> const std::vector<protection::RelayGroup>& { return c.doc().study().relay_groups; };
         c.scene->select({{Kind::Line, 4}});
-        c.panel->add_relay({Kind::Line, 4}, false);
+        c.relays->add_relay({Kind::Line, 4}, false);
         QCOMPARE(groups().size(), 5u);
-        QCOMPARE(groups().back().transformers.vt_primary_kv_ll, 138.0); // known from the bus
-        QCOMPARE(groups().back().transformers.ct_primary_amps, 0.0);    // not known
-        c.panel->add_element(RelayRef::Part::Overcurrent);
-        c.panel->add_element(RelayRef::Part::Zone);
+        c.relays->add_element(RelayRef::Part::Overcurrent);
+        const auto& ratios = groups().back().oc_elements[0].transformers;
+        QCOMPARE(ratios.vt_primary_kv_ll, 138.0); // known from the bus
+        QCOMPARE(ratios.ct_primary_amps, 0.0);    // not known
+        c.type("CT primary", "1200");
+        c.relays->add_element(RelayRef::Part::Zone);
         const auto& added = groups().back();
         QCOMPARE(added.oc_elements[0].pickup_sec_amps, 0.0);
+        QCOMPARE(added.distance_zones[0].transformers.ct_primary_amps, 1200.0); // like the element before it
         QCOMPARE(added.distance_zones[0].reach_ohms, 0.0);
         QVERIFY(std::abs(added.distance_zones[0].line_angle_deg - 81.87) < 0.01);
         QVERIFY(std::abs(added.distance_zones[0].k0_factor - Complex(2.0 / 3.0, 0.0)) < 1e-9);
         (void)io::JsonModelIO::from_json_string(io::JsonModelIO::to_json_string(c.doc().study())); // can be saved and read
 
-        c.panel->delete_selected(); // the zone
+        c.relays->delete_selected(); // the zone
         QVERIFY(groups().back().distance_zones.empty());
-        c.panel->select({4, RelayRef::Part::Relay, {}});
-        c.panel->delete_selected();
+        c.relays->select({4, RelayRef::Part::Relay, {}});
+        c.relays->delete_selected();
         QCOMPARE(groups().size(), 4u);
         QCOMPARE(groups()[2].pilot_scheme.remote_relay_group_id, -1); // it was the other end of this one
         while (c.doc().undo_stack().canUndo()) c.doc().undo_stack().undo();
@@ -1417,38 +1860,85 @@ private slots:
         QCOMPARE(c.plot->curves().size(), 2u);
         c.window.load_sample({benchmarks::create_ieee14_protection_benchmark(), {}, {}});
         QVERIFY(c.plot->curves().empty());
-        QVERIFY(!c.panel->selected());
+        QVERIFY(!c.relays->selected() && !c.panel->selected());
     }
 
-    void the_relay_list_is_also_the_legend() {
+    void every_relay_has_its_own_ratios() {
         Coordination c;
-        auto* tree = c.panel->findChild<QTreeWidget*>();
-        auto* reach = c.window.findChild<ReachPlot*>();
+        const auto rg = [&]() -> const protection::RelayGroup& { return c.doc().study().relay_groups[0]; };
+        c.relays->select(c.phase);
+        const Real before = c.curve().ct_ratio;
+        c.type("CT primary", "1600");
+        QCOMPARE(c.curve().ct_ratio, 2.0 * before);
+        QCOMPARE(rg().oc_elements[1].transformers.ct_primary_amps, 800.0);
+        QCOMPARE(rg().distance_zones[0].transformers.ct_primary_amps, 800.0);
+        for (auto* b : c.relays->findChildren<QPushButton*>()) {
+            if (b->text() == "Use for All at This Breaker" && !b->signalsBlocked()) {
+                b->click();
+                break;
+            }
+        }
+        QCOMPARE(rg().oc_elements[1].transformers.ct_primary_amps, 1600.0);
+        QCOMPARE(rg().distance_zones[3].transformers.ct_primary_amps, 1600.0);
+        QCOMPARE(c.doc().study().relay_groups[1].oc_elements[0].transformers.ct_primary_amps, 800.0); // another breaker
+
+        // Settings are in a window of their own, which goes away with the element.
+        QWidget* settings = c.field<QLineEdit>("CT primary")->window();
+        QVERIFY(settings != &c.window && !settings->isVisible());
+        auto* tree = c.relays->findChild<QTreeWidget*>();
+        emit tree->itemDoubleClicked(tree->currentItem(), 0);
+        QVERIFY(settings->isVisible());
+        settings->close();
+        emit c.plot->opened(c.phase); // a curve opens them too, in front of its own window
+        QVERIFY(settings->isVisible() && settings->windowHandle()->transientParent() == c.window.coordination_window().windowHandle());
+        const Real dial = rg().oc_elements[0].time_dial;
+        auto* edit = c.field<QLineEdit>("Time dial");
+        edit->setFocus();
+        edit->selectAll();
+        QTest::keyClicks(edit, "2.5");
+        QTest::keyClick(edit, Qt::Key_Return);
+        QVERIFY(dial != 2.5);
+        QCOMPARE(rg().oc_elements[0].time_dial, 2.5);
+        QVERIFY(settings->isVisible());
+
+        // The breaker has a dialog of its own.
+        c.relays->select({1, RelayRef::Part::Relay, {}});
+        QVERIFY(!settings->isVisible() && !c.field<QLineEdit>("CT primary") && !c.field<QLineEdit>("Breaker time"));
+        const int steps = c.doc().undo_stack().count();
+        fill_in_dialog<BreakerDialog>(c.window, [](BreakerDialog&) {}, [&] { emit c.relays->breaker_wanted(1); });
+        QCOMPARE(c.doc().undo_stack().count(), steps); // nothing was changed
+        fill_in_dialog<BreakerDialog>(c.window, [](BreakerDialog& d) {
+            for (QLineEdit* e : d.findChildren<QLineEdit*>()) {
+                if (e->text() == "0.05") e->setText("0.033");
+            }
+            auto* scheme = d.findChild<QComboBox*>("scheme");
+            scheme->setCurrentIndex(scheme->findData(static_cast<int>(protection::PilotSchemeType::DCB)));
+        }, [&] { emit c.relays->breaker_wanted(1); });
+        QCOMPARE(rg().breaker_interrupt_time_sec, 0.033);
+        QVERIFY(rg().pilot_scheme.scheme_type == protection::PilotSchemeType::DCB);
+        QCOMPARE(rg().pilot_scheme.remote_relay_group_id, 2);
+        c.doc().undo_stack().undo();
+        QCOMPARE(rg().breaker_interrupt_time_sec, 0.05);
+    }
+
+    void the_relay_list_follows_the_fault() {
+        Coordination c;
+        auto* tree = c.relays->findChild<QTreeWidget*>();
         const auto row = [&](const QString& name) {
             QTreeWidgetItem* relay = tree->topLevelItem(0);
             int i = 0;
             while (i + 1 < relay->childCount() && relay->child(i)->text(0) != name) ++i;
             return relay->child(i);
         };
-        c.panel->select({1, RelayRef::Part::Zone, "Z1P"});
-        const auto zones = reach->contents().zones.size();
-        QCOMPARE(reach->contents().zones[0].slot, reach->contents().zones[1].slot); // Z1P and Z1G
-        row("Z1P")->setCheckState(0, Qt::Unchecked);
-        QCOMPARE(reach->contents().zones.size(), zones - 1);
-        QVERIFY(reach->contents().zones[0].id != "Z1P");
-        c.panel->show_element({1, RelayRef::Part::Zone, "Z1P"});
-        QCOMPARE(reach->contents().zones.size(), zones);
-        QCOMPARE(row("Z1P")->checkState(0), Qt::Checked);
-
         // The time beside an element is that of its curve, and goes when the fault does.
         QCOMPARE(row("67P")->text(2), QString("%1 s").arg(*c.curve().fault_sec(), 0, 'f', 3));
-        c.panel->set_fault(nullptr);
+        c.trigger("Clear &Results");
         QVERIFY(row("67P")->text(2).isEmpty());
 
-        // The switch in the header acts on what is selected.
-        c.panel->select(c.phase);
+        // The switch in the settings acts on what is selected.
+        c.relays->select(c.phase);
         QCheckBox* in_use = nullptr;
-        for (auto* box : c.panel->findChildren<QCheckBox*>()) {
+        for (auto* box : c.relays->findChildren<QCheckBox*>()) {
             if (box->text() == "In use") in_use = box;
         }
         QVERIFY(in_use && in_use->isChecked());
@@ -1459,32 +1949,167 @@ private slots:
         QVERIFY(c.element().enabled && in_use->isChecked());
     }
 
-    void a_pair_opens_its_fault() {
+    void zones_on_the_reach_page() {
         Coordination c;
-        c.panel->check_pairs();
-        QTableWidget* pairs = nullptr;
-        for (auto* t : c.panel->findChildren<QTableWidget*>()) {
-            if (t->columnCount() == 7) pairs = t;
+        auto* reach = c.window.coordination_window().findChild<ReachPlot*>();
+        c.panel->select({1, RelayRef::Part::Zone, "Z1P"});
+        const auto zones = reach->contents().zones.size();
+        QCOMPARE(reach->contents().zones[0].slot, reach->contents().zones[1].slot); // Z1P and Z1G
+        c.panel->show_zone({1, RelayRef::Part::Zone, "Z1P"}, false);
+        QCOMPARE(reach->contents().zones.size(), zones - 1);
+        QVERIFY(reach->contents().zones[0].id != "Z1P");
+        c.panel->show_element({1, RelayRef::Part::Zone, "Z1P"});
+        QCOMPARE(reach->contents().zones.size(), zones);
+
+        // A check between zones shows only those two, the primary's at the end of the backup's line.
+        const auto& groups = c.doc().study().relay_groups;
+        for (const auto& pair : study::pairs_of(c.doc().study())) {
+            if (pair.key().kind != study::PairKind::Time) continue;
+            const study::ElementPair check{"Z1P", "Z2P"};
+            c.panel->show_check(pair.key(), check, false);
+            const auto& now = reach->contents();
+            QCOMPARE(now.zones.size(), 2u);
+            QVERIFY(c.plot->curves().empty());
+            const auto& primary = *std::find_if(groups.begin(), groups.end(), [&](const auto& g) { return g.id == pair.key().primary_id; });
+            const auto& backup = *std::find_if(groups.begin(), groups.end(), [&](const auto& g) { return g.id == pair.key().backup_id; });
+            const auto ahead = protection::terminal_of(c.doc().network(), backup);
+            const auto there = protection::terminal_of(c.doc().network(), primary);
+            QCOMPARE(now.lines.size(), ahead->remote_bus == there->bus ? 2u : 1u);
+            if (now.lines.size() == 2) QCOMPARE(now.lines[1].from, now.lines[0].to);
         }
-        QVERIFY(pairs);
-        QCOMPARE(pairs->rowCount(), 24);
-        // The times in the row must be those of the fault it opens.
-        for (int row = 0; row < pairs->rowCount(); ++row) {
-            emit pairs->cellClicked(row, 0);
-            QVERIFY(c.scene->fault());
-            const auto& study = c.doc().study();
-            const auto seen = protection::ProtectionEngine::evaluate_relays(study.network, study.relay_groups, *c.scene->fault());
-            const QString primary = pairs->item(row, 1)->text();
-            for (const auto& ev : seen) {
-                if (!ev.will_trip || primary != QString::fromStdString(ev.relay_group_name + " " + ev.fastest_element_id)) continue;
-                QCOMPARE(pairs->item(row, 2)->text(), QString("%1 s").arg(ev.fastest_relay_time_sec, 0, 'f', 3));
-            }
-            QCOMPARE(c.plot->curves().size(), 2u);
-        }
-        c.panel->select(c.phase);
-        c.type("Pickup", "7");
-        QCOMPARE(pairs->rowCount(), 0); // no longer true
     }
+
+    /// The tree goes from a pair to its checks, and from a check to the types of fault that test it.
+    void checks_and_the_users_worst_case() {
+        Pairs w;
+        const auto all = study::pairs_of(w.study());
+        const auto pair = *std::find_if(all.begin(), all.end(), [](const auto& p) { return p.key().kind == study::PairKind::Time; });
+        const auto key = pair.key();
+        w.panel->show_relay(key.primary_id);
+        const auto checks = study::matrix_of(w.study(), pair.settings);
+        QVERIFY(checks.size() > 2);
+        for (const auto& check : checks) {
+            const PairCasesPanel::Row row{What::Check, key, check};
+            w.panel->select(row);
+            QVERIFY(w.panel->selected() && *w.panel->selected() == row);
+            const auto wanted = study::faults_of(w.study(), key, check);
+            for (std::size_t type = 0; type < wanted.size(); ++type) {
+                const PairCasesPanel::Row worst{What::Worst, key, check, type, 0};
+                w.panel->select(worst);
+                QCOMPARE(*w.panel->selected() == worst, wanted[type]);
+            }
+            // Never the zones of the check before it.
+            const bool zones = check.primary.starts_with("Z") && check.backup.starts_with("Z");
+            if (!zones) continue;
+            const auto& drawn = w.window.coordination_window().findChild<ReachPlot*>()->contents().zones;
+            QCOMPARE(drawn.size(), 2u);
+            QVERIFY(QString::fromStdString(drawn[0].id).endsWith(QString::fromStdString(" " + check.primary)));
+            QVERIFY(QString::fromStdString(drawn[1].id).endsWith(QString::fromStdString(" " + check.backup)));
+        }
+
+        // Search, then take another outage than the worst one found.
+        emit w.panel->find_requested({key});
+        QTRY_VERIFY_WITH_TIMEOUT(!w.cases().pair_cases.empty(), 20000);
+        const auto found = w.cases().pair_cases.front();
+        std::size_t type = 0;
+        while (study::kPairFaults[type] != found.type) ++type;
+        const PairCasesPanel::Row row{What::Worst, key, found.check, type, 0};
+        w.panel->select(row);
+        auto* table = w.panel->findChild<QTableWidget*>();
+        QVERIFY(table->rowCount() > 1);
+        int other = 0;
+        while (other < table->rowCount() && table->item(other, 0)->text().startsWith(QString::fromStdString(found.name).remove(" out"))) ++other;
+        QVERIFY(other < table->rowCount());
+        table->selectRow(other);
+        w.button("Use as Worst")->click();
+        const auto* mine = study::worst_of(w.cases(), key, found.check, found.type);
+        QVERIFY(mine && mine->fixed && mine->accepted && mine->outages != found.outages);
+        const auto chosen = mine->outages;
+
+        // A new search leaves it alone, and "Use the Found" goes back.
+        const int steps = w.window.document().undo_stack().count();
+        emit w.panel->find_requested({key});
+        QTRY_VERIFY_WITH_TIMEOUT(!w.window.findChild<SearchRunner*>()->busy() && w.window.document().undo_stack().count() >= steps, 20000);
+        QCOMPARE(study::worst_of(w.cases(), key, found.check, found.type)->outages, chosen);
+        w.panel->select(row);
+        table->clearSelection();
+        w.button("Use the Found")->click();
+        QVERIFY(!study::worst_of(w.cases(), key, found.check, found.type)->fixed);
+        QCOMPARE(study::worst_of(w.cases(), key, found.check, found.type)->outages, found.outages);
+
+        // Conditions of the user's own.
+        fill_in_dialog<CaseDialog>(w.window, [](CaseDialog& d) { take_out(d, "Maintenance", {Kind::Line, 2}); }, [&] { emit w.panel->worst_wanted(row); });
+        mine = study::worst_of(w.cases(), key, found.check, found.type);
+        QVERIFY(mine->fixed && mine->name == "Maintenance" && mine->type == found.type);
+
+        // A check that does not matter is taken away with its cases.
+        emit w.panel->untick_requested(key, found.check);
+        const auto left = study::matrix_of(w.study(), study::pair_of(w.study(), key)->settings);
+        QCOMPARE(left.size(), checks.size() - 1);
+        QVERIFY(std::find(left.begin(), left.end(), found.check) == left.end());
+    }
+
+    void relays_are_chosen_on_the_diagram() {
+        Pairs w;
+        w.window.resize(1500, 1000);
+        w.window.show();
+        auto* view = w.window.findChild<OneLineView*>();
+        QVERIFY(QTest::qWaitForWindowExposed(&w.window));
+        view->zoom_to_fit();
+        QCoreApplication::processEvents();
+        const study::StudyTerminal first{{Kind::Line, 1}, true}, second{{Kind::Line, 1}, false};
+        const auto click = [&](const study::StudyTerminal& at, bool twice = false) {
+            const QPoint p = view->mapFromScene(w.scene->mark(at)->pos());
+            if (twice) QTest::mouseDClick(view->viewport(), Qt::LeftButton, {}, p);
+            else QTest::mouseClick(view->viewport(), Qt::LeftButton, {}, p);
+            QCoreApplication::processEvents();
+        };
+        for (const auto& rg : w.study().relay_groups) QVERIFY(w.scene->mark({{rg.is_transformer ? Kind::Transformer2W : Kind::Line, rg.branch_id}, rg.at_from_terminal}));
+
+        // A double-click opens the relay.
+        click(second, true);
+        QCOMPARE(w.relays->selected()->relay, study::relays_at(w.study(), second).front());
+        QVERIFY(w.relays->isVisible());
+
+        // Clicks choose, a second click leaves out again, and Escape gives up.
+        w.scene->clearSelection();
+        trigger(w.window, "New Coordination Study");
+        QVERIFY(w.scene->picking() && w.scene->picked().empty());
+        click(first);
+        click(second);
+        QCOMPARE(w.scene->picked().size(), 2u);
+        QVERIFY(w.scene->mark(first)->look() == RelayMark::Look::Picked);
+        QVERIFY(w.scene->selected().empty()); // equipment does not react meanwhile
+        QTest::keyClick(view->viewport(), Qt::Key_Escape);
+        QVERIFY(!w.scene->picking() && w.cases().studies.empty());
+
+        trigger(w.window, "New Coordination Study");
+        click(first);
+        click(second);
+        click(second);
+        QTest::keyClick(view->viewport(), Qt::Key_Return);
+        QCOMPARE(w.cases().studies.size(), 1u);
+        QVERIFY(w.cases().studies[0].terminals == std::vector{first});
+        QVERIFY(w.window.coordination_window().isVisible());
+        QVERIFY(w.scene->mark(first)->look() == RelayMark::Look::InStudy);
+        QVERIFY(w.scene->mark(second)->look() == RelayMark::Look::Plain);
+
+        // The study can be changed the same way, from its own window.
+        w.panel->findChild<QPushButton*>("study_relays")->click();
+        QVERIFY(w.scene->picking());
+        click(second);
+        emit w.scene->picking_finished(true);
+        QCOMPARE(w.cases().studies[0].terminals.size(), 2u);
+        QCOMPARE(w.cases().studies.size(), 1u);
+        w.window.document().undo_stack().undo();
+        QVERIFY(w.scene->mark(second)->look() == RelayMark::Look::Plain);
+
+        // Another file ends it.
+        w.panel->findChild<QPushButton*>("study_relays")->click();
+        w.window.load_sample({benchmarks::create_ieee14_protection_benchmark(), {}, {}});
+        QVERIFY(!w.scene->picking());
+    }
+
 };
 
 QTEST_MAIN(AppTest)

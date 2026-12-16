@@ -21,17 +21,21 @@ public:
         std::vector<Complex> outline; // closed
         bool ground{false};           // drawn dashed
         bool operates{false};         // in the fault on screen
-        Real delay_sec{0.0};
+        std::optional<Real> delay_sec{0.0}; // nothing if it does not trip
         int slot{0}; // picks the color. The phase and ground zone of a pair share one
     };
     struct Loop {
         QString name; // such as AG
         Complex ohms;
     };
+    struct Line {
+        Complex from, to;
+        QString end; // what is written there
+    };
     struct Contents {
         QString title;
         std::vector<Zone> zones;
-        Complex line{0.0, 0.0}; // impedance of the whole line; zero if there is none
+        std::vector<Line> lines; // one after the other, as seen from the relay
         std::vector<Loop> loops;
         QString empty; // shown when there are no zones
     };

@@ -3,6 +3,8 @@
 #include <vale/protection/coordination.hpp>
 
 #include <algorithm>
+#include <cctype>
+#include <map>
 #include <set>
 
 namespace vale::edit {
@@ -24,6 +26,29 @@ void each_element_name(const RelayGroup& relay, F f) {
     for (const auto& d : relay.diff_elements) f(d.id);
 }
 
+/// The elements that can have a condition.
+template <class R, class F>
+void each_enabled(R& relay, F f) {
+    for (auto& e : relay.oc_elements) f(e);
+    for (auto& z : relay.distance_zones) f(z);
+}
+
+std::map<std::string, std::string> conditions_of(const RelayGroup& relay) {
+    std::map<std::string, std::string> out;
+    each_enabled(relay, [&out](const auto& e) { out[e.id] = e.enabled_by; });
+    return out;
+}
+
+/// Whether `element` is, or waits for, `other`.
+bool waits_for(const std::map<std::string, std::string>& conditions, std::string element, const std::string& other) {
+    for (std::size_t steps = 0; steps <= conditions.size() && !element.empty(); ++steps) {
+        if (element == other) return true;
+        const auto next = conditions.find(element);
+        element = next == conditions.end() ? std::string() : next->second;
+    }
+    return false;
+}
+
 } // namespace
 
 std::optional<RelayGroup> blank_relay(const NetworkModel& net, int branch_id, bool is_transformer, bool at_from) {
@@ -31,17 +56,21 @@ std::optional<RelayGroup> blank_relay(const NetworkModel& net, int branch_id, bo
     rg.branch_id = branch_id;
     rg.is_transformer = is_transformer;
     rg.at_from_terminal = at_from;
-    const auto end = terminal_of(net, rg);
-    if (!end) return std::nullopt;
-    const Bus* bus = find_id(net.buses(), end->bus);
-    if (!bus) return std::nullopt;
-    rg.transformers.ct_primary_amps = 0.0;
-    rg.transformers.vt_primary_kv_ll = bus->base_kv;
+    if (!terminal_of(net, rg)) return std::nullopt;
     return rg;
 }
 
-OvercurrentElement blank_overcurrent() {
+InstrumentTransformers blank_transformers(const NetworkModel& net, const RelayGroup& relay) {
+    InstrumentTransformers t;
+    t.ct_primary_amps = 0.0;
+    const auto end = terminal_of(net, relay);
+    if (const Bus* bus = end ? find_id(net.buses(), end->bus) : nullptr) t.vt_primary_kv_ll = bus->base_kv;
+    return t;
+}
+
+OvercurrentElement blank_overcurrent(const NetworkModel& net, const RelayGroup& relay) {
     OvercurrentElement e;
+    e.transformers = blank_transformers(net, relay);
     e.pickup_sec_amps = 0.0;
     e.time_dial = 1.0;
     return e;
@@ -49,6 +78,7 @@ OvercurrentElement blank_overcurrent() {
 
 DistanceZone blank_zone(const NetworkModel& net, const RelayGroup& relay) {
     DistanceZone z;
+    z.transformers = blank_transformers(net, relay);
     z.zone_number = static_cast<int>(relay.distance_zones.size()) + 1;
     z.reach_ohms = 0.0;
     if (const auto* line = relay.is_transformer ? nullptr : find_id(net.lines(), relay.branch_id)) {
@@ -61,8 +91,9 @@ DistanceZone blank_zone(const NetworkModel& net, const RelayGroup& relay) {
     return z;
 }
 
-DifferentialElement blank_differential() {
+DifferentialElement blank_differential(const NetworkModel& net, const RelayGroup& relay) {
     DifferentialElement d;
+    d.transformers = blank_transformers(net, relay);
     d.pickup_diff_sec_amps = 0.0;
     return d;
 }
@@ -82,6 +113,51 @@ std::string free_element_name(const RelayGroup& relay, const std::string& wanted
     return name;
 }
 
+std::vector<std::string> possible_enablers(const RelayGroup& relay, const std::string& element) {
+    const auto conditions = conditions_of(relay);
+    std::vector<std::string> out;
+    each_enabled(relay, [&](const auto& e) {
+        if (!waits_for(conditions, e.id, element)) out.push_back(e.id);
+    });
+    return out;
+}
+
+void rename_element(RelayGroup& relay, const std::string& from, const std::string& to) {
+    each_enabled(relay, [&](auto& e) {
+        if (e.id == from) e.id = to;
+        if (e.enabled_by == from) e.enabled_by = to;
+    });
+    for (auto& d : relay.diff_elements) {
+        if (d.id == from) d.id = to;
+    }
+    // Whole words only, as the equation is read.
+    std::string& trip = relay.pilot_scheme.custom_trip_equation;
+    const auto in_word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.'; };
+    std::string out;
+    for (std::size_t i = 0; i < trip.size();) {
+        std::size_t end = i;
+        while (end < trip.size() && in_word(trip[end])) ++end;
+        if (end == i) {
+            out += trip[i++];
+            continue;
+        }
+        const std::string word = trip.substr(i, end - i);
+        out += word == from ? to : word;
+        i = end;
+    }
+    trip = out;
+}
+
+void remove_element(RelayGroup& relay, const std::string& name) {
+    const auto gone = [&name](const auto& e) { return e.id == name; };
+    std::erase_if(relay.oc_elements, gone);
+    std::erase_if(relay.distance_zones, gone);
+    std::erase_if(relay.diff_elements, gone);
+    each_enabled(relay, [&name](auto& e) {
+        if (e.enabled_by == name) e.enabled_by.clear();
+    });
+}
+
 void remove_relay(std::vector<RelayGroup>& relays, int id) {
     std::erase_if(relays, [id](const RelayGroup& rg) { return rg.id == id; });
     for (auto& rg : relays) {
@@ -92,10 +168,16 @@ void remove_relay(std::vector<RelayGroup>& relays, int id) {
     }
 }
 
-bool convert_zone_ohms(DistanceZone& zone, const InstrumentTransformers& transformers, bool primary) {
+void set_transformers(RelayGroup& relay, const InstrumentTransformers& transformers) {
+    for (auto& e : relay.oc_elements) e.transformers = transformers;
+    for (auto& z : relay.distance_zones) z.transformers = transformers;
+    for (auto& d : relay.diff_elements) d.transformers = transformers;
+}
+
+bool convert_zone_ohms(DistanceZone& zone, bool primary) {
     if (zone.in_primary_ohms == primary) return true;
-    const Real to_secondary = transformers.ct_ratio() > 0.0 && transformers.vt_ratio() > 0.0 ? transformers.z_ohms_pri_to_sec_factor() : 0.0;
-    if (to_secondary <= 0.0) return false;
+    if (!zone.transformers.known()) return false;
+    const Real to_secondary = zone.transformers.z_ohms_pri_to_sec_factor();
     const Real k = primary ? 1.0 / to_secondary : to_secondary;
     for (Real* o : {&zone.reach_ohms, &zone.reverse_offset_ohms, &zone.quad_r_right_ohms, &zone.quad_r_left_ohms, &zone.min_load_impedance_ohms}) *o *= k;
     zone.in_primary_ohms = primary;
@@ -112,6 +194,14 @@ std::optional<std::string> relay_problem(const NetworkModel& net, const std::vec
         if (name.empty()) problem("An element of a relay needs a name.");
         else if (!names.insert(name).second) problem("This relay already has an element called \"" + name + "\".");
     });
+    const auto conditions = conditions_of(relay);
+    each_enabled(relay, [&](const auto& e) {
+        if (e.enabled_by.empty()) return;
+        const std::string what = "\"" + e.id + "\"";
+        if (e.enabled_by == e.id) problem(what + " cannot enable itself.");
+        else if (!conditions.contains(e.enabled_by)) problem(what + " is enabled by \"" + e.enabled_by + "\", which is not a zone or overcurrent element of this relay.");
+        else if (waits_for(conditions, e.enabled_by, e.id)) problem(what + " and \"" + e.enabled_by + "\" would wait for each other.");
+    });
     const auto other_end = [&](int id, const char* key) {
         if (id == -1) return;
         if (id == relay.id) problem(std::string(key) + " should be another relay.");
@@ -120,14 +210,16 @@ std::optional<std::string> relay_problem(const NetworkModel& net, const std::vec
     const auto not_negative = [&](Real v, const char* key) { if (v < 0.0) problem(std::string(key) + " should not be negative."); };
     const auto above_zero = [&](Real v, const char* key) { if (!(v > 0.0)) problem(std::string(key) + " should be greater than zero."); };
 
-    const auto& t = relay.transformers;
-    not_negative(t.ct_primary_amps, "ct_primary_amps");
-    above_zero(t.ct_secondary_amps, "ct_secondary_amps");
-    above_zero(t.vt_primary_kv_ll, "vt_primary_kv_ll");
-    above_zero(t.vt_secondary_v_ll, "vt_secondary_v_ll");
+    const auto ratios = [&](const InstrumentTransformers& t) {
+        not_negative(t.ct_primary_amps, "ct_primary_amps");
+        above_zero(t.ct_secondary_amps, "ct_secondary_amps");
+        above_zero(t.vt_primary_kv_ll, "vt_primary_kv_ll");
+        above_zero(t.vt_secondary_v_ll, "vt_secondary_v_ll");
+    };
     not_negative(relay.breaker_interrupt_time_sec, "breaker_interrupt_time_sec");
 
     for (const auto& e : relay.oc_elements) {
+        ratios(e.transformers);
         not_negative(e.pickup_sec_amps, "pickup_sec_amps");
         not_negative(e.time_dial, "time_dial");
         not_negative(e.min_definite_time_sec, "min_definite_time_sec");
@@ -142,7 +234,9 @@ std::optional<std::string> relay_problem(const NetworkModel& net, const std::vec
         }
     }
     for (const auto& z : relay.distance_zones) {
+        ratios(z.transformers);
         not_negative(z.reach_ohms, "reach_ohms");
+        not_negative(z.min_current_pct, "min_current_pct");
         not_negative(z.reverse_offset_ohms, "reverse_offset_ohms");
         not_negative(z.delay_sec, "delay_sec");
         not_negative(z.quad_r_right_ohms, "quad_r_right_ohms");
@@ -151,6 +245,7 @@ std::optional<std::string> relay_problem(const NetworkModel& net, const std::vec
         if (z.mutual_parallel_line_id != -1 && !find_id(net.lines(), z.mutual_parallel_line_id)) problem("The parallel line of a zone is not in the study.");
     }
     for (const auto& d : relay.diff_elements) {
+        ratios(d.transformers);
         not_negative(d.pickup_diff_sec_amps, "pickup_diff_sec_amps");
         above_zero(d.alpha_restraint_ratio, "alpha_restraint_ratio");
         not_negative(d.delay_sec, "delay_sec");

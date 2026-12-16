@@ -1,5 +1,7 @@
 #include "test_harness.hpp"
 
+#include <vale/protection/pairs.hpp>
+
 #include <vale/core/benchmarks.hpp>
 #include <vale/edit/relay_edit.hpp>
 #include <vale/io/model_io.hpp>
@@ -109,55 +111,18 @@ void pairs() {
     const auto end = terminal_of(net, relays[1]);
     VALE_CHECK(end && end->bus == 3 && end->remote_bus == 2);
 
-    const auto find = [](const std::vector<PairCheck>& all, int primary, int backup, Real percent, FaultType type) {
-        for (const auto& c : all) {
-            if (c.primary_id == primary && c.backup_id == backup && c.fault.line_location_pct == percent && c.fault.fault_type == type) return c;
-        }
-        throw std::runtime_error("pair not found");
-    };
-
-    // Each end of one line backs up the far end of the other: four pairs, three places, two types.
-    const auto all = check_pairs(net, relays);
-    VALE_CHECK(all.size() == 24);
-    for (const auto& c : all) {
-        // The same fault, solved by itself, must give the same times.
-        const auto fault = shortcircuit::ShortCircuitSolver::simulate_fault(net, c.fault);
-        const auto seen = ProtectionEngine::evaluate_relays(net, relays, fault);
-        const auto& p = seen[static_cast<std::size_t>(c.primary_id - 1)];
-        const auto& b = seen[static_cast<std::size_t>(c.backup_id - 1)];
-        VALE_CHECK(p.will_trip == c.primary_sec.has_value() && b.will_trip == c.backup_sec.has_value());
-        if (p.will_trip) VALE_CHECK_NEAR(*c.primary_sec, p.fastest_relay_time_sec, 1e-9);
-        if (b.will_trip) VALE_CHECK_NEAR(*c.backup_sec, b.fastest_relay_time_sec, 1e-9);
-        if (c.verdict == PairCheck::Verdict::Good) VALE_CHECK(*c.margin_sec() >= 0.3 - 1e-9);
-        if (c.verdict == PairCheck::Verdict::Short) VALE_CHECK(*c.margin_sec() < 0.3);
-    }
-    for (std::size_t i = 1; i < all.size(); ++i) VALE_CHECK(all[i - 1].verdict <= all[i].verdict);
-    // Near its far end a line is fed straight from there, and its twin carries current the same way, not back to its near end.
-    VALE_CHECK(find(all, 1, 4, 90.0, FaultType::LLLG).verdict == PairCheck::Verdict::NotFeeding);
-    // Near its own end the twin does bring current from the other side. Too little for this pickup, so it is a gap.
-    auto deaf = relays;
-    for (auto& z : deaf[3].distance_zones) z.enabled = false;
-    for (auto& e : deaf[3].oc_elements) e.pickup_sec_amps = 100.0;
-    VALE_CHECK(find(check_pairs(net, deaf), 1, 4, 10.0, FaultType::LLLG).verdict == PairCheck::Verdict::BackupSilent);
-
-    // A relay on a transformer backs up the lines beyond it.
-    RelayGroup t;
-    t.id = 9;
-    t.name = "GSU";
-    t.branch_id = 1;
-    t.is_transformer = true;
-    t.at_from_terminal = false; // at bus 1, looking to bus 2
-    t.transformers.ct_primary_amps = 8000.0;
-    OvercurrentElement oc;
-    oc.pickup_sec_amps = 1.0;
-    t.oc_elements.push_back(oc);
-    relays.push_back(t);
-    const auto with_gsu = find(check_pairs(net, relays), 1, 9, 10.0, FaultType::LLLG);
-    VALE_CHECK(with_gsu.backup_sec && *with_gsu.backup_sec > 0.0);
-
-    // Without a CT ratio a relay sees nothing, rather than an infinite current.
-    relays.back().transformers.ct_primary_amps = 0.0;
-    VALE_CHECK(find(check_pairs(net, relays), 1, 9, 10.0, FaultType::LLLG).verdict == PairCheck::Verdict::BackupSilent);
+    // A solid fault at the relay's own bus leaves it no voltage. It still knows which way the current flows.
+    const auto at_bus = shortcircuit::ShortCircuitSolver::simulate_fault(net, FaultSpec::bus_fault(end->bus, FaultType::LLLG));
+    auto both = relays[1];
+    both.oc_elements.resize(1);
+    both.oc_elements[0].quantity = OCQuantity::PhaseMaxABC;
+    both.oc_elements[0].polarization = PolarizationMethod::Quadrature90Deg;
+    both.oc_elements[0].pickup_sec_amps = 0.1;
+    both.oc_elements.push_back(both.oc_elements[0]);
+    both.oc_elements[0].direction = DirectionMode::Forward;
+    both.oc_elements[1].direction = DirectionMode::Reverse;
+    const auto behind = ProtectionEngine::evaluate_relays(net, {both}, at_bus).front();
+    VALE_CHECK(!behind.element_ops[0].picked_up && behind.element_ops[1].picked_up);
 
     // A relay whose breaker the fault holds open sees nothing.
     const auto open = shortcircuit::ShortCircuitSolver::simulate_fault(net, FaultSpec::line_end_fault(1, true, FaultType::LLLG));
@@ -172,7 +137,9 @@ void editing() {
     auto relays = benchmarks::create_aspen_benchmark_relays();
     VALE_CHECK(!edit::blank_relay(net, 99, false, true));
     auto added = edit::blank_relay(net, 4, false, false);
-    VALE_CHECK(added && added->transformers.ct_primary_amps == 0.0 && added->transformers.vt_primary_kv_ll == 138.0);
+    VALE_CHECK(added.has_value());
+    const auto ratios = edit::blank_overcurrent(net, *added).transformers;
+    VALE_CHECK(ratios.ct_primary_amps == 0.0 && ratios.vt_primary_kv_ll == 138.0);
 
     // A new zone takes its angle and compensation from the line, and has no reach yet.
     const auto& line = net.lines()[0];
@@ -185,11 +152,12 @@ void editing() {
 
     // Other units, same zone.
     auto converted = relays[0].distance_zones[0];
-    VALE_CHECK(edit::convert_zone_ohms(converted, relays[0].transformers, !converted.in_primary_ohms));
+    VALE_CHECK(edit::convert_zone_ohms(converted, !converted.in_primary_ohms));
     VALE_CHECK(std::abs(converted.reach_ohms - relays[0].distance_zones[0].reach_ohms) > 0.1);
-    VALE_CHECK(edit::convert_zone_ohms(converted, relays[0].transformers, !converted.in_primary_ohms));
+    VALE_CHECK(edit::convert_zone_ohms(converted, !converted.in_primary_ohms));
     VALE_CHECK_NEAR(converted.reach_ohms, relays[0].distance_zones[0].reach_ohms, 1e-9);
-    VALE_CHECK(!edit::convert_zone_ohms(converted, added->transformers, !converted.in_primary_ohms));
+    converted.transformers = ratios;
+    VALE_CHECK(!edit::convert_zone_ohms(converted, !converted.in_primary_ohms));
 
     for (const auto& rg : relays) VALE_CHECK(!edit::relay_problem(net, relays, rg));
     const auto refused = [&](auto change) {
@@ -202,12 +170,13 @@ void editing() {
     VALE_CHECK(refused([](RelayGroup& r) { r.oc_elements[0].id.clear(); }));
     VALE_CHECK(refused([](RelayGroup& r) { r.pilot_scheme.remote_relay_group_id = r.id; }));
     VALE_CHECK(refused([](RelayGroup& r) { r.pilot_scheme.remote_relay_group_id = 77; }));
-    VALE_CHECK(refused([](RelayGroup& r) { r.transformers.ct_secondary_amps = 0.0; }));
+    VALE_CHECK(refused([](RelayGroup& r) { r.distance_zones[0].transformers.ct_secondary_amps = 0.0; }));
     VALE_CHECK(refused([](RelayGroup& r) { r.oc_elements[0].tabular_points = {{3.0, 1.0}, {2.0, 2.0}}; }));
 
     // A differential element without a pickup is not entered yet, so it does not trip for everything.
-    auto d = edit::blank_differential();
+    auto d = edit::blank_differential(net, relays[0]);
     d.id = "87L";
+    d.transformers = {800.0, 5.0, 138.0, 115.0};
     d.remote_relay_group_id = 2;
     relays[0].diff_elements = {d};
     const auto fault = shortcircuit::ShortCircuitSolver::simulate_fault(net, FaultSpec::sliding_fault(1, 50.0, FaultType::LLLG));
@@ -222,17 +191,134 @@ void editing() {
     relays[0].diff_elements[0].pickup_diff_sec_amps = 1.0;
     VALE_CHECK(differential());
 
-    // The pair check evaluates only the relays it needs. A signal from any other relay they listen to must still arrive.
-    const auto all = check_pairs(net, relays);
-    for (const auto& c : all) {
-        const auto seen = ProtectionEngine::evaluate_relays(net, relays, shortcircuit::ShortCircuitSolver::simulate_fault(net, c.fault));
-        const auto& p = seen[static_cast<std::size_t>(c.primary_id - 1)];
-        const auto& b = seen[static_cast<std::size_t>(c.backup_id - 1)];
-        VALE_CHECK(p.fastest_element_id == c.primary_element && b.fastest_element_id == c.backup_element);
-    }
+    // Every element measures through its own CT. Half the ratio is twice the current at its terminals.
+    const auto seen_with = [&](auto change) {
+        auto changed = relays;
+        change(changed);
+        return ProtectionEngine::evaluate_relays(net, changed, fault);
+    };
+    const auto op_of = [](const std::vector<RelayGroupEvaluation>& all, std::size_t relay, const std::string& id) {
+        for (const auto& op : all[relay].element_ops) {
+            if (op.element_id == id) return std::optional(op);
+        }
+        return std::optional<ElementOperation>();
+    };
+    const auto same = seen_with([](auto&) {});
+    const auto other = seen_with([](auto& r) { r[0].oc_elements[0].transformers.ct_primary_amps = 400.0; });
+    VALE_CHECK_NEAR(op_of(other, 0, "67P")->operating_quantity, 2.0 * op_of(same, 0, "67P")->operating_quantity, 1e-9);
+    VALE_CHECK_NEAR(op_of(other, 0, "Z1P")->operating_quantity, op_of(same, 0, "Z1P")->operating_quantity, 1e-12);
+    VALE_CHECK_NEAR(std::abs(other[0].i_abc_amps.a), std::abs(same[0].i_abc_amps.a), 1e-9);
+    const auto none = seen_with([](auto& r) { r[0].oc_elements[0].transformers.ct_primary_amps = 0.0; });
+    VALE_CHECK(!op_of(none, 0, "67P") && op_of(none, 0, "Z1P")->picked_up); // the others go on
+
+    // A differential element sees the other end through the CT of its partner there.
+    auto partner = relays[0].diff_elements[0];
+    partner.remote_relay_group_id = 1;
+    partner.transformers.ct_primary_amps = 1200.0;
+    const auto paired = seen_with([&](auto& r) { r[1].diff_elements = {partner}; });
+    const auto& a = paired[0].i_abc_amps;
+    const auto& b = paired[1].i_abc_amps;
+    VALE_CHECK_NEAR(op_of(paired, 0, "87L")->operating_quantity,
+                    std::max({std::abs(a.a / 160.0 + b.a / 240.0), std::abs(a.b / 160.0 + b.b / 240.0), std::abs(a.c / 160.0 + b.c / 240.0)}), 1e-9);
+    partner.transformers.ct_primary_amps = 0.0;
+    VALE_CHECK(!op_of(seen_with([&](auto& r) { r[1].diff_elements = {partner}; }), 0, "87L"));
+
+    // A pair is judged with only the relays it needs. A signal from any other relay they listen to must still arrive.
+    const auto some = with_remotes(relays, {1, 3});
+    VALE_CHECK(some.size() > 2 && some[0].id == 1 && some[1].id == 3);
+    const auto whole = ProtectionEngine::evaluate_relays(net, relays, fault), part = ProtectionEngine::evaluate_relays(net, some, fault);
+    VALE_CHECK(whole[0].fastest_element_id == part[0].fastest_element_id && whole[2].fastest_element_id == part[1].fastest_element_id);
 
     edit::remove_relay(relays, 2);
     VALE_CHECK(relays.size() == 3 && relays[0].pilot_scheme.remote_relay_group_id == -1 && relays[0].diff_elements[0].remote_relay_group_id == -1);
+}
+
+/// Elements that work only while another picks up, and those that do not trip.
+void enabling() {
+    const NetworkModel net = benchmarks::create_aspen_benchmark_6bus();
+    const auto relays = benchmarks::create_aspen_benchmark_relays();
+    const auto fault = shortcircuit::ShortCircuitSolver::simulate_fault(net, FaultSpec::sliding_fault(1, 50.0, FaultType::LLLG));
+    const auto op = [&](const RelayGroup& rg, const std::string& id) {
+        const auto seen = ProtectionEngine::evaluate_relays(net, {rg}, fault);
+        for (const auto& o : seen[0].element_ops) {
+            if (o.element_id == id) return o;
+        }
+        throw std::runtime_error("no " + id);
+    };
+    const auto element = [](auto& all, const std::string& id) -> auto& { return *std::find_if(all.begin(), all.end(), [&id](const auto& e) { return e.id == id; }); };
+
+    auto rg = relays[0];
+    rg.pilot_scheme = {};
+    const auto plain = op(rg, "Z2P");
+    VALE_CHECK(plain.picked_up && plain.relay_operate_time_sec);
+    auto detector = rg.oc_elements[0];
+    detector.id = "50P";
+    detector.direction = DirectionMode::NonDirectional;
+    detector.trips = false;
+    detector.inst_enabled = false;
+    rg.oc_elements.push_back(detector);
+    element(rg.distance_zones, "Z2P").enabled_by = "50P";
+    auto& level = element(rg.oc_elements, "50P").pickup_sec_amps;
+
+    // It picks up without a time, and the zone is as fast as before.
+    const Real measured = op(rg, "50P").operating_quantity;
+    level = measured * 0.99;
+    VALE_CHECK(op(rg, "50P").picked_up && !op(rg, "50P").relay_operate_time_sec);
+    VALE_CHECK(op(rg, "Z2P").relay_operate_time_sec == plain.relay_operate_time_sec && op(rg, "Z2P").held_by.empty());
+    level = measured * 1.01;
+    VALE_CHECK(!op(rg, "50P").picked_up && !op(rg, "Z2P").picked_up && !op(rg, "Z2P").relay_operate_time_sec && op(rg, "Z2P").held_by == "50P");
+    VALE_CHECK(op(rg, "Z1P").picked_up); // it has no condition
+
+    // The time of what enables does not count, and it has to be in use.
+    level = measured * 0.5;
+    element(rg.oc_elements, "50P").trips = true;
+    element(rg.oc_elements, "50P").curve = TCCCurveType::DefiniteTime;
+    element(rg.oc_elements, "50P").time_dial = 9.0;
+    VALE_CHECK(op(rg, "Z2P").relay_operate_time_sec == plain.relay_operate_time_sec);
+    element(rg.oc_elements, "50P").enabled = false;
+    VALE_CHECK(op(rg, "Z2P").held_by == "50P");
+    element(rg.oc_elements, "50P").enabled = true;
+
+    // An overcurrent behind a zone, which waits for another overcurrent. The whole row has to see the fault.
+    element(rg.oc_elements, "67P").enabled_by = "Z2P";
+    VALE_CHECK(!edit::relay_problem(net, {rg}, rg) && op(rg, "67P").picked_up);
+    level = measured * 1.01;
+    VALE_CHECK(op(rg, "67P").held_by == "Z2P");
+    VALE_CHECK((edit::possible_enablers(rg, "50P") == std::vector<std::string>{"67N", "Z1P", "Z1G", "Z2G"}));
+
+    // Not itself, not in a ring, and only what is there. The engine stops in any case.
+    auto bad = rg;
+    element(bad.oc_elements, "50P").enabled_by = "67P";
+    VALE_CHECK(edit::relay_problem(net, {bad}, bad).has_value());
+    element(bad.oc_elements, "50P").pickup_sec_amps = measured * 0.5;
+    VALE_CHECK(!op(bad, "67P").picked_up && !op(bad, "50P").picked_up && op(bad, "Z1P").picked_up);
+    bad = rg;
+    element(bad.oc_elements, "50P").enabled_by = "50P";
+    VALE_CHECK(edit::relay_problem(net, {bad}, bad).has_value());
+    element(bad.oc_elements, "50P").enabled_by = "51X";
+    VALE_CHECK(edit::relay_problem(net, {bad}, bad).has_value() && !op(bad, "50P").picked_up);
+
+    // A pilot scheme hears a zone that does not trip itself, unless it is held back.
+    auto two = relays;
+    two[0].distance_zones = rg.distance_zones;
+    two[0].oc_elements = {element(rg.oc_elements, "50P")};
+    two[0].oc_elements[0].pickup_sec_amps = measured * 0.5;
+    std::erase_if(two[0].distance_zones, [](const auto& z) { return z.id != "Z2P"; });
+    two[0].distance_zones[0].trips = false;
+    two[0].pilot_scheme = {PilotSchemeType::POTT, two[1].id};
+    two[1].pilot_scheme = {PilotSchemeType::POTT, two[0].id};
+    const auto fastest = [&] { return ProtectionEngine::evaluate_relays(net, two, fault)[0].fastest_element_id; };
+    two[0].oc_elements[0].trips = false;
+    VALE_CHECK(fastest() == "POTT_TRIP");
+    two[0].oc_elements[0].pickup_sec_amps = measured * 1.01;
+    VALE_CHECK(fastest().empty());
+
+    // Names are followed within the relay. Only whole words in the equation.
+    rg.pilot_scheme.custom_trip_equation = "50P AND (Z2P OR 50P_2) OR NOT 50P";
+    edit::rename_element(rg, "50P", "FD");
+    VALE_CHECK(element(rg.distance_zones, "Z2P").enabled_by == "FD" && rg.pilot_scheme.custom_trip_equation == "FD AND (Z2P OR 50P_2) OR NOT FD");
+    edit::remove_element(rg, "FD");
+    VALE_CHECK(element(rg.distance_zones, "Z2P").enabled_by.empty() && !edit::relay_problem(net, {rg}, rg) && op(rg, "Z2P").picked_up);
 }
 
 void damage() {
@@ -308,6 +394,7 @@ void run_coordination_tests() {
     zones();
     pairs();
     editing();
+    enabling();
     damage();
 }
 

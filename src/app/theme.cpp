@@ -130,11 +130,17 @@ QFrame#bar QTabBar::tab { padding: 10px 10px; }
 QTabWidget#sheet { background: @surface; border-top: 1px solid @border; }
 QTabWidget#sheet > QStackedWidget, QTabWidget#sheet > QStackedWidget > QWidget { background: @window; }
 QTabWidget#sheet QTabBar::tab { padding: 10px 14px; }
+QToolBar#contingency { padding: 0; spacing: 0; border: none; }
+QFrame#banner { background: @selection; border: none; border-bottom: 1px solid @accent; }
+QFrame#banner QLabel { color: @text; }
+QPlainTextEdit#notes { background: @field; border: 1px solid @border; border-radius: 4px; padding: 2px; }
+QPlainTextEdit#notes:focus { border-color: @accent; }
 QFrame#foot { background: @surface; border: none; border-top: 1px solid @border; }
 QLabel[role="problem"] { color: @problem; }
 QSplitter#panes::handle { background: @border; }
 QSplitter#panes::handle:hover { background: @accent; }
-QTableWidget#roomy::item { padding: 0 8px; }
+QTableWidget#roomy::item, QTableWidget#pairs::item { padding: 0 8px; }
+QTreeWidget#roomy::item { padding: 4px 10px 4px 2px; }
 QLabel#strip { background: @surface; border-top: 1px solid @border; color: @muted; padding: 8px 12px; }
 
 QAbstractItemView { background: @window; alternate-background-color: @surface; border: none; selection-background-color: @selection; selection-color: @text; outline: none; }

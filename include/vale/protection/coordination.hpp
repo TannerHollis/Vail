@@ -37,41 +37,4 @@ struct CurvePoint {
 /// memory polarization gives during a fault. Empty if the zone has no area.
 [[nodiscard]] std::vector<Complex> zone_outline(const DistanceZone& zone);
 
-/// One relay behind another, for one fault.
-struct PairCheck {
-    enum class Verdict {
-        Short,
-        PrimarySilent,
-        BackupSilent, // although it feeds the fault
-        Good,
-        NotFeeding    // the backup does not operate, and carries no current towards the fault either
-    };
-
-    int primary_id{0};
-    int backup_id{0};
-    shortcircuit::FaultSpec fault{};
-    std::string primary_element; // the fastest
-    std::string backup_element;
-    std::optional<Real> primary_sec; // relay time, without the breaker
-    std::optional<Real> backup_sec;
-    Verdict verdict{Verdict::Good};
-
-    [[nodiscard]] std::optional<Real> margin_sec() const {
-        if (!primary_sec || !backup_sec) return std::nullopt;
-        return *backup_sec - *primary_sec;
-    }
-};
-
-struct PairOptions {
-    Real min_margin_sec{0.3};
-    std::vector<Real> percents{10.0, 50.0, 90.0}; // along the line, from the primary relay
-    std::vector<shortcircuit::FaultType> types{shortcircuit::FaultType::LLLG, shortcircuit::FaultType::LG_A};
-    shortcircuit::ShortCircuitOptions solver{};
-};
-
-/// Check every relay on a line against the relays that back it up: those on other branches that look towards its bus.
-/// The worst come first.
-[[nodiscard]] std::vector<PairCheck> check_pairs(
-    const NetworkModel& net, const std::vector<RelayGroup>& relays, const PairOptions& options = {});
-
 } // namespace vale::protection

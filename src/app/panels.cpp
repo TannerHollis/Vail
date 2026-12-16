@@ -519,13 +519,23 @@ void FaultPanel::update_phases() {
 
 void FaultPanel::set_bolted(FaultType type) {
     quiet_ = true;
-    base_ = {};
+    base_ = blank_;
     conditions_.clear();
     show_type(type);
     resistance_.set(0.0);
     reactance_.set(0.0);
     pre_fault_->setCurrentIndex(0);
     quiet_ = false;
+    update_case();
+}
+
+void FaultPanel::set_conditions(const study::Case* conditions, const QString& pair) {
+    blank_ = {};
+    if (conditions) static_cast<study::Case&>(blank_) = *conditions;
+    blank_.id = 0;
+    blank_.name.clear();
+    pair_ = pair;
+    if (base_.id == 0) static_cast<study::Case&>(base_) = blank_;
     update_case();
 }
 
@@ -547,7 +557,7 @@ void FaultPanel::load(const NetworkModel& net, const study::FaultCase& saved) {
 }
 
 void FaultPanel::leave_case() {
-    base_ = {};
+    base_ = blank_;
     conditions_.clear();
     update_case();
 }
@@ -556,14 +566,15 @@ void FaultPanel::update_case() {
     const bool saved = base_.id != 0;
     const bool changed = case_changed();
     QString text;
-    if (saved) {
-        text = (changed ? tr("Case %1, changed") : tr("Case %1")).arg(QString::fromStdString(base_.name));
-    }
-    if (!conditions_.isEmpty()) text += (saved ? "\n" : "") + conditions_;
+    if (saved) text = (changed ? tr("Case %1, changed") : tr("Case %1")).arg(QString::fromStdString(base_.name));
+    if (!pair_.isEmpty()) text = tr("Pair %1").arg(pair_) + (saved ? "\n" : "") + text;
+    if (!conditions_.isEmpty()) text += (text.isEmpty() ? "" : "\n") + conditions_;
     case_label_->setText(text);
     case_label_->setVisible(!text.isEmpty());
-    save_->setText(saved ? tr("Update Case") : tr("Save Case..."));
-    save_->setToolTip(saved ? tr("Store these settings in the case") : tr("Keep this fault so you can run it again"));
+    save_->setText(saved ? tr("Update Case") : pair_.isEmpty() ? tr("Save Case...") : tr("Add to Pair"));
+    save_->setToolTip(saved             ? tr("Store these settings in the case")
+                      : pair_.isEmpty() ? tr("Keep this fault so you can run it again")
+                                        : tr("Keep this fault, with the equipment now out, as a case of the pair"));
     save_->setEnabled(location_ && (!saved || changed));
 }
 
@@ -607,7 +618,7 @@ void FaultPanel::set_location(const NetworkModel& net, Ref ref, Real percent) {
 
 void FaultPanel::clear_location() {
     location_.reset();
-    base_ = {};
+    base_ = blank_;
     conditions_.clear();
     location_label_->setText(tr("No fault placed"));
     quiet_ = true;

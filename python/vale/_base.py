@@ -6,14 +6,16 @@ import difflib
 import fnmatch
 import operator
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Generic, Iterable, Iterator, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, Iterable, Iterator, Literal, Mapping, TypeVar
 
 from ._core import StudyError
 from .table import Table
 
 if TYPE_CHECKING:
-    from .equipment import Bus, DifferentialElements, DistanceZones, Line, OvercurrentElements, PilotScheme, Relay, Transformer
-    from .results import Fault, PowerFlow
+    from .equipment import (Bus, CaseStudy, Contingency, DifferentialElements, DistanceZones, Line, OvercurrentElement,
+                            OvercurrentElements, PilotScheme, Relay, Transformer)
+    from ._pairs import Pair, Terminal
+    from .results import Coordination, Fault, PowerFlow, StudyResults
     from ._study import Study
 
 T = TypeVar("T", bound="Equipment")
@@ -22,6 +24,16 @@ E = TypeVar("E", bound="RelayElement")
 FaultType = Literal["3LG", "2LG", "1LG", "LL", "3L", "2LG-BC", "2LG-CA", "2LG-AB", "1LG-A", "1LG-B", "1LG-C", "LL-BC", "LL-CA", "LL-AB"]
 Method = Literal["newton", "fast decoupled", "dc"]
 End = Literal["from", "to", "primary", "secondary"]
+
+Changes = Mapping["Equipment", Mapping[str, float]]
+"""Values that differ from the base model: {study.loads[3]: {"p_mw": 55.0}}"""
+
+# Which properties a case can change, and what the model calls them.
+_SOURCE = {"p_mw": "mw", "q_mvar": "mvar", "v_set_pu": "voltage"}
+_TAPS = {"tap_primary_pu": "tap primary", "tap_secondary_pu": "tap secondary"}
+CHANGEABLE: dict[str, dict[str, str]] = {
+    "generator": _SOURCE, "inverter": _SOURCE, "load": {"p_mw": "mw", "q_mvar": "mvar"}, "shunt": {"b_mvar": "mvar"},
+    "transformer": _TAPS, "transformer3": {**_TAPS, "tap_tertiary_pu": "tap tertiary"}}
 
 USUAL_PHASES = {"1LG": "1LG-A", "LL": "LL-BC", "2LG": "2LG-BC"}
 """Fault types written without phases, and what they mean."""
@@ -215,24 +227,63 @@ class LineBase(BranchBase):
 
 
 class CaseBase(Equipment):
-    """What power flow and fault cases have in common."""
+    """What cases, studies and contingencies have in common."""
 
     __slots__ = ()
-    _by_hand = ("at", "outages")
+    _by_hand = ("at", "outages", "restored", "changes", "pair", "terminals")
 
     @property
     def outages(self) -> list[Equipment]:
-        """Equipment out of service in this case."""
+        """Equipment taken out of service."""
         return [self.study._item(kind, id) for kind, id in self._get("outages")]
 
     @outages.setter
     def outages(self, value: Iterable[Equipment]) -> None:
         self._set("outages", self.study._refs(value))
 
+    @property
+    def restored(self) -> list[Equipment]:
+        """Equipment put in service, although it is out of service in the base model."""
+        return [self.study._item(kind, id) for kind, id in self._get("restored")]
+
+    @restored.setter
+    def restored(self, value: Iterable[Equipment]) -> None:
+        self._set("restored", self.study._refs(value))
+
+    @property
+    def changes(self) -> dict[Equipment, dict[str, float]]:
+        """Values that differ from the base model, such as {study.loads[3]: {"p_mw": 55.0}}. Set all of them at once.
+
+        Generators and inverters can change p_mw, q_mvar and v_set_pu, loads p_mw and q_mvar, shunts b_mvar,
+        and transformers their taps. The scales do not apply to these values.
+        """
+        found: dict[Equipment, dict[str, float]] = {}
+        for s in self._get("settings"):
+            kind, id = s["on"]
+            name = next(n for n, what in CHANGEABLE[kind].items() if what == s["what"])
+            found.setdefault(self.study._item(kind, id), {})[name] = s["value"]
+        return found
+
+    @changes.setter
+    def changes(self, value: Changes) -> None:
+        self._set("settings", self.study._settings(value))
+
     @classmethod
     def _stored(cls, study: Study, name: str, value: Any) -> dict[str, Any]:
-        if name == "outages":
+        if name in ("outages", "restored"):
             return {name: study._refs(value)}
+        if name == "changes":
+            return {"settings": study._settings(value)}
+        if name == "pair":
+            from ._pairs import Pair
+
+            if not isinstance(value, Pair) or value.study is not study:
+                raise StudyError(f"{value!r} is not a coordination pair of this study.")
+            return {"pair_id": value._set(), "custom": True}
+        if name == "terminals":
+            from ._pairs import stored_terminals
+
+            return {name: stored_terminals(study, value)}
         if name == "at":
             return _stored_place(study, value)
         if name == "type":
@@ -251,7 +302,9 @@ class PowerFlowCaseBase(CaseBase):
         return self.study.power_flow(**self._conditions())
 
 
-class FaultCaseBase(CaseBase):
+class FaultPlace(CaseBase):
+    """Where a fault is and its type."""
+
     __slots__ = ()
 
     @property
@@ -278,9 +331,189 @@ class FaultCaseBase(CaseBase):
     def type(self, value: FaultType) -> None:
         self._set("type", USUAL_PHASES.get(value, value))
 
+
+class FaultCaseBase(FaultPlace):
+    __slots__ = ()
+
     def run(self) -> Fault:
         """Solve it, with the voltages and currents it causes everywhere."""
         return self.study.fault(**self._conditions())
+
+
+class CaseStudyBase(CaseBase):
+    __slots__ = ()
+
+    @property
+    def terminals(self) -> list[Terminal]:
+        """The terminals a coordination study shows the pairs of.
+
+        Set it to lines, transformers, relays or (line, "from"). A line or transformer stands for both of its ends.
+        """
+        from ._pairs import Terminal
+
+        out = []
+        for t in self._get("terminals"):
+            branch = self.study._item(*t["branch"])
+            ends = ("from", "to") if branch.kind == "line" else ("primary", "secondary")
+            out.append(Terminal(branch, ends[0 if t["at_from"] else 1]))  # type: ignore[arg-type]
+        return out
+
+    @terminals.setter
+    def terminals(self, value: Iterable[Any]) -> None:
+        self._set_all(self._stored(self.study, "terminals", value))
+
+    @property
+    def pairs(self) -> list[Pair]:
+        """The pairs of a coordination study: those that are on, with a relay at one of its terminals."""
+        from ._pairs import Pair
+
+        return [Pair(self.study, key) for _, _, keys in self.study._core.terminal_pairs(self.id) for key in keys]
+
+    @property
+    def contingencies(self) -> list[Contingency]:
+        """The contingencies of a power flow study, in order."""
+        return [c for c in self.study.contingencies if c.case_study == self]
+
+    def __getitem__(self, name: str) -> Contingency:
+        """The contingency with this name."""
+        return _by_name(self, self.contingencies, name)
+
+    def add(self, name: str, *, outages: Iterable[Equipment] = (), restored: Iterable[Equipment] = (), changes: Changes | None = None,
+            load_scale: float = 1.0, generation_scale: float = 1.0, notes: str = "") -> Contingency:
+        """Add a contingency. With only a name it is the base model as it is.
+
+        outages is taken out of service, restored is put in service, and changes gives equipment other values:
+            peak.add("Tie out", outages=[tie], changes={study.loads[3]: {"p_mw": 55}})
+        """
+        return self.study.contingencies.add(self, name, outages=outages, restored=restored, changes=changes or {}, load_scale=load_scale,  # type: ignore[arg-type]
+                                            generation_scale=generation_scale, notes=notes)
+
+    def add_outages(self, equipment: Iterable[Equipment], start: Contingency | None = None) -> list[Contingency]:
+        """Add one contingency for each piece of equipment, with that one out of service.
+
+        They start from the first contingency or the one given, with its changes. Equipment that is out of
+        service already is left out.
+        """
+        start = start or next(iter(self.contingencies), None)
+        if start is None:
+            raise StudyError(f"{self} has no contingency to start from. Add one first.")
+        if start.case_study != self:
+            raise StudyError(f"{start} is in another study.")
+        made = self.study._core.add_outages(start.id, self.study._refs(equipment))
+        self.study._changed()
+        return [self.study._item("contingency", id) for id in made]
+
+    def results(self) -> StudyResults | Coordination:
+        """Solve everything in this study with the model as it is now, and compare with the accepted results."""
+        if self._get("type") == "coordination":
+            return self.study.pairs.results(self.pairs)
+        return self.study._study_results(self.id, 0)
+
+    def accept(self) -> None:
+        """Solve everything, and keep the results as the ones that later changes are compared with."""
+        if self._get("type") == "coordination":
+            self.study.pairs.accept(self.pairs)
+        else:
+            self.study._study_results(self.id, 0, keep=True)
+
+    def duplicate(self) -> CaseStudy:
+        """Copy the study with everything in it."""
+        return _duplicate(self)
+
+
+class ContingencyBase(CaseBase):
+    __slots__ = ()
+
+    def run(self) -> PowerFlow:
+        """Solve the power flow under this contingency, the way its study says."""
+        setup = {name: self.case_study._get(name) for name in ("method", "flat_start", "max_iterations", "tolerance_pu", "q_limits", "tap_changers")}  # type: ignore[attr-defined]
+        return self.study.power_flow(**self._changed_from_base(), **setup)
+
+    def results(self) -> StudyResults:
+        """Solve only this contingency of the study, and compare with the accepted results."""
+        return self.study._study_results(0, self.id)
+
+    def accept(self) -> None:
+        """Solve it, and keep its results as the ones that later changes are compared with."""
+        self.study._study_results(0, self.id, keep=True)
+
+    def duplicate(self) -> Contingency:
+        """Copy it within the study."""
+        return _duplicate(self)
+
+    def _changed_from_base(self) -> dict[str, Any]:
+        return {name: getattr(self, name) for name in ("load_scale", "generation_scale", "outages", "restored", "changes")}
+
+
+class PairCaseBase(FaultPlace):
+    __slots__ = ()
+
+    @property
+    def pair(self) -> Pair:
+        """The coordination pair it belongs to."""
+        for pair in self.study.pairs:
+            if self.id in pair._row()[7]:
+                return pair
+        raise StudyError(f"{self!r} is not in the study any more.")
+
+    @property
+    def check(self) -> tuple[str, str]:
+        """What it checks, as in Pair.matrix: (element of the primary, element of the backup), with "*" for any element."""
+        return self._get("check_primary"), self._get("check_backup")
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name == "check":  # stored as two fields, so not one of those that are listed
+            object.__setattr__(self, name, value)
+        else:
+            super().__setattr__(name, value)
+
+    @check.setter
+    def check(self, value: tuple[str, str]) -> None:
+        self.pair._need_check(value)
+        self._set_all({"check_primary": value[0], "check_backup": value[1]})
+
+    @property
+    def custom(self) -> bool:
+        """True for a case that you added, False for the worst case of a check."""
+        return self._get("custom")
+
+    @property
+    def fixed(self) -> bool:
+        """True for a worst case that you chose yourself with pair.choose_worst(). A search leaves it alone."""
+        return self._get("fixed")
+
+    def _set_all(self, fields: dict[str, Any]) -> None:
+        if "notes" not in fields and not self.custom:
+            raise StudyError("A worst case cannot be changed. Rule the outage out, use pair.choose_worst(), or add a case of your own with pair.add_case().")
+        super()._set_all(fields)
+
+    def remove(self) -> None:
+        """Delete it. A worst case that you chose makes place for the one that was found, which stays until it is ruled out."""
+        if self.custom:
+            super().remove()
+        elif self.fixed:
+            self.study._core.release_worst(self.id)
+            self.study._changed()
+        else:
+            raise StudyError("This worst case was found, so it cannot be deleted. Use pair.rule_out() if it cannot happen.")
+
+    def run(self) -> Fault:
+        """Solve it, with the voltages and currents it causes everywhere."""
+        names = ("at", "type", "r_ohm", "x_ohm", "from_power_flow", "inverters", "load_scale", "generation_scale", "outages", "restored", "changes")
+        return self.study.fault(**{name: getattr(self, name) for name in names})
+
+
+def _by_name(owner: Any, items: list[Any], name: str) -> Any:
+    for item in items:
+        if item.name == name:
+            return item
+    raise StudyError(f"{owner} has no {name!r}. It has: {', '.join(i.name for i in items) or 'nothing yet'}.")
+
+
+def _duplicate(item: Any) -> Any:
+    made = item.study._core.duplicate(item.kind, item.id)
+    item.study._changed()
+    return item.study._item(item.kind, made)
 
 
 def _stored_place(study: Study, at: Any) -> dict[str, Any]:
@@ -294,7 +527,7 @@ def _stored_place(study: Study, at: Any) -> dict[str, Any]:
 
 class RelayBase(Equipment):
     __slots__ = ()
-    _by_hand = ("branch", "end", "ct_primary_amps", "ct_secondary_amps", "vt_primary_kv_ll", "vt_secondary_v_ll")
+    _by_hand = ("branch", "end")
 
     @property
     def branch(self) -> Line | Transformer:
@@ -348,6 +581,15 @@ class RelayBase(Equipment):
 
         return PilotScheme(self)  # type: ignore[arg-type]
 
+    def set_ratios(self, *, ct_primary_amps: float | None = None, ct_secondary_amps: float | None = None,
+                   vt_primary_kv_ll: float | None = None, vt_secondary_v_ll: float | None = None) -> None:
+        """Give all its elements the same CT and VT ratio. Each has its own: relay.overcurrent["51P"].ct_primary_amps."""
+        ratios = {name: value for name, value in (("ct_primary_amps", ct_primary_amps), ("ct_secondary_amps", ct_secondary_amps),
+                                                  ("vt_primary_kv_ll", vt_primary_kv_ll), ("vt_secondary_v_ll", vt_secondary_v_ll)) if value is not None}
+        with self.study.edit(f"Change Ratios of {self}"):
+            for where in ("oc_elements", "distance_zones", "diff_elements"):
+                self._set(where, [{**element, **ratios} for element in self._get(where)])
+
     def plot_reach(self, fault: Fault | None = None) -> Any:
         """Plot its distance zones on the R-X plane in primary ohms, with what it sees of a fault. Returns the matplotlib axes."""
         from . import _plots
@@ -369,7 +611,7 @@ class RelayBase(Equipment):
             if value not in ("from", "to", "primary", "secondary"):
                 raise StudyError('end should be "from" or "to" for a line, "primary" or "secondary" for a transformer.')
             return {"at_from_terminal": value in ("from", "primary")}
-        return {"transformers": {name: value}} if name in cls._by_hand else {name: value}
+        return {name: value}
 
 
 class RelayPart:
@@ -455,17 +697,23 @@ class RelayElement(RelayPart):
 
     def _set(self, field: str, value: Any) -> None:
         self._read()  # for its message if the element is gone
+        if field == "enabled_by":
+            value = _enabler(self.relay, value)
         self.relay._set(self._where, [{**e, field: value} if e["id"] == self._name else e for e in self.relay._get(self._where)])
 
     @property
     def name(self) -> str:
-        """Its name within the relay. Pilot schemes look for Z1, Z2, Z3 and 67 in the names of elements."""
+        """Its name within the relay. Setting it also changes it where the relay and its pairs use it. Pilot schemes look for Z1, Z2, Z3 and 67 in the names of elements."""
         return self._name
 
     @name.setter
     def name(self, value: str) -> None:
-        self._set("id", value)
+        self._read()
+        if not isinstance(value, str):
+            raise StudyError("name should be text.")
+        self.relay.study._core.rename_element(self.relay.id, self._name, value)
         object.__setattr__(self, "_name", value)
+        self.relay.study._changed()
 
     @property
     def exists(self) -> bool:
@@ -473,9 +721,10 @@ class RelayElement(RelayPart):
         return self.relay.exists and any(e["id"] == self._name for e in self.relay._get(self._where))
 
     def remove(self) -> None:
-        """Delete it from the relay."""
+        """Delete it from the relay. Elements that it enabled work without a condition from then on."""
         self._read()
-        self.relay._set(self._where, [e for e in self.relay._get(self._where) if e["id"] != self._name])
+        self.relay.study._core.remove_element(self.relay.id, self._name)
+        self.relay.study._changed()
 
     def __str__(self) -> str:
         return f"{self.relay} {self._name}"
@@ -484,13 +733,22 @@ class RelayElement(RelayPart):
         return f"<{type(self).__name__} {self._name!r} of {self.relay}>" if self.exists else f"<{type(self).__name__} {self._name!r}, deleted>"
 
 
+def _enabler(relay: Relay, value: Any) -> Any:
+    """The name of the element that should enable another."""
+    if isinstance(value, RelayElement):
+        if value.relay != relay:
+            raise StudyError(f"{value} is at another breaker. An element can only be enabled by one of the same relay.")
+        return value.name
+    return "" if value is None else value
+
+
 class OvercurrentBase(RelayElement):
     __slots__ = ()
 
     @property
     def pickup_amps(self) -> float:
         """Pickup in primary amps."""
-        return self._get("pickup_sec_amps") * self.relay.ct_primary_amps / self.relay.ct_secondary_amps
+        return self._get("pickup_sec_amps") * self._get("ct_primary_amps") / self._get("ct_secondary_amps")
 
     def time_at(self, amps: float) -> float | None:
         """Operating time in seconds for a current in primary amps, or None if it does not operate. Ignores direction."""
@@ -506,7 +764,7 @@ class OvercurrentBase(RelayElement):
 
 
 def overcurrent_elements(study: Any, items: Any) -> list[Any]:
-    """The elements meant by overcurrent elements, relays and lists of them. A relay stands for those that are in use."""
+    """The elements meant by overcurrent elements, relays and lists of them. A relay stands for those in use that trip."""
     chosen: list[Any] = []
     for item in [items] if isinstance(items, (Equipment, RelayElement)) else items:
         if isinstance(item, (list, tuple, set, Collection, Elements)):
@@ -517,7 +775,7 @@ def overcurrent_elements(study: Any, items: Any) -> list[Any]:
             raise StudyError(f"{item} has no time-current curve. Give overcurrent elements, such as relay.overcurrent[\"51P\"], or relays.")
         if owner.study is not study:
             raise StudyError(f"{item} belongs to another study.")
-        chosen += [e for e in item.overcurrent if e.enabled] if isinstance(item, RelayBase) else [item]
+        chosen += [e for e in item.overcurrent if e.enabled and e.trips] if isinstance(item, RelayBase) else [item]
     return list(dict.fromkeys(chosen))
 
 
@@ -562,7 +820,7 @@ class Elements(Generic[E]):
             if key in self._links:
                 key, kind = self._links[key]
                 value = study._number(kind, value)
-            element[key] = value
+            element[key] = _enabler(self.relay, value) if key == "enabled_by" else value
         self.relay._set(where, [*self.relay._get(where), element])
         return self._type(self.relay, name)
 

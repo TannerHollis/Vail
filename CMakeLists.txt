@@ -35,6 +35,7 @@ set(VALE_CORE_SOURCES
     src/shortcircuit/breaker_duty.cpp
     src/protection/protection_engine.cpp
     src/protection/coordination.cpp
+    src/protection/pairs.cpp
     src/protection/damage.cpp
     src/io/model_io.cpp
     src/io/json.cpp
@@ -42,6 +43,9 @@ set(VALE_CORE_SOURCES
     src/edit/diagram.cpp
     src/edit/study_edit.cpp
     src/edit/relay_edit.cpp
+    src/study/building.cpp
+    src/study/pairs.cpp
+    src/study/results.cpp
     src/study/run.cpp
 )
 
@@ -114,6 +118,8 @@ if(VALE_BUILD_APP)
     find_package(Qt6 COMPONENTS Core Gui Widgets Svg Test QUIET)
     if(Qt6_FOUND)
         add_library(vale_app STATIC
+            src/app/breaker_dialog.cpp src/app/breaker_dialog.hpp
+            src/app/case_dialogs.cpp src/app/case_dialogs.hpp
             src/app/cases.cpp src/app/cases.hpp
             src/app/coordination_panel.cpp src/app/coordination_panel.hpp
             src/app/curve_plot.cpp src/app/curve_plot.hpp
@@ -124,6 +130,7 @@ if(VALE_BUILD_APP)
             src/app/equipment_sketch.cpp src/app/equipment_sketch.hpp
             src/app/form_kit.hpp
             src/app/main_window.cpp src/app/main_window.hpp
+            src/app/main_window_cases.cpp
             src/app/panels.cpp src/app/panels.hpp
             src/app/message_pipe.hpp
             src/app/script_assist.cpp src/app/script_assist.hpp
@@ -131,9 +138,13 @@ if(VALE_BUILD_APP)
             src/app/script_host.cpp src/app/script_host.hpp
             src/app/plot_box.hpp
             src/app/reach_plot.cpp src/app/reach_plot.hpp
+            src/app/relay_view.hpp src/app/relays_panel.cpp src/app/relays_panel.hpp
             src/app/results_panel.cpp src/app/results_panel.hpp
             src/app/scripts_panel.cpp src/app/scripts_panel.hpp
             src/app/split_view.cpp src/app/split_view.hpp
+            src/app/study_results.cpp src/app/study_results.hpp
+            src/app/pair_cases.cpp src/app/pair_cases.hpp src/app/pair_dialog.cpp src/app/pair_dialog.hpp
+            src/app/main_window_pairs.cpp src/app/case_tools.hpp src/app/study_window.hpp src/app/study_window.cpp
             src/app/theme.cpp src/app/theme.hpp
             src/app/resources/vale.qrc
         )
@@ -177,6 +188,8 @@ if(VALE_BUILD_TESTS)
         tests/test_study_file.cpp
         tests/test_edit.cpp
         tests/test_cases.cpp
+        tests/test_studies.cpp
+        tests/test_pairs.cpp
     )
     target_link_libraries(vale_tests PRIVATE vale_core vale_c_api)
     add_test(NAME vale_unit_tests COMMAND vale_tests)

@@ -141,11 +141,11 @@ namespace vale::benchmarks {
         rg.name = name;
         rg.branch_id = line_id;
         rg.at_from_terminal = from_side;
-        rg.transformers = {800.0, 5.0, 138.0, 115.0};
         rg.breaker_interrupt_time_sec = 0.050; // 3 cycles
 
         // Zone 1 Phase & Ground Mho (80% reach, instantaneous 0.0s)
         DistanceZone z1p{};
+        z1p.transformers = {800.0, 5.0, 138.0, 115.0};
         z1p.id = "Z1P"; z1p.zone_number = 1; z1p.loop_type = DistanceLoopType::Phase21P;
         z1p.shape = DistanceZoneShape::Mho; z1p.direction = DirectionMode::Forward;
         z1p.reach_ohms = 0.80 * z_line_pri_ohms; z1p.line_angle_deg = line_ang_deg;
@@ -170,6 +170,7 @@ namespace vale::benchmarks {
 
         // Inverse-Time Phase (67P) & Ground (67N) Overcurrent Elements
         OvercurrentElement oc_p{};
+        oc_p.transformers = z1p.transformers;
         oc_p.id = "67P"; oc_p.quantity = OCQuantity::PhaseMaxABC;
         oc_p.curve = TCCCurveType::IEEE_VeryInverse_U2;
         oc_p.pickup_sec_amps = 5.0; oc_p.time_dial = 1.5;
@@ -179,6 +180,7 @@ namespace vale::benchmarks {
         rg.oc_elements.push_back(oc_p);
 
         OvercurrentElement oc_n{};
+        oc_n.transformers = z1p.transformers;
         oc_n.id = "67N"; oc_n.quantity = OCQuantity::NeutralResidual3I0;
         oc_n.curve = TCCCurveType::IEEE_VeryInverse_U2;
         oc_n.pickup_sec_amps = 1.5; oc_n.time_dial = 1.2;

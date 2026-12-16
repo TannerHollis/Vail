@@ -1,14 +1,17 @@
 #include "study_fields.hpp"
 
+#include <vale/edit/relay_edit.hpp>
 #include <vale/edit/study_edit.hpp>
 #include <vale/io/json.hpp>
 #include <vale/io/model_io.hpp>
+#include <vale/study/run.hpp>
 
 #include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -23,7 +26,7 @@ using json::Object;
 using json::Value;
 
 constexpr const char* kFormat = "vale-study";
-constexpr int kVersion = 3; // 2: everything in the model; 3: cases
+constexpr int kVersion = 4; // 2: everything in the model; 3: cases; 4: studies
 
 // ---------------------------------------------------------------------------
 
@@ -55,6 +58,11 @@ struct Writer {
         Array arr;
         for (const auto& item : v) arr.push_back(describe(item));
         out.emplace_back(key, Value{std::move(arr)});
+    }
+
+    template <class T>
+    void operator()(const char* key, std::optional<T>& v) {
+        if (v) (*this)(key, *v);
     }
 
     static Value pair(double a, double b) { return Value{Array{Value{a}, Value{b}}}; }
@@ -102,6 +110,17 @@ struct Reader {
     bool flag(const Value& v, const char* key) const {
         if (const auto* b = std::get_if<bool>(&v.data)) return *b;
         return number(v, key) != 0.0; // version 1 wrote some flags as 0/1
+    }
+
+    /// In older files the elements of a relay all share one CT and VT ratio, which is kept with the relay.
+    void shared_ratios(protection::RelayGroup& relay) const {
+        const auto* f = json::find(in, "transformers");
+        if (!f) return;
+        if (!f->object()) fail("transformers", "should be an object");
+        protection::InstrumentTransformers shared;
+        Reader r{*f->object(), where};
+        fields(r, shared);
+        edit::set_transformers(relay, shared);
     }
 
     void operator()(const char* key, bool& v) {
@@ -156,6 +175,10 @@ struct Reader {
         fields(r, v);
     }
     template <class T>
+    void operator()(const char* key, std::optional<T>& v) {
+        if (json::find(in, key)) (*this)(key, v.emplace());
+    }
+    template <class T>
     void operator()(const char* key, std::vector<T>& v) {
         const auto* f = json::find(in, key);
         if (!f) return;
@@ -166,6 +189,7 @@ struct Reader {
             Reader r{*a[i].object(), (where.empty() ? "" : where + ", ") + key + " entry " + std::to_string(i + 1)};
             T item{};
             fields(r, item);
+            if constexpr (std::is_same_v<T, protection::RelayGroup>) r.shared_ratios(item);
             v.push_back(std::move(item));
         }
     }
@@ -247,20 +271,46 @@ void check_references(const SystemStudyBundle& s) {
 
     unique_ids(s.cases.power_flow, "power flow case");
     unique_ids(s.cases.fault, "fault case");
-    const auto check_outages = [&net](const study::Case& c) {
-        for (const Ref& out : c.outages) {
-            if (out.kind == Kind::Bus || !edit::exists(net, out)) {
-                throw std::runtime_error("Case \"" + c.name + "\" takes out equipment that is not in the file.");
-            }
-        }
+    const auto check_conditions = [&net](const study::Case& c) {
+        if (const auto problem = study::conditions_problem(net, c)) throw std::runtime_error("\"" + c.name + "\": " + *problem);
     };
-    for (const auto& c : s.cases.power_flow) check_outages(c);
+    for (const auto& c : s.cases.power_flow) check_conditions(c);
     for (const auto& c : s.cases.fault) {
-        check_outages(c);
+        check_conditions(c);
         if (!edit::exists(net, c.at())) {
             throw std::runtime_error("Case \"" + c.name + "\" faults equipment that is not in the file.");
         }
     }
+
+    const auto studies = unique_ids(s.cases.studies, "study");
+    const auto contingencies = unique_ids(s.cases.contingencies, "contingency");
+    for (const auto& c : s.cases.contingencies) {
+        if (!studies.count(c.study_id)) throw std::runtime_error("Contingency \"" + c.name + "\" belongs to a study that is not in the file.");
+        check_conditions(c);
+    }
+    const auto pairs = unique_ids(s.cases.pairs, "coordination pair");
+    const auto relay_ids = unique_ids(s.relay_groups, "relay group");
+    for (const auto& p : s.cases.pairs) {
+        if (!relay_ids.count(p.primary_id) || !relay_ids.count(p.backup_id)) {
+            throw std::runtime_error("Coordination pair " + std::to_string(p.id) + " refers to a relay that is not in the file.");
+        }
+    }
+    unique_ids(s.cases.pair_cases, "coordination case");
+    for (const auto& c : s.cases.pair_cases) {
+        if (!pairs.count(c.pair_id)) throw std::runtime_error("Case \"" + c.name + "\" belongs to a coordination pair that is not in the file.");
+        check_conditions(c);
+        if (!edit::exists(net, c.at())) throw std::runtime_error("Case \"" + c.name + "\" faults equipment that is not in the file.");
+    }
+}
+
+void read_cases(Reader& r, study::Cases& cases) {
+    r("power_flow_cases", cases.power_flow);
+    r("fault_cases", cases.fault);
+    r("studies", cases.studies);
+    r("contingencies", cases.contingencies);
+    r("coordination", cases.coordination);
+    r("pairs", cases.pairs);
+    r("pair_cases", cases.pair_cases);
 }
 
 std::filesystem::path utf8_path(const std::string& p) {
@@ -295,7 +345,14 @@ std::string JsonModelIO::to_json_string(
     write_section(out, "shunts", net.shunts());
     write_section(out, "relay_groups", relays);
     write_section(out, "power_flow_cases", cases.power_flow);
-    write_section(out, "fault_cases", cases.fault, true);
+    write_section(out, "fault_cases", cases.fault);
+    write_section(out, "studies", cases.studies);
+    write_section(out, "contingencies", cases.contingencies);
+    out += "  \"coordination\": ";
+    json::write(out, Writer::describe(cases.coordination));
+    out += ",\n";
+    write_section(out, "pairs", cases.pairs);
+    write_section(out, "pair_cases", cases.pair_cases, true);
     out += "}\n";
     return out;
 }
@@ -305,8 +362,7 @@ study::Cases JsonModelIO::cases_from_json_string(const std::string& json_text) {
     if (!doc.object()) throw std::runtime_error("These are not cases.");
     Reader r{*doc.object(), ""};
     study::Cases cases;
-    r("power_flow_cases", cases.power_flow);
-    r("fault_cases", cases.fault);
+    read_cases(r, cases);
     return cases;
 }
 
@@ -359,8 +415,7 @@ SystemStudyBundle JsonModelIO::from_json_string(const std::string& json_text) {
     } else {
         r("relay_groups", s.relay_groups);
     }
-    r("power_flow_cases", s.cases.power_flow);
-    r("fault_cases", s.cases.fault);
+    read_cases(r, s.cases);
     check_references(s);
     return s;
 }

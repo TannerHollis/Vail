@@ -1,4 +1,5 @@
 #include <vale/edit/study_edit.hpp>
+#include <vale/study/pairs.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -71,14 +72,36 @@ void remove(Study& study, const std::vector<Ref>& refs) {
 
     const auto gone = [&net](Ref r) { return !exists(net, r); };
     std::erase_if(study.cases.fault, [&gone](const study::FaultCase& c) { return gone(c.at()); });
-    for (auto& c : study.cases.fault) std::erase_if(c.outages, gone);
-    for (auto& c : study.cases.power_flow) std::erase_if(c.outages, gone);
+    std::erase_if(study.cases.pair_cases, [&gone](const study::PairCase& c) { return gone(c.at()) || std::any_of(c.outages.begin(), c.outages.end(), gone); });
+    for (auto& p : study.cases.pairs) {
+        std::erase_if(p.ruled_out, [&gone](const study::RuledOut& r) { return std::any_of(r.outages.begin(), r.outages.end(), gone); });
+    }
+    for (auto& s : study.cases.studies) std::erase_if(s.terminals, [&gone](const study::StudyTerminal& t) { return gone(t.branch); });
+    study::forget_missing_relays(study);
+    const auto forget = [&gone](study::Case& c) {
+        std::erase_if(c.outages, gone);
+        std::erase_if(c.restored, gone);
+        std::erase_if(c.settings, [&gone](const study::Setting& s) { return gone(s.on); });
+    };
+    for (auto& c : study.cases.fault) forget(c);
+    for (auto& c : study.cases.power_flow) forget(c);
+    for (auto& c : study.cases.contingencies) forget(c);
+    for (auto& c : study.cases.pair_cases) forget(c);
 }
 
 bool renumber_bus(Study& study, int old_id, int new_id) {
     if (!study.network.renumber_bus(old_id, new_id)) return false;
     for (auto& c : study.cases.fault) {
         if (c.at() == Ref{Kind::Bus, old_id}) c.bus_id = new_id;
+    }
+    for (auto& c : study.cases.pair_cases) {
+        if (c.at() == Ref{Kind::Bus, old_id}) c.bus_id = new_id;
+    }
+    for (auto& c : study.cases.contingencies) {
+        if (!c.accepted) continue;
+        for (int* bus : {&c.accepted->lowest_bus, &c.accepted->highest_bus}) {
+            if (*bus == old_id) *bus = new_id;
+        }
     }
     return true;
 }

@@ -13,8 +13,8 @@ How the Vale window is put together, and why. The structure follows LogicElement
 | Theme presets built from a small set of named colours, with one generated stylesheet | The same. `Theme` in `src/app/theme.hpp`; Dark, Slate Blue, Nordic Frost and Light use its values |
 | Panels can be moved, floated, closed and restored from View | View > Panels, plus Reset Layout |
 | Number boxes without step arrows | The same |
-| Small live curve plots beside the settings they come from | Coordination panel: curves and settings side by side, each changes the other |
-| Two cursors that read out the difference between them | Coordination panel: two time cursors on the curves |
+| Small live curve plots beside the settings they come from | Coordination window: curves and settings side by side, each changes the other |
+| Two cursors that read out the difference between them | Coordination window: two time cursors on the curves |
 
 ## Rules
 
@@ -23,6 +23,8 @@ How the Vale window is put together, and why. The structure follows LogicElement
 - **Icons** are 24-unit outlines with one 1.6-unit stroke in `currentColor`, tinted when they are loaded.
 - **The app icon** is one line that dips and recovers: a V, a valley, and the voltage sag of a fault.
 - **Every toolbar button is also in a menu.**
+- **Work that deserves its own monitor gets its own window.** Coordination and power flow studies are ordinary desktop windows, with
+  a taskbar button and no tie to the main window. Everything else is a panel of the main window.
 - **Panels show and edit; they do not calculate.** Studies live in `vale_core`, which has no Qt in it.
 
 ## Two views of one model
@@ -39,7 +41,8 @@ and voltages are written on the diagram. Currents are those leaving each bus.
 
 ## Coordination viewer
 
-Study > Relay Coordination (F7) opens it beside the diagram. It stays linked to the diagram and to the current fault.
+Relays are set in the main window's Relays panel. Study > Relay Coordination (F7) opens their charts and the coordination study in a
+window of its own. Both stay linked to the diagram and to the current fault.
 [COORDINATION.md](COORDINATION.md) explains how it works.
 
 - time-current curves on log-log axes for any set of relays, in primary amps at a chosen voltage;

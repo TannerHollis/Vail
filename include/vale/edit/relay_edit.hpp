@@ -10,14 +10,16 @@
 /// Changing relays, the same way for the window and for scripts.
 namespace vale::edit {
 
-/// A relay at one end of a line or transformer, without a number or name. Its CT ratio and breaker are for the user to
-/// enter; the VT ratio starts from the bus. Nothing if the branch is not in the network.
+/// A relay at one end of a line or transformer, without a number or name. Nothing if the branch is not in the network.
 [[nodiscard]] std::optional<protection::RelayGroup> blank_relay(const NetworkModel& net, int branch_id, bool is_transformer, bool at_from);
 
+/// The ratios a new element starts with: no CT ratio yet, and the voltage of the bus the relay is at.
+[[nodiscard]] protection::InstrumentTransformers blank_transformers(const NetworkModel& net, const protection::RelayGroup& relay);
+
 /// New elements, without a pickup or reach. A zone takes its angle and compensation from the relay's line.
-[[nodiscard]] protection::OvercurrentElement blank_overcurrent();
+[[nodiscard]] protection::OvercurrentElement blank_overcurrent(const NetworkModel& net, const protection::RelayGroup& relay);
 [[nodiscard]] protection::DistanceZone blank_zone(const NetworkModel& net, const protection::RelayGroup& relay);
-[[nodiscard]] protection::DifferentialElement blank_differential();
+[[nodiscard]] protection::DifferentialElement blank_differential(const NetworkModel& net, const protection::RelayGroup& relay);
 
 /// Zero-sequence compensation, (Z0 - Z1) / 3 Z1. Nothing without both impedances.
 [[nodiscard]] std::optional<Complex> line_k0(const TransmissionLine& line);
@@ -25,11 +27,22 @@ namespace vale::edit {
 /// The wanted name, with a number after it if an element of the relay has it already.
 [[nodiscard]] std::string free_element_name(const protection::RelayGroup& relay, const std::string& wanted);
 
+/// Names of the zones and overcurrent elements that can enable this one: all but itself and those that wait for it.
+[[nodiscard]] std::vector<std::string> possible_enablers(const protection::RelayGroup& relay, const std::string& element);
+
+/// Give an element another name, also in the trip equation and where it enables others.
+void rename_element(protection::RelayGroup& relay, const std::string& from, const std::string& to);
+/// Delete an element. What it enabled works without a condition from then on.
+void remove_element(protection::RelayGroup& relay, const std::string& name);
+
 /// Delete a relay. No other relay goes on looking for it.
 void remove_relay(std::vector<protection::RelayGroup>& relays, int id);
 
+/// Give every element of a relay the same CT and VT ratio.
+void set_transformers(protection::RelayGroup& relay, const protection::InstrumentTransformers& transformers);
+
 /// Give a zone's ohms in primary or secondary values. The zone itself stays the same. False without CT and VT ratios.
-bool convert_zone_ohms(protection::DistanceZone& zone, const protection::InstrumentTransformers& transformers, bool primary);
+bool convert_zone_ohms(protection::DistanceZone& zone, bool primary);
 
 /// The first setting that cannot be right, as a sentence, or nothing. Settings not entered yet are not a problem.
 [[nodiscard]] std::optional<std::string> relay_problem(

@@ -1,7 +1,9 @@
 #include <vale/study/run.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
+#include <type_traits>
 
 namespace vale::study {
 
@@ -13,9 +15,141 @@ bool blocked(const std::vector<edit::Issue>& issues) {
     return std::any_of(issues.begin(), issues.end(), [](const edit::Issue& i) { return i.blocks_solution; });
 }
 
+/// Call f with a piece of equipment, if it is there and not a bus.
+template <class Net, class F>
+void with_equipment(Net& net, Ref ref, F f) {
+    const auto in = [&](auto& items) {
+        const auto it = std::find_if(items.begin(), items.end(), [&ref](const auto& e) { return e.id == ref.id; });
+        if (it != items.end()) f(*it);
+    };
+    if constexpr (std::is_const_v<Net>) {
+        switch (ref.kind) {
+            case Kind::Bus: break;
+            case Kind::Line: in(net.lines()); break;
+            case Kind::Transformer2W: in(net.transformers_2w()); break;
+            case Kind::Transformer3W: in(net.transformers_3w()); break;
+            case Kind::Generator: in(net.generators()); break;
+            case Kind::Inverter: in(net.ibrs()); break;
+            case Kind::Load: in(net.loads()); break;
+            case Kind::Shunt: in(net.shunts()); break;
+        }
+    } else {
+        switch (ref.kind) {
+            case Kind::Bus: break;
+            case Kind::Line: in(net.lines_mut()); break;
+            case Kind::Transformer2W: in(net.transformers_2w_mut()); break;
+            case Kind::Transformer3W: in(net.transformers_3w_mut()); break;
+            case Kind::Generator: in(net.generators_mut()); break;
+            case Kind::Inverter: in(net.ibrs_mut()); break;
+            case Kind::Load: in(net.loads_mut()); break;
+            case Kind::Shunt: in(net.shunts_mut()); break;
+        }
+    }
+}
+
+/// Where a piece of equipment keeps a number that a case can set. Null if it has none.
+template <class T>
+auto number_in(T& e, Setting::What what) -> std::conditional_t<std::is_const_v<T>, const Real*, Real*> {
+    using W = Setting::What;
+    if constexpr (requires { e.v_set_pu; }) {
+        if (what == W::VoltagePu) return &e.v_set_pu;
+    }
+    if constexpr (requires { e.q_mvar; }) {
+        if (what == W::Mw) return &e.p_mw;
+        if (what == W::Mvar) return &e.q_mvar;
+    }
+    if constexpr (requires { e.b_mvar; }) {
+        if (what == W::Mvar) return &e.b_mvar;
+    }
+    if constexpr (requires { e.tap_primary_pu; }) {
+        if (what == W::TapPrimary) return &e.tap_primary_pu;
+        if (what == W::TapSecondary) return &e.tap_secondary_pu;
+    }
+    if constexpr (requires { e.tap_tertiary_pu; }) {
+        if (what == W::TapTertiary) return &e.tap_tertiary_pu;
+    }
+    return nullptr;
+}
+
 } // namespace
 
+std::vector<Setting::What> settable(Kind kind) {
+    using W = Setting::What;
+    switch (kind) {
+        case Kind::Generator:
+        case Kind::Inverter: return {W::Mw, W::Mvar, W::VoltagePu};
+        case Kind::Load: return {W::Mw, W::Mvar};
+        case Kind::Shunt: return {W::Mvar};
+        case Kind::Transformer2W: return {W::TapPrimary, W::TapSecondary};
+        case Kind::Transformer3W: return {W::TapPrimary, W::TapSecondary, W::TapTertiary};
+        case Kind::Bus:
+        case Kind::Line: break;
+    }
+    return {};
+}
+
+std::optional<Real> value_of(const NetworkModel& net, Ref on, Setting::What what) {
+    std::optional<Real> value;
+    with_equipment(net, on, [&](const auto& e) {
+        if (const Real* number = number_in(e, what)) value = *number;
+    });
+    return value;
+}
+
+bool in_service(const NetworkModel& net, Ref ref) {
+    if (ref.kind == Kind::Bus) return net.bus_index(ref.id).has_value();
+    bool in = false;
+    with_equipment(net, ref, [&in](const auto& e) { in = e.in_service; });
+    return in;
+}
+
+std::string name_of(const NetworkModel& net, Ref ref) {
+    const auto in = [&ref](const auto& items, const char* kind) {
+        const auto e = std::find_if(items.begin(), items.end(), [&ref](const auto& i) { return i.id == ref.id; });
+        return e != items.end() && !e->name.empty() ? e->name : std::string(kind) + " " + std::to_string(ref.id);
+    };
+    switch (ref.kind) {
+        case Kind::Bus: return in(net.buses(), "Bus");
+        case Kind::Line: return in(net.lines(), "Line");
+        case Kind::Transformer2W: return in(net.transformers_2w(), "Transformer");
+        case Kind::Transformer3W: return in(net.transformers_3w(), "Three-winding transformer");
+        case Kind::Generator: return in(net.generators(), "Generator");
+        case Kind::Inverter: return in(net.ibrs(), "Inverter");
+        case Kind::Load: return in(net.loads(), "Load");
+        case Kind::Shunt: return in(net.shunts(), "Shunt");
+    }
+    return {};
+}
+
+std::optional<std::string> conditions_problem(const NetworkModel& net, const Case& c) {
+    const auto there = [&net](Ref ref) { return edit::exists(net, ref); };
+    const auto scale_ok = [](Real s) { return std::isfinite(s) && s >= 0.0; };
+    if (!scale_ok(c.load_scale) || !scale_ok(c.generation_scale)) return "The load and generation should not be negative.";
+    for (const Ref& out : c.outages) {
+        if (!can_be_out(out.kind)) return "A bus cannot be taken out of service. Take out what is connected to it.";
+        if (!there(out)) return "An outage is not in this study.";
+    }
+    for (const Ref& in : c.restored) {
+        if (!can_be_out(in.kind)) return "A bus is always in service.";
+        if (!there(in)) return "Equipment to put in service is not in this study.";
+        if (std::find(c.outages.begin(), c.outages.end(), in) != c.outages.end()) return "The same equipment cannot be both taken out and put in service.";
+    }
+    for (std::size_t i = 0; i < c.settings.size(); ++i) {
+        const Setting& s = c.settings[i];
+        if (!there(s.on)) return "Equipment with a value of its own is not in this study.";
+        const auto allowed = settable(s.on.kind);
+        if (std::find(allowed.begin(), allowed.end(), s.what) == allowed.end()) return "This kind of equipment does not have the value that is set.";
+        if (!std::isfinite(s.value)) return "A value that is set should be a number.";
+        const bool positive = s.what != Setting::What::Mw && s.what != Setting::What::Mvar;
+        if (positive && s.value <= 0.0) return "Voltages and taps should be greater than zero.";
+        const auto same = [&s](const Setting& o) { return o.on == s.on && o.what == s.what; };
+        if (std::any_of(c.settings.begin(), c.settings.begin() + static_cast<std::ptrdiff_t>(i), same)) return "The same value is set twice.";
+    }
+    return std::nullopt;
+}
+
 NetworkModel with_conditions(const NetworkModel& net, const Case& conditions) {
+    if (const auto problem = conditions_problem(net, conditions)) throw std::runtime_error(*problem);
     NetworkModel n = net;
     for (auto& l : n.loads_mut()) {
         l.p_mw *= conditions.load_scale;
@@ -24,27 +158,18 @@ NetworkModel with_conditions(const NetworkModel& net, const Case& conditions) {
     for (auto& g : n.generators_mut()) g.p_mw *= conditions.generation_scale;
     for (auto& i : n.ibrs_mut()) i.p_mw *= conditions.generation_scale;
 
-    for (const Ref& out : conditions.outages) {
-        const auto take_out = [&out](auto& items) {
-            const auto it = std::find_if(items.begin(), items.end(), [&out](const auto& e) { return e.id == out.id; });
-            if (it == items.end()) throw std::runtime_error("The case takes out equipment that is not in the study.");
-            it->in_service = false;
-        };
-        switch (out.kind) {
-            case Kind::Bus: throw std::runtime_error("A bus cannot be taken out of service. Take out what is connected to it.");
-            case Kind::Line: take_out(n.lines_mut()); break;
-            case Kind::Transformer2W: take_out(n.transformers_2w_mut()); break;
-            case Kind::Transformer3W: take_out(n.transformers_3w_mut()); break;
-            case Kind::Generator: take_out(n.generators_mut()); break;
-            case Kind::Inverter: take_out(n.ibrs_mut()); break;
-            case Kind::Load: take_out(n.loads_mut()); break;
-            case Kind::Shunt: take_out(n.shunts_mut()); break;
-        }
+    for (const Ref& ref : conditions.restored) with_equipment(n, ref, [](auto& e) { e.in_service = true; });
+    for (const Ref& ref : conditions.outages) with_equipment(n, ref, [](auto& e) { e.in_service = false; });
+    for (const Setting& s : conditions.settings) {
+        with_equipment(n, s.on, [&s](auto& e) {
+            if (Real* number = number_in(e, s.what)) *number = s.value;
+            if constexpr (requires { e.ultc_enabled; }) e.ultc_enabled = false; // the tap stays where the case puts it
+        });
     }
     return n;
 }
 
-powerflow::PowerFlowOptions options_of(const PowerFlowCase& c) {
+powerflow::PowerFlowOptions options_of(const FlowSetup& c) {
     powerflow::PowerFlowOptions o;
     o.method = c.method;
     o.flat_start = c.flat_start;
@@ -55,7 +180,7 @@ powerflow::PowerFlowOptions options_of(const PowerFlowCase& c) {
     return o;
 }
 
-shortcircuit::FaultSpec spec_of(const FaultCase& c) {
+shortcircuit::FaultSpec spec_of(const FaultSetup& c) {
     shortcircuit::FaultSpec s{};
     s.location_kind = c.where;
     s.fault_type = c.type;
@@ -72,58 +197,75 @@ bool to_ground(FaultType t) {
     return (t >= FaultType::LG_A && t <= FaultType::LG_C) || (t >= FaultType::LLG_BC && t <= FaultType::LLG_AB);
 }
 
-Outcome<powerflow::PowerFlowResult> run(const NetworkModel& net, const PowerFlowCase& c) {
+Outcome<powerflow::PowerFlowResult> solve(NetworkModel net, const FlowSetup& setup) {
     Outcome<powerflow::PowerFlowResult> out;
-    NetworkModel work = with_conditions(net, c);
-    out.issues = edit::check(work);
+    out.issues = edit::check(net);
     if (blocked(out.issues)) {
         out.problem = "The power flow cannot be solved yet.";
         return out;
     }
-    out.result = powerflow::PowerFlowSolver::solve(work, options_of(c));
+    out.result = powerflow::PowerFlowSolver::solve(net, options_of(setup));
     return out;
 }
 
-Outcome<shortcircuit::FaultResult> run(const NetworkModel& net, const FaultCase& c) {
+Outcome<shortcircuit::FaultResult> solve(const NetworkModel& net, const FaultSetup& setup) {
     Outcome<shortcircuit::FaultResult> out;
-    NetworkModel work = with_conditions(net, c);
-    const Ref at = c.at();
-    if (!edit::exists(work, at)) {
+    const Ref at = setup.at();
+    if (!edit::exists(net, at)) {
         out.problem = "The faulted equipment is not in the study.";
         return out;
     }
-    if (at.kind == Kind::Line) {
-        const auto& lines = work.lines();
-        const auto line = std::find_if(lines.begin(), lines.end(), [&at](const auto& l) { return l.id == at.id; });
-        if (!line->in_service) {
-            out.problem = "This line is out of service.";
-            return out;
-        }
+    if (!in_service(net, at)) {
+        out.problem = "This line is out of service.";
+        return out;
     }
-    out.issues = edit::check_fault_data(work, to_ground(c.type));
+    out.issues = edit::check_fault_data(net, to_ground(setup.type));
     if (blocked(out.issues)) {
         out.problem = "Some data needed for this fault is missing.";
         return out;
     }
 
     shortcircuit::ShortCircuitOptions options;
-    options.include_ibr_contributions = c.inverters;
-    if (c.from_power_flow) {
-        out.issues = edit::check(work);
+    options.include_ibr_contributions = setup.inverters;
+    std::optional<NetworkModel> solved; // with the voltages of the power flow
+    if (setup.from_power_flow) {
+        out.issues = edit::check(net);
         if (blocked(out.issues)) {
             out.problem = "The power flow cannot be solved yet, so there are no pre-fault voltages.";
             return out;
         }
-        if (!powerflow::PowerFlowSolver::solve(work).converged) {
+        solved = net;
+        if (!powerflow::PowerFlowSolver::solve(*solved).converged) {
             out.problem = "The power flow has no solution, so there are no pre-fault voltages.";
             return out;
         }
         options.pre_fault = shortcircuit::PreFaultCondition::PowerFlow;
     }
-    auto result = shortcircuit::ShortCircuitSolver::simulate_fault(work, spec_of(c), options);
+    auto result = shortcircuit::ShortCircuitSolver::simulate_fault(solved ? *solved : net, spec_of(setup), options);
     if (result.success) out.result = std::move(result);
     else out.problem = "This fault could not be solved.";
     return out;
+}
+
+Outcome<powerflow::PowerFlowResult> run(const NetworkModel& net, const PowerFlowCase& c) {
+    return solve(with_conditions(net, c), static_cast<const FlowSetup&>(c));
+}
+Outcome<shortcircuit::FaultResult> run(const NetworkModel& net, const FaultCase& c) {
+    return solve(with_conditions(net, c), static_cast<const FaultSetup&>(c));
+}
+
+PowerFlowCase as_case(const CaseStudy& study, const Contingency& contingency) {
+    PowerFlowCase c;
+    static_cast<Case&>(c) = contingency;
+    static_cast<FlowSetup&>(c) = study;
+    return c;
+}
+
+FaultCase as_case(const PairCase& of_pair) {
+    FaultCase c;
+    static_cast<Case&>(c) = of_pair;
+    static_cast<FaultSetup&>(c) = of_pair;
+    return c;
 }
 
 } // namespace vale::study

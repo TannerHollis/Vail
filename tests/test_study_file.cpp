@@ -42,6 +42,8 @@ void run_study_file_tests() {
     net.add_transformer_3w(x3);
     relays[0].oc_elements[0].tabular_points = {{2.0, 4.0}, {8.0, 1.0}};
     relays[0].pilot_scheme.custom_trip_equation = "Z1P OR (Z2G AND RX_PERM)";
+    relays[0].distance_zones[1].enabled_by = relays[0].oc_elements[0].id;
+    relays[0].distance_zones[1].trips = false;
 
     const std::string text = io::JsonModelIO::to_json_string(net, relays);
     const auto back = io::JsonModelIO::from_json_string(text);
@@ -67,6 +69,7 @@ void run_study_file_tests() {
     VALE_CHECK(back.relay_groups[0].distance_zones.size() == relays[0].distance_zones.size());
     VALE_CHECK(back.relay_groups[0].distance_zones[2].reach_ohms == relays[0].distance_zones[2].reach_ohms);
     VALE_CHECK(back.relay_groups[0].oc_elements[0].tabular_points == relays[0].oc_elements[0].tabular_points);
+    VALE_CHECK(back.relay_groups[0].distance_zones[1].enabled_by == relays[0].oc_elements[0].id && !back.relay_groups[0].distance_zones[1].trips);
     VALE_CHECK(back.relay_groups[0].pilot_scheme.custom_trip_equation == relays[0].pilot_scheme.custom_trip_equation);
 
     // Reopened studies must give the same answers, not merely the same counts.
@@ -97,6 +100,18 @@ void run_study_file_tests() {
     VALE_CHECK(!old.warnings.empty());
     VALE_CHECK(old.network.buses()[0].has_position && !old.network.buses()[1].has_position);
     VALE_CHECK(old.network.lines()[0].x2_pu == 0.08 && old.network.lines()[0].circuit_id == "2");
+
+    // Relays used to have one CT and VT ratio for all their elements.
+    const auto shared = io::JsonModelIO::from_json_string(
+        R"({"format": "vale-study", "version": 4, "buses": [{"id": 1, "base_kv": 69.0}, {"id": 2, "base_kv": 69.0}],
+            "lines": [{"id": 1, "bus_from": 1, "bus_to": 2, "x1_pu": 0.08}],
+            "relay_groups": [{"id": 1, "branch_id": 1, "oc_elements": [{"id": "51P"}], "distance_zones": [{"id": "Z1P"}], "diff_elements": [{"id": "87L"}],
+                "transformers": {"ct_primary_amps": 1200, "ct_secondary_amps": 1, "vt_primary_kv_ll": 69, "vt_secondary_v_ll": 120}}]})");
+    const auto has_ratio = [](const protection::InstrumentTransformers& r) {
+        return r.ct_primary_amps == 1200.0 && r.ct_secondary_amps == 1.0 && r.vt_primary_kv_ll == 69.0 && r.vt_secondary_v_ll == 120.0;
+    };
+    const auto& rg = shared.relay_groups[0];
+    VALE_CHECK(has_ratio(rg.oc_elements[0].transformers) && has_ratio(rg.distance_zones[0].transformers) && has_ratio(rg.diff_elements[0].transformers));
 
     // Damaged files are refused instead of opening as a partial network.
     VALE_CHECK(rejects(""));

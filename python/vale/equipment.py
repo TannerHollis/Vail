@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Iterable, Literal
+from typing import TYPE_CHECKING, Iterable, Literal
 
-from ._base import (BranchBase, BusBase, Collection, DifferentialBase, DistanceZoneBase, Elements, End, Equipment, FaultCaseBase, FaultType,
-                    LineBase, LinePoint, Method, OvercurrentBase, PowerFlowCaseBase, RelayBase, RelayPart)
+from ._base import (BranchBase, BusBase, CaseStudyBase, Changes, Collection, ContingencyBase, DifferentialBase,
+                    DistanceZoneBase, Elements, End, Equipment, FaultCaseBase, FaultType, LineBase, LinePoint, Method, OvercurrentBase,
+                    PairCaseBase, PowerFlowCaseBase, RelayBase, RelayPart)
+
+if TYPE_CHECKING:
+    from ._pairs import Pair, Terminal
 
 BusType = Literal["PQ", "PV", "Slack", "Isolated"]
 Connection = Literal["wye-grounded", "wye", "delta-lagging", "delta-leading", "auto"]
@@ -18,6 +22,7 @@ Polarization = Literal["quadrature", "V0", "V2", "dual"]
 Loop = Literal["phase", "ground"]
 Shape = Literal["mho", "quadrilateral"]
 Scheme = Literal["none", "PUTT", "POTT", "DCB", "DCUB"]
+StudyType = Literal["coordination", "power flow"]
 
 
 class PilotScheme(RelayPart):
@@ -105,7 +110,43 @@ class OvercurrentElement(OvercurrentBase):
 
     __slots__ = ()
     _where = "oc_elements"
-    _fields = ('name', 'quantity', 'curve', 'pickup_sec_amps', 'time_dial', 'min_definite_time_sec', 'inst_enabled', 'inst_pickup_sec_amps', 'inst_delay_sec', 'direction', 'polarization', 'mta_deg', 'custom_a', 'custom_b', 'custom_p', 'custom_c', 'tabular_points', 'enabled')
+    _fields = ('name', 'ct_primary_amps', 'ct_secondary_amps', 'vt_primary_kv_ll', 'vt_secondary_v_ll', 'quantity', 'curve', 'pickup_sec_amps', 'time_dial', 'min_definite_time_sec', 'inst_enabled', 'inst_pickup_sec_amps', 'inst_delay_sec', 'direction', 'polarization', 'mta_deg', 'custom_a', 'custom_b', 'custom_p', 'custom_c', 'tabular_points', 'enabled', 'enabled_by', 'trips')
+
+    @property
+    def ct_primary_amps(self) -> float:
+        """Primary current of its CT ratio, amps. 0 means it has not been entered yet."""
+        return self._get("ct_primary_amps")
+
+    @ct_primary_amps.setter
+    def ct_primary_amps(self, value: float) -> None:
+        self._set("ct_primary_amps", value)
+
+    @property
+    def ct_secondary_amps(self) -> float:
+        """Secondary current of its CT ratio, amps."""
+        return self._get("ct_secondary_amps")
+
+    @ct_secondary_amps.setter
+    def ct_secondary_amps(self, value: float) -> None:
+        self._set("ct_secondary_amps", value)
+
+    @property
+    def vt_primary_kv_ll(self) -> float:
+        """Primary voltage of its VT ratio, kV between phases."""
+        return self._get("vt_primary_kv_ll")
+
+    @vt_primary_kv_ll.setter
+    def vt_primary_kv_ll(self, value: float) -> None:
+        self._set("vt_primary_kv_ll", value)
+
+    @property
+    def vt_secondary_v_ll(self) -> float:
+        """Secondary voltage of its VT ratio, volts between phases."""
+        return self._get("vt_secondary_v_ll")
+
+    @vt_secondary_v_ll.setter
+    def vt_secondary_v_ll(self, value: float) -> None:
+        self._set("vt_secondary_v_ll", value)
 
     @property
     def quantity(self) -> Quantity:
@@ -260,6 +301,24 @@ class OvercurrentElement(OvercurrentBase):
     def enabled(self, value: bool) -> None:
         self._set("enabled", value)
 
+    @property
+    def enabled_by(self) -> str:
+        """Name of the zone or overcurrent element of the same relay that enables it, or '' for none. It only operates while that one picks up."""
+        return self._get("enabled_by")
+
+    @enabled_by.setter
+    def enabled_by(self, value: OvercurrentBase | DistanceZoneBase | str | None) -> None:
+        self._set("enabled_by", value)
+
+    @property
+    def trips(self) -> bool:
+        """False for an element that picks up without tripping: to enable others, for a pilot scheme or for the trip equation."""
+        return self._get("trips")
+
+    @trips.setter
+    def trips(self, value: bool) -> None:
+        self._set("trips", value)
+
 
 class OvercurrentElements(Elements[OvercurrentElement]):
     """The overcurrent elements of a relay, by name."""
@@ -269,6 +328,10 @@ class OvercurrentElements(Elements[OvercurrentElement]):
     _links = {}
 
     def add(self, name: str, *,
+            ct_primary_amps: float | None = None,
+            ct_secondary_amps: float | None = None,
+            vt_primary_kv_ll: float | None = None,
+            vt_secondary_v_ll: float | None = None,
             quantity: Quantity | None = None,
             curve: Curve | None = None,
             pickup_sec_amps: float | None = None,
@@ -285,9 +348,11 @@ class OvercurrentElements(Elements[OvercurrentElement]):
             custom_p: float | None = None,
             custom_c: float | None = None,
             tabular_points: list[tuple[float, float]] | None = None,
-            enabled: bool | None = None) -> OvercurrentElement:
+            enabled: bool | None = None,
+            enabled_by: OvercurrentBase | DistanceZoneBase | str | None = None,
+            trips: bool | None = None) -> OvercurrentElement:
         """Add one and return it. Anything left out starts as it does in the window."""
-        return self._add(name, {"quantity": quantity, "curve": curve, "pickup_sec_amps": pickup_sec_amps, "time_dial": time_dial, "min_definite_time_sec": min_definite_time_sec, "inst_enabled": inst_enabled, "inst_pickup_sec_amps": inst_pickup_sec_amps, "inst_delay_sec": inst_delay_sec, "direction": direction, "polarization": polarization, "mta_deg": mta_deg, "custom_a": custom_a, "custom_b": custom_b, "custom_p": custom_p, "custom_c": custom_c, "tabular_points": tabular_points, "enabled": enabled})
+        return self._add(name, {"ct_primary_amps": ct_primary_amps, "ct_secondary_amps": ct_secondary_amps, "vt_primary_kv_ll": vt_primary_kv_ll, "vt_secondary_v_ll": vt_secondary_v_ll, "quantity": quantity, "curve": curve, "pickup_sec_amps": pickup_sec_amps, "time_dial": time_dial, "min_definite_time_sec": min_definite_time_sec, "inst_enabled": inst_enabled, "inst_pickup_sec_amps": inst_pickup_sec_amps, "inst_delay_sec": inst_delay_sec, "direction": direction, "polarization": polarization, "mta_deg": mta_deg, "custom_a": custom_a, "custom_b": custom_b, "custom_p": custom_p, "custom_c": custom_c, "tabular_points": tabular_points, "enabled": enabled, "enabled_by": enabled_by, "trips": trips})
 
 
 class DistanceZone(DistanceZoneBase):
@@ -295,7 +360,43 @@ class DistanceZone(DistanceZoneBase):
 
     __slots__ = ()
     _where = "distance_zones"
-    _fields = ('name', 'zone_number', 'loop_type', 'shape', 'direction', 'reach_ohms', 'line_angle_deg', 'reverse_offset_ohms', 'delay_sec', 'in_primary_ohms', 'memory_polarization_factor', 'quad_r_right_ohms', 'quad_r_left_ohms', 'quad_tilt_deg', 'k0_factor', 'k0m_factor', 'parallel_line', 'load_encroachment_enabled', 'min_load_impedance_ohms', 'max_load_angle_deg', 'enabled')
+    _fields = ('name', 'ct_primary_amps', 'ct_secondary_amps', 'vt_primary_kv_ll', 'vt_secondary_v_ll', 'zone_number', 'loop_type', 'shape', 'direction', 'reach_ohms', 'min_current_pct', 'line_angle_deg', 'reverse_offset_ohms', 'delay_sec', 'in_primary_ohms', 'memory_polarization_factor', 'quad_r_right_ohms', 'quad_r_left_ohms', 'quad_tilt_deg', 'k0_factor', 'k0m_factor', 'parallel_line', 'load_encroachment_enabled', 'min_load_impedance_ohms', 'max_load_angle_deg', 'enabled', 'enabled_by', 'trips')
+
+    @property
+    def ct_primary_amps(self) -> float:
+        """Primary current of its CT ratio, amps. 0 means it has not been entered yet."""
+        return self._get("ct_primary_amps")
+
+    @ct_primary_amps.setter
+    def ct_primary_amps(self, value: float) -> None:
+        self._set("ct_primary_amps", value)
+
+    @property
+    def ct_secondary_amps(self) -> float:
+        """Secondary current of its CT ratio, amps."""
+        return self._get("ct_secondary_amps")
+
+    @ct_secondary_amps.setter
+    def ct_secondary_amps(self, value: float) -> None:
+        self._set("ct_secondary_amps", value)
+
+    @property
+    def vt_primary_kv_ll(self) -> float:
+        """Primary voltage of its VT ratio, kV between phases."""
+        return self._get("vt_primary_kv_ll")
+
+    @vt_primary_kv_ll.setter
+    def vt_primary_kv_ll(self, value: float) -> None:
+        self._set("vt_primary_kv_ll", value)
+
+    @property
+    def vt_secondary_v_ll(self) -> float:
+        """Secondary voltage of its VT ratio, volts between phases."""
+        return self._get("vt_secondary_v_ll")
+
+    @vt_secondary_v_ll.setter
+    def vt_secondary_v_ll(self, value: float) -> None:
+        self._set("vt_secondary_v_ll", value)
 
     @property
     def zone_number(self) -> int:
@@ -341,6 +442,15 @@ class DistanceZone(DistanceZoneBase):
     @reach_ohms.setter
     def reach_ohms(self, value: float) -> None:
         self._set("reach_ohms", value)
+
+    @property
+    def min_current_pct(self) -> float:
+        """Least current in the faulted phases, percent of the CT rating. With less, the zone does not trip."""
+        return self._get("min_current_pct")
+
+    @min_current_pct.setter
+    def min_current_pct(self, value: float) -> None:
+        self._set("min_current_pct", value)
 
     @property
     def line_angle_deg(self) -> float:
@@ -477,6 +587,24 @@ class DistanceZone(DistanceZoneBase):
     def enabled(self, value: bool) -> None:
         self._set("enabled", value)
 
+    @property
+    def enabled_by(self) -> str:
+        """Name of the zone or overcurrent element of the same relay that enables it, or '' for none. It only operates while that one picks up."""
+        return self._get("enabled_by")
+
+    @enabled_by.setter
+    def enabled_by(self, value: OvercurrentBase | DistanceZoneBase | str | None) -> None:
+        self._set("enabled_by", value)
+
+    @property
+    def trips(self) -> bool:
+        """False for an element that picks up without tripping: to enable others, for a pilot scheme or for the trip equation."""
+        return self._get("trips")
+
+    @trips.setter
+    def trips(self, value: bool) -> None:
+        self._set("trips", value)
+
 
 class DistanceZones(Elements[DistanceZone]):
     """The distance zones of a relay, by name."""
@@ -486,11 +614,16 @@ class DistanceZones(Elements[DistanceZone]):
     _links = {'parallel_line': ('mutual_parallel_line_id', 'line')}
 
     def add(self, name: str, *,
+            ct_primary_amps: float | None = None,
+            ct_secondary_amps: float | None = None,
+            vt_primary_kv_ll: float | None = None,
+            vt_secondary_v_ll: float | None = None,
             zone_number: int | None = None,
             loop_type: Loop | None = None,
             shape: Shape | None = None,
             direction: Direction | None = None,
             reach_ohms: float | None = None,
+            min_current_pct: float | None = None,
             line_angle_deg: float | None = None,
             reverse_offset_ohms: float | None = None,
             delay_sec: float | None = None,
@@ -505,9 +638,11 @@ class DistanceZones(Elements[DistanceZone]):
             load_encroachment_enabled: bool | None = None,
             min_load_impedance_ohms: float | None = None,
             max_load_angle_deg: float | None = None,
-            enabled: bool | None = None) -> DistanceZone:
+            enabled: bool | None = None,
+            enabled_by: OvercurrentBase | DistanceZoneBase | str | None = None,
+            trips: bool | None = None) -> DistanceZone:
         """Add one and return it. Anything left out starts as it does in the window."""
-        return self._add(name, {"zone_number": zone_number, "loop_type": loop_type, "shape": shape, "direction": direction, "reach_ohms": reach_ohms, "line_angle_deg": line_angle_deg, "reverse_offset_ohms": reverse_offset_ohms, "delay_sec": delay_sec, "in_primary_ohms": in_primary_ohms, "memory_polarization_factor": memory_polarization_factor, "quad_r_right_ohms": quad_r_right_ohms, "quad_r_left_ohms": quad_r_left_ohms, "quad_tilt_deg": quad_tilt_deg, "k0_factor": k0_factor, "k0m_factor": k0m_factor, "parallel_line": parallel_line, "load_encroachment_enabled": load_encroachment_enabled, "min_load_impedance_ohms": min_load_impedance_ohms, "max_load_angle_deg": max_load_angle_deg, "enabled": enabled})
+        return self._add(name, {"ct_primary_amps": ct_primary_amps, "ct_secondary_amps": ct_secondary_amps, "vt_primary_kv_ll": vt_primary_kv_ll, "vt_secondary_v_ll": vt_secondary_v_ll, "zone_number": zone_number, "loop_type": loop_type, "shape": shape, "direction": direction, "reach_ohms": reach_ohms, "min_current_pct": min_current_pct, "line_angle_deg": line_angle_deg, "reverse_offset_ohms": reverse_offset_ohms, "delay_sec": delay_sec, "in_primary_ohms": in_primary_ohms, "memory_polarization_factor": memory_polarization_factor, "quad_r_right_ohms": quad_r_right_ohms, "quad_r_left_ohms": quad_r_left_ohms, "quad_tilt_deg": quad_tilt_deg, "k0_factor": k0_factor, "k0m_factor": k0m_factor, "parallel_line": parallel_line, "load_encroachment_enabled": load_encroachment_enabled, "min_load_impedance_ohms": min_load_impedance_ohms, "max_load_angle_deg": max_load_angle_deg, "enabled": enabled, "enabled_by": enabled_by, "trips": trips})
 
 
 class DifferentialElement(DifferentialBase):
@@ -515,7 +650,43 @@ class DifferentialElement(DifferentialBase):
 
     __slots__ = ()
     _where = "diff_elements"
-    _fields = ('name', 'is_alpha_plane', 'remote_relay', 'pickup_diff_sec_amps', 'alpha_restraint_ratio', 'alpha_restraint_angle_deg', 'slope1_pct', 'slope2_pct', 'slope_breakpoint_sec_amps', 'delay_sec', 'enabled')
+    _fields = ('name', 'ct_primary_amps', 'ct_secondary_amps', 'vt_primary_kv_ll', 'vt_secondary_v_ll', 'is_alpha_plane', 'remote_relay', 'pickup_diff_sec_amps', 'alpha_restraint_ratio', 'alpha_restraint_angle_deg', 'slope1_pct', 'slope2_pct', 'slope_breakpoint_sec_amps', 'delay_sec', 'enabled')
+
+    @property
+    def ct_primary_amps(self) -> float:
+        """Primary current of its CT ratio, amps. 0 means it has not been entered yet."""
+        return self._get("ct_primary_amps")
+
+    @ct_primary_amps.setter
+    def ct_primary_amps(self, value: float) -> None:
+        self._set("ct_primary_amps", value)
+
+    @property
+    def ct_secondary_amps(self) -> float:
+        """Secondary current of its CT ratio, amps."""
+        return self._get("ct_secondary_amps")
+
+    @ct_secondary_amps.setter
+    def ct_secondary_amps(self, value: float) -> None:
+        self._set("ct_secondary_amps", value)
+
+    @property
+    def vt_primary_kv_ll(self) -> float:
+        """Primary voltage of its VT ratio, kV between phases."""
+        return self._get("vt_primary_kv_ll")
+
+    @vt_primary_kv_ll.setter
+    def vt_primary_kv_ll(self, value: float) -> None:
+        self._set("vt_primary_kv_ll", value)
+
+    @property
+    def vt_secondary_v_ll(self) -> float:
+        """Secondary voltage of its VT ratio, volts between phases."""
+        return self._get("vt_secondary_v_ll")
+
+    @vt_secondary_v_ll.setter
+    def vt_secondary_v_ll(self, value: float) -> None:
+        self._set("vt_secondary_v_ll", value)
 
     @property
     def is_alpha_plane(self) -> bool:
@@ -616,6 +787,10 @@ class DifferentialElements(Elements[DifferentialElement]):
     _links = {'remote_relay': ('remote_relay_group_id', 'relay')}
 
     def add(self, name: str, *,
+            ct_primary_amps: float | None = None,
+            ct_secondary_amps: float | None = None,
+            vt_primary_kv_ll: float | None = None,
+            vt_secondary_v_ll: float | None = None,
             is_alpha_plane: bool | None = None,
             remote_relay: Relay | int | str | None = None,
             pickup_diff_sec_amps: float | None = None,
@@ -627,7 +802,7 @@ class DifferentialElements(Elements[DifferentialElement]):
             delay_sec: float | None = None,
             enabled: bool | None = None) -> DifferentialElement:
         """Add one and return it. Anything left out starts as it does in the window."""
-        return self._add(name, {"is_alpha_plane": is_alpha_plane, "remote_relay": remote_relay, "pickup_diff_sec_amps": pickup_diff_sec_amps, "alpha_restraint_ratio": alpha_restraint_ratio, "alpha_restraint_angle_deg": alpha_restraint_angle_deg, "slope1_pct": slope1_pct, "slope2_pct": slope2_pct, "slope_breakpoint_sec_amps": slope_breakpoint_sec_amps, "delay_sec": delay_sec, "enabled": enabled})
+        return self._add(name, {"ct_primary_amps": ct_primary_amps, "ct_secondary_amps": ct_secondary_amps, "vt_primary_kv_ll": vt_primary_kv_ll, "vt_secondary_v_ll": vt_secondary_v_ll, "is_alpha_plane": is_alpha_plane, "remote_relay": remote_relay, "pickup_diff_sec_amps": pickup_diff_sec_amps, "alpha_restraint_ratio": alpha_restraint_ratio, "alpha_restraint_angle_deg": alpha_restraint_angle_deg, "slope1_pct": slope1_pct, "slope2_pct": slope2_pct, "slope_breakpoint_sec_amps": slope_breakpoint_sec_amps, "delay_sec": delay_sec, "enabled": enabled})
 
 
 class Bus(BusBase):
@@ -2451,7 +2626,7 @@ class PowerFlowCase(PowerFlowCaseBase):
 
     __slots__ = ()
     kind = "power_flow_case"
-    _fields = ('name', 'load_scale', 'generation_scale', 'outages', 'method', 'flat_start', 'max_iterations', 'tolerance_pu', 'q_limits', 'tap_changers')
+    _fields = ('name', 'load_scale', 'generation_scale', 'outages', 'restored', 'changes', 'method', 'flat_start', 'max_iterations', 'tolerance_pu', 'q_limits', 'tap_changers')
 
     @property
     def name(self) -> str:
@@ -2547,6 +2722,8 @@ class PowerFlowCases(Collection[PowerFlowCase]):
             load_scale: float | None = None,
             generation_scale: float | None = None,
             outages: Iterable[Equipment] | None = None,
+            restored: Iterable[Equipment] | None = None,
+            changes: Changes | None = None,
             method: Method | None = None,
             flat_start: bool | None = None,
             max_iterations: int | None = None,
@@ -2554,7 +2731,7 @@ class PowerFlowCases(Collection[PowerFlowCase]):
             q_limits: bool | None = None,
             tap_changers: bool | None = None) -> PowerFlowCase:
         """Add a PowerFlowCase and return it. Anything left out keeps its usual starting value."""
-        return self._add({"id": id, "name": name, "load_scale": load_scale, "generation_scale": generation_scale, "outages": outages, "method": method, "flat_start": flat_start, "max_iterations": max_iterations, "tolerance_pu": tolerance_pu, "q_limits": q_limits, "tap_changers": tap_changers})
+        return self._add({"id": id, "name": name, "load_scale": load_scale, "generation_scale": generation_scale, "outages": outages, "restored": restored, "changes": changes, "method": method, "flat_start": flat_start, "max_iterations": max_iterations, "tolerance_pu": tolerance_pu, "q_limits": q_limits, "tap_changers": tap_changers})
 
 
 class FaultCase(FaultCaseBase):
@@ -2562,7 +2739,7 @@ class FaultCase(FaultCaseBase):
 
     __slots__ = ()
     kind = "fault_case"
-    _fields = ('name', 'at', 'type', 'r_ohm', 'x_ohm', 'outages', 'from_power_flow', 'load_scale', 'generation_scale', 'inverters')
+    _fields = ('name', 'at', 'type', 'r_ohm', 'x_ohm', 'outages', 'restored', 'changes', 'from_power_flow', 'load_scale', 'generation_scale', 'inverters')
 
     @property
     def name(self) -> str:
@@ -2641,20 +2818,309 @@ class FaultCases(Collection[FaultCase]):
             r_ohm: float | None = None,
             x_ohm: float | None = None,
             outages: Iterable[Equipment] | None = None,
+            restored: Iterable[Equipment] | None = None,
+            changes: Changes | None = None,
             from_power_flow: bool | None = None,
             load_scale: float | None = None,
             generation_scale: float | None = None,
             inverters: bool | None = None) -> FaultCase:
         """Add a FaultCase and return it. Anything left out keeps its usual starting value."""
-        return self._add({"id": id, "name": name, "at": at, "type": type, "r_ohm": r_ohm, "x_ohm": x_ohm, "outages": outages, "from_power_flow": from_power_flow, "load_scale": load_scale, "generation_scale": generation_scale, "inverters": inverters})
+        return self._add({"id": id, "name": name, "at": at, "type": type, "r_ohm": r_ohm, "x_ohm": x_ohm, "outages": outages, "restored": restored, "changes": changes, "from_power_flow": from_power_flow, "load_scale": load_scale, "generation_scale": generation_scale, "inverters": inverters})
+
+
+class CaseStudy(CaseStudyBase):
+    """A coordination study of some terminals, or a power flow study with its contingencies, saved with the model."""
+
+    __slots__ = ()
+    kind = "case_study"
+    _fields = ('name', 'type', 'terminals', 'notes', 'method', 'flat_start', 'max_iterations', 'tolerance_pu', 'q_limits', 'tap_changers')
+
+    @property
+    def name(self) -> str:
+        """Name of the study."""
+        return self._get("name")
+
+    @name.setter
+    def name(self, value: str) -> None:
+        self._set("name", value)
+
+    @property
+    def type(self) -> StudyType:
+        """'coordination' shows the relay pairs of its terminals, 'power flow' solves contingencies. It cannot be changed later."""
+        return self._get("type")
+
+    @type.setter
+    def type(self, value: StudyType) -> None:
+        self._set("type", value)
+
+    @property
+    def notes(self) -> str:
+        """Notes."""
+        return self._get("notes")
+
+    @notes.setter
+    def notes(self, value: str) -> None:
+        self._set("notes", value)
+
+    @property
+    def method(self) -> Method:
+        """How its power flows are solved."""
+        return self._get("method")
+
+    @method.setter
+    def method(self, value: Method) -> None:
+        self._set("method", value)
+
+    @property
+    def flat_start(self) -> bool:
+        """True starts from 1.0 per unit instead of the voltages stored in the study."""
+        return self._get("flat_start")
+
+    @flat_start.setter
+    def flat_start(self, value: bool) -> None:
+        self._set("flat_start", value)
+
+    @property
+    def max_iterations(self) -> int:
+        """Steps to try before giving up."""
+        return self._get("max_iterations")
+
+    @max_iterations.setter
+    def max_iterations(self, value: int) -> None:
+        self._set("max_iterations", value)
+
+    @property
+    def tolerance_pu(self) -> float:
+        """Largest power mismatch accepted, per unit."""
+        return self._get("tolerance_pu")
+
+    @tolerance_pu.setter
+    def tolerance_pu(self, value: float) -> None:
+        self._set("tolerance_pu", value)
+
+    @property
+    def q_limits(self) -> bool:
+        """True keeps generators within their reactive limits."""
+        return self._get("q_limits")
+
+    @q_limits.setter
+    def q_limits(self, value: bool) -> None:
+        self._set("q_limits", value)
+
+    @property
+    def tap_changers(self) -> bool:
+        """True lets transformers with tap control change taps."""
+        return self._get("tap_changers")
+
+    @tap_changers.setter
+    def tap_changers(self, value: bool) -> None:
+        self._set("tap_changers", value)
+
+
+class CaseStudies(Collection[CaseStudy]):
+    """Every coordination study of some terminals in a study."""
+
+    __slots__ = ()
+    _type = CaseStudy
+    _links = {}
+
+    def add(self, name: str, *,
+            id: int | None = None,
+            type: StudyType | None = None,
+            terminals: Iterable[Equipment | Terminal | tuple[Equipment, str]] | None = None,
+            notes: str | None = None,
+            method: Method | None = None,
+            flat_start: bool | None = None,
+            max_iterations: int | None = None,
+            tolerance_pu: float | None = None,
+            q_limits: bool | None = None,
+            tap_changers: bool | None = None) -> CaseStudy:
+        """Add a CaseStudy and return it. Anything left out keeps its usual starting value."""
+        return self._add({"id": id, "name": name, "type": type, "terminals": terminals, "notes": notes, "method": method, "flat_start": flat_start, "max_iterations": max_iterations, "tolerance_pu": tolerance_pu, "q_limits": q_limits, "tap_changers": tap_changers})
+
+
+class Contingency(ContingencyBase):
+    """A contingency in a power flow study: what differs from the base model."""
+
+    __slots__ = ()
+    kind = "contingency"
+    _fields = ('name', 'case_study', 'load_scale', 'generation_scale', 'outages', 'restored', 'changes', 'notes')
+
+    @property
+    def name(self) -> str:
+        """Name of the contingency."""
+        return self._get("name")
+
+    @name.setter
+    def name(self, value: str) -> None:
+        self._set("name", value)
+
+    @property
+    def case_study(self) -> CaseStudy:
+        """The power flow study it is in."""
+        return self._link("study_id", "case_study")
+
+    @case_study.setter
+    def case_study(self, value: CaseStudy | int | str) -> None:
+        self._set("study_id", self.study._number("case_study", value))
+
+    @property
+    def load_scale(self) -> float:
+        """Multiplies every load."""
+        return self._get("load_scale")
+
+    @load_scale.setter
+    def load_scale(self, value: float) -> None:
+        self._set("load_scale", value)
+
+    @property
+    def generation_scale(self) -> float:
+        """Multiplies the real power of every generator and inverter."""
+        return self._get("generation_scale")
+
+    @generation_scale.setter
+    def generation_scale(self, value: float) -> None:
+        self._set("generation_scale", value)
+
+    @property
+    def notes(self) -> str:
+        """Notes."""
+        return self._get("notes")
+
+    @notes.setter
+    def notes(self, value: str) -> None:
+        self._set("notes", value)
+
+
+class Contingencies(Collection[Contingency]):
+    """Every contingency in a power flow study in a study."""
+
+    __slots__ = ()
+    _type = Contingency
+    _links = {'case_study': ('study_id', 'case_study')}
+
+    def add(self, case_study: CaseStudy | int | str, name: str, *,
+            id: int | None = None,
+            load_scale: float | None = None,
+            generation_scale: float | None = None,
+            outages: Iterable[Equipment] | None = None,
+            restored: Iterable[Equipment] | None = None,
+            changes: Changes | None = None,
+            notes: str | None = None) -> Contingency:
+        """Add a Contingency and return it. Anything left out keeps its usual starting value."""
+        return self._add({"id": id, "case_study": case_study, "name": name, "load_scale": load_scale, "generation_scale": generation_scale, "outages": outages, "restored": restored, "changes": changes, "notes": notes})
+
+
+class PairCase(PairCaseBase):
+    """A case of a coordination pair: the worst one found for a type of fault, or your own."""
+
+    __slots__ = ()
+    kind = "pair_case"
+    _fields = ('name', 'pair', 'at', 'type', 'r_ohm', 'x_ohm', 'outages', 'restored', 'changes', 'from_power_flow', 'load_scale', 'generation_scale', 'inverters', 'notes')
+
+    @property
+    def name(self) -> str:
+        """Name of the case. A worst case is named after its outage."""
+        return self._get("name")
+
+    @name.setter
+    def name(self, value: str) -> None:
+        self._set("name", value)
+
+    @property
+    def r_ohm(self) -> float:
+        """Fault resistance, ohms."""
+        return self._get("r_ohm")
+
+    @r_ohm.setter
+    def r_ohm(self, value: float) -> None:
+        self._set("r_ohm", value)
+
+    @property
+    def x_ohm(self) -> float:
+        """Fault reactance, ohms."""
+        return self._get("x_ohm")
+
+    @x_ohm.setter
+    def x_ohm(self, value: float) -> None:
+        self._set("x_ohm", value)
+
+    @property
+    def from_power_flow(self) -> bool:
+        """True starts from solved voltages instead of 1.0 per unit everywhere. The scales only matter then."""
+        return self._get("from_power_flow")
+
+    @from_power_flow.setter
+    def from_power_flow(self, value: bool) -> None:
+        self._set("from_power_flow", value)
+
+    @property
+    def load_scale(self) -> float:
+        """Multiplies every load."""
+        return self._get("load_scale")
+
+    @load_scale.setter
+    def load_scale(self, value: float) -> None:
+        self._set("load_scale", value)
+
+    @property
+    def generation_scale(self) -> float:
+        """Multiplies the real power of every generator and inverter."""
+        return self._get("generation_scale")
+
+    @generation_scale.setter
+    def generation_scale(self, value: float) -> None:
+        self._set("generation_scale", value)
+
+    @property
+    def inverters(self) -> bool:
+        """False leaves out inverter-based sources."""
+        return self._get("inverters")
+
+    @inverters.setter
+    def inverters(self, value: bool) -> None:
+        self._set("inverters", value)
+
+    @property
+    def notes(self) -> str:
+        """Notes."""
+        return self._get("notes")
+
+    @notes.setter
+    def notes(self, value: str) -> None:
+        self._set("notes", value)
+
+
+class PairCases(Collection[PairCase]):
+    """Every case of a coordination pair in a study."""
+
+    __slots__ = ()
+    _type = PairCase
+    _links = {}
+
+    def add(self, pair: Pair, name: str, at: Bus | LinePoint | int | str, *,
+            id: int | None = None,
+            type: FaultType | None = None,
+            r_ohm: float | None = None,
+            x_ohm: float | None = None,
+            outages: Iterable[Equipment] | None = None,
+            restored: Iterable[Equipment] | None = None,
+            changes: Changes | None = None,
+            from_power_flow: bool | None = None,
+            load_scale: float | None = None,
+            generation_scale: float | None = None,
+            inverters: bool | None = None,
+            notes: str | None = None) -> PairCase:
+        """Add a PairCase and return it. Anything left out keeps its usual starting value."""
+        return self._add({"id": id, "pair": pair, "name": name, "at": at, "type": type, "r_ohm": r_ohm, "x_ohm": x_ohm, "outages": outages, "restored": restored, "changes": changes, "from_power_flow": from_power_flow, "load_scale": load_scale, "generation_scale": generation_scale, "inverters": inverters, "notes": notes})
 
 
 class Relay(RelayBase):
-    """A protection relay at one end of a line or transformer."""
+    """The relay group at one breaker: the protection at one end of a line or transformer."""
 
     __slots__ = ()
     kind = "relay"
-    _fields = ('name', 'in_service', 'branch', 'end', 'ct_primary_amps', 'ct_secondary_amps', 'vt_primary_kv_ll', 'vt_secondary_v_ll', 'breaker_interrupt_time_sec')
+    _fields = ('name', 'in_service', 'branch', 'end', 'breaker_interrupt_time_sec')
 
     @property
     def name(self) -> str:
@@ -2675,42 +3141,6 @@ class Relay(RelayBase):
         self._set("in_service", value)
 
     @property
-    def ct_primary_amps(self) -> float:
-        """Primary current of the CT ratio, amps. 0 means it has not been entered yet."""
-        return self._get("transformers")["ct_primary_amps"]
-
-    @ct_primary_amps.setter
-    def ct_primary_amps(self, value: float) -> None:
-        self._set("transformers", {"ct_primary_amps": value})
-
-    @property
-    def ct_secondary_amps(self) -> float:
-        """Secondary current of the CT ratio, amps."""
-        return self._get("transformers")["ct_secondary_amps"]
-
-    @ct_secondary_amps.setter
-    def ct_secondary_amps(self, value: float) -> None:
-        self._set("transformers", {"ct_secondary_amps": value})
-
-    @property
-    def vt_primary_kv_ll(self) -> float:
-        """Primary voltage of the VT ratio, kV between phases."""
-        return self._get("transformers")["vt_primary_kv_ll"]
-
-    @vt_primary_kv_ll.setter
-    def vt_primary_kv_ll(self, value: float) -> None:
-        self._set("transformers", {"vt_primary_kv_ll": value})
-
-    @property
-    def vt_secondary_v_ll(self) -> float:
-        """Secondary voltage of the VT ratio, volts between phases."""
-        return self._get("transformers")["vt_secondary_v_ll"]
-
-    @vt_secondary_v_ll.setter
-    def vt_secondary_v_ll(self, value: float) -> None:
-        self._set("transformers", {"vt_secondary_v_ll": value})
-
-    @property
     def breaker_interrupt_time_sec(self) -> float:
         """Time its breaker takes to open, seconds."""
         return self._get("breaker_interrupt_time_sec")
@@ -2721,7 +3151,7 @@ class Relay(RelayBase):
 
 
 class Relays(Collection[Relay]):
-    """Every protection relay at one end of a line or transformer in a study."""
+    """Every the relay group at one breaker in a study."""
 
     __slots__ = ()
     _type = Relay
@@ -2731,10 +3161,6 @@ class Relays(Collection[Relay]):
             id: int | None = None,
             name: str | None = None,
             in_service: bool | None = None,
-            ct_primary_amps: float | None = None,
-            ct_secondary_amps: float | None = None,
-            vt_primary_kv_ll: float | None = None,
-            vt_secondary_v_ll: float | None = None,
             breaker_interrupt_time_sec: float | None = None) -> Relay:
         """Add a Relay and return it. Anything left out keeps its usual starting value."""
-        return self._add({"id": id, "branch": branch, "end": end, "name": name, "in_service": in_service, "ct_primary_amps": ct_primary_amps, "ct_secondary_amps": ct_secondary_amps, "vt_primary_kv_ll": vt_primary_kv_ll, "vt_secondary_v_ll": vt_secondary_v_ll, "breaker_interrupt_time_sec": breaker_interrupt_time_sec})
+        return self._add({"id": id, "branch": branch, "end": end, "name": name, "in_service": in_service, "breaker_interrupt_time_sec": breaker_interrupt_time_sec})

@@ -16,7 +16,8 @@ from .table import Table
 
 if TYPE_CHECKING:
     from ._study import Study
-    from .equipment import Relay
+    from ._pairs import Pair
+    from .equipment import Bus, Contingency, PairCase
 
 R = TypeVar("R")
 _A = cmath.rect(1.0, math.radians(120.0))
@@ -207,9 +208,15 @@ class Asked:
 
     def as_case(self) -> dict[str, Any]:
         """The same request as a case in a study file."""
-        load, generation, outages, (method, flat_start, iterations, tolerance, q_limits, taps) = self.conditions
+        load, generation, outages, (method, flat_start, iterations, tolerance, q_limits, taps), restored, settings = self.conditions
         kinds = ("bus", "line", "transformer", "transformer3", "generator", "inverter", "load", "shunt")
-        case = {"load_scale": load, "generation_scale": generation, "outages": [{"kind": kinds.index(k), "id": i} for k, i in outages]}
+        whats = ("mw", "mvar", "voltage", "tap primary", "tap secondary", "tap tertiary")
+
+        def stored(ref: tuple[str, int]) -> dict[str, int]:
+            return {"kind": kinds.index(ref[0]), "id": ref[1]}
+
+        case = {"load_scale": load, "generation_scale": generation, "outages": [stored(r) for r in outages], "restored": [stored(r) for r in restored],
+                "settings": [{"on": stored(s["on"]), "what": whats.index(s["what"]), "value": s["value"]} for s in settings]}
         if self.fault is None:
             case.update(method=method, flat_start=flat_start, max_iterations=iterations, tolerance_pu=tolerance, q_limits=q_limits,
                         tap_changers=taps)
@@ -352,7 +359,7 @@ class ElementFault:
     kind: Literal["overcurrent", "distance", "differential", "pilot"]
     """What kind of element it is."""
     operates: bool
-    """True if it operates."""
+    """True if it trips."""
     direction_ok: bool
     """False when the fault is on the side it does not look at."""
     loop: str
@@ -367,9 +374,14 @@ class ElementFault:
     """Operating time of the relay, seconds, or None if it does not operate."""
     clear_sec: float | None
     """Time until its breaker has opened, seconds."""
+    picks_up: bool
+    """True if it sees the fault, also when it is not one that trips."""
+    held_by: str
+    """The element that enables it, if that keeps it from picking up now, or nothing."""
 
     def __repr__(self) -> str:
-        return f"<ElementFault {self.relay} {self.element}: {_when(self.time_sec)}>"
+        what = f"held back by {self.held_by}" if self.held_by else "picks up" if self.picks_up and not self.operates else _when(self.time_sec)
+        return f"<ElementFault {self.relay} {self.element}: {what}>"
 
 
 @dataclass(frozen=True, repr=False)
@@ -387,10 +399,10 @@ class RelayFault:
     """Operating time of the relay, seconds, or None if it does not operate."""
     clear_sec: float | None
     """Time until its breaker has opened, seconds."""
-    current_sec: Phasors
-    """Current it measures, secondary amps, counted into the branch."""
-    voltage_sec: Phasors
-    """Voltage to ground it measures, secondary volts."""
+    current: Phasors
+    """Current into the branch, primary amps. Each element measures it through its own CT."""
+    voltage: Phasors
+    """Voltage to ground at its bus, primary kV."""
     elements: tuple[ElementFault, ...]
     """Each of its elements that is in use."""
 
@@ -403,7 +415,7 @@ class RelayFault:
         for e in self.elements:
             if e.element == element:
                 return e
-        raise StudyError(f"{self.name} has no result for an element called {element!r}.")
+        raise StudyError(f"{self.name} has no result for an element called {element!r}. It may be missing, not in use, or without a CT ratio.")
 
     def __repr__(self) -> str:
         return f"<RelayFault {self.name}: {self.silent or ' '.join(filter(None, (self.fastest, _when(self.time_sec))))}>"
@@ -555,72 +567,176 @@ class Sweep:
 
 
 @dataclass(frozen=True, repr=False)
-class RelayPair:
-    """A relay and one that backs it up, for one fault."""
+class PairResult:
+    """How one check of a coordination pair comes out in one fault."""
 
-    primary: Relay
-    """The relay on the faulted line."""
-    backup: Relay
-    """The relay that should operate if the primary does not."""
-    at: LinePoint
-    """Where the fault is."""
+    pair: Pair
+    check: tuple[str, str]
+    """The check, as in Pair.matrix."""
+    case: PairCase | None
+    """The case it is of, or None for a fault in the base model and for outages that were only tried."""
+    at: Bus | LinePoint
+    """Where the fault is. Without a case, it is the worst place along the primary's line."""
     type: str
     """Type of fault, with its phases."""
-    result: Literal["too short", "primary does not operate", "backup does not operate", "good", "backup not involved"]
-    """How they work together. "backup not involved" means that the backup carries no current towards this fault."""
+    outages: tuple[Equipment, ...]
+    """Equipment out of service."""
+    result: Literal["primary does not operate", "neither operates", "too short", "good", "backup does not operate", "not involved", "backup overreaches", "backup does not see it",
+                    "no solution"]
+    """How they work together. "not involved" means that this fault says nothing about the check. "backup overreaches" is for
+    zones: the backup's sees past the primary's, and no other zone of the primary is fast enough. "backup does not see it" is
+    for the check that it does."""
+    problem: str
+    """Why there is no solution, or empty."""
     primary_element: str
     """The element of the primary that operates first, or nothing."""
     primary_sec: float | None
     """Operating time of the primary, seconds, or None."""
     backup_element: str
-    """The element of the backup that operates first, or nothing."""
+    """The element of the backup that leaves the least time, or nothing."""
     backup_sec: float | None
     """Operating time of the backup, seconds, or None."""
-    _outages: tuple[Equipment, ...]
-    _inverters: bool
+    _margin: float | None
+    primary_reach: float | None
+    """How far along the line the primary's zone trips, percent from the primary. None for other elements, and for cases."""
+    backup_reach: float | None
+    """The same for the backup's zone, or where the backup stops seeing faults."""
+    share: float | None
+    """The backup's current as part of the primary's. The less, the more infeed between them. None if their voltages differ."""
+    r_ohm: float
+    """Fault resistance, ohms."""
+    changes: tuple[str, ...]
+    """What is different from the accepted result, in words."""
 
     @property
     def margin_sec(self) -> float | None:
-        """How much later the backup operates, seconds, or None if one of them does not."""
-        return None if self.primary_sec is None or self.backup_sec is None else self.backup_sec - self.primary_sec
+        """How much later the backup operates, seconds. None if one of them does not, or if the pair is a blocking one."""
+        return self._margin if self.pair.kind == "time" and self.check[0] else None
+
+    @property
+    def sensitivity(self) -> float | None:
+        """For a blocking pair: how far the primary is above its pickup, compared with the backup. Less than 1 is a problem.
+        For the check that the backup sees the fault: how far it is above its own pickup."""
+        return self._margin if self.pair.kind == "blocking" or not self.check[0] else None
+
+    @property
+    def good(self) -> bool:
+        """False when this needs attention: too little margin, a primary that does not operate, or no solution."""
+        return self.result in ("good", "backup does not operate", "not involved", "backup does not see it")
 
     def fault(self) -> Fault:
         """Solve this fault, to look at it or show it on the diagram."""
-        return self.primary.study.fault(self.at, self.type, outages=self._outages, inverters=self._inverters)  # type: ignore[arg-type]
+        if self.case is not None:
+            return self.case.run()
+        return self.pair.study.fault(self.at, self.type, r_ohm=self.r_ohm, outages=self.outages)  # type: ignore[arg-type]
 
     def __repr__(self) -> str:
-        margin = "" if self.margin_sec is None else f", margin {self.margin_sec:.3f} s"
-        return f"<RelayPair {self.backup} behind {self.primary}, {self.type} at {self.at}: {self.result}{margin}>"
+        margin = f", margin {self.margin_sec:.3f} s" if self.margin_sec is not None else ""
+        out = f", {', '.join(map(str, self.outages))} out" if self.outages else ""
+        check = {("*", "*"): "", ("", "*"): ", backup sees it"}.get(self.check, f", {self.check[0]} / {self.check[1]}")
+        return f"<PairResult {self.pair}{check}, {self.type} at {self.at}{out}: {self.result}{margin}>"
 
 
 class Coordination:
-    """A check of relays against those that back them up. The worst come first."""
+    """How coordination pairs do: a result for each pair and fault."""
 
-    def __init__(self, pairs: list[RelayPair], margin_sec: float) -> None:
-        self.pairs = pairs
-        self.required_sec = margin_sec
-        """The margin that was asked for, seconds."""
+    def __init__(self, results: list[PairResult], search_again: list[Pair], unchecked: dict[Pair, str]) -> None:
+        self.results = results
+        self.search_again = search_again
+        """Pairs whose worst cases may not be the worst any more, because something changed since find_worst()."""
+        self.unchecked = unchecked
+        """Pairs that could not be checked, and why. They have no results."""
 
     @property
-    def problems(self) -> list[RelayPair]:
-        """The pairs that need attention: too little margin, or a relay that does not operate."""
-        return [p for p in self.pairs if p.result not in ("good", "backup not involved")]
+    def problems(self) -> list[PairResult]:
+        """Those that need attention: too little margin, or a primary that does not operate."""
+        return [r for r in self.results if not r.good]
+
+    @property
+    def changed(self) -> list[PairResult]:
+        """Those that differ from the accepted results."""
+        return [r for r in self.results if r.changes]
 
     def __len__(self) -> int:
-        return len(self.pairs)
+        return len(self.results)
 
-    def __iter__(self) -> Iterator[RelayPair]:
-        return iter(self.pairs)
+    def __iter__(self) -> Iterator[PairResult]:
+        return iter(self.results)
 
-    def __getitem__(self, i: int) -> RelayPair:
-        return self.pairs[i]
+    def __getitem__(self, i: int) -> PairResult:
+        return self.results[i]
 
     def table(self) -> Table:
-        """One row per pair and fault."""
-        return Table(("result", "primary", "primary_element", "primary_sec", "backup", "backup_element", "backup_sec", "margin_sec", "line",
-                      "percent", "type"),
-                     ((p.result, str(p.primary), p.primary_element, p.primary_sec, str(p.backup), p.backup_element, p.backup_sec, p.margin_sec,
-                       str(p.at.line), p.at.percent, p.type) for p in self.pairs))
+        """One row per pair, check and fault."""
+        return Table(("result", "check", "primary", "primary_element", "primary_sec", "backup", "backup_element", "backup_sec", "margin_sec", "sensitivity",
+                      "case", "outages", "at", "type", "changes"),
+                     ((r.result, {("*", "*"): "whole relay", ("", "*"): "backup sees it"}.get(r.check, " / ".join(r.check)), str(r.pair.primary), r.primary_element, r.primary_sec, str(r.pair.backup), r.backup_element, r.backup_sec, r.margin_sec,
+                       r.sensitivity, r.case.name if r.case is not None else "", ", ".join(map(str, r.outages)), str(r.at), r.type, " ".join(r.changes))
+                      for r in self.results))
 
     def __repr__(self) -> str:
-        return f"<Coordination: {len(self)} checks, {len(self.problems)} problems>"
+        again = f", {len(self.search_again)} pairs to search again" if self.search_again else ""
+        unchecked = f", {len(self.unchecked)} pairs not checked" if self.unchecked else ""
+        return f"<Coordination: {len(self)} checks, {len(self.problems)} problems{unchecked}{again}>"
+
+
+# --- Studies ---
+
+
+@dataclass(frozen=True)
+class StudyFlowResult:
+    """The power flow under one contingency of a power flow study. Numbers are None when there is no solution."""
+
+    contingency: Contingency
+    problem: str
+    """Why there is no solution, or empty."""
+    changes: tuple[str, ...]
+    """What is different from the accepted result, in words."""
+    loss_mw: float | None
+    lowest_pu: float | None
+    lowest_bus: Bus | None
+    highest_pu: float | None
+    highest_bus: Bus | None
+    loading_pct: float | None
+    """Highest loading of any branch with a rating."""
+    loaded: Equipment | None
+    """The branch with that loading."""
+    low: int
+    """Number of buses below their lowest acceptable voltage."""
+    high: int
+    """Number of buses above their highest acceptable voltage."""
+    overloaded: int
+    """Number of branches above their rating."""
+
+    @property
+    def good(self) -> bool:
+        """True when it is solved with every voltage and loading within limits."""
+        return not (self.problem or self.low or self.high or self.overloaded)
+
+
+class StudyResults(tuple):
+    """The results of a power flow study, in order: one for each contingency."""
+
+    __slots__ = ()
+
+    if TYPE_CHECKING:
+        def __iter__(self) -> Iterator[Any]: ...
+
+    @property
+    def problems(self) -> list[Any]:
+        """Those that are not good."""
+        return [r for r in self if not r.good]
+
+    @property
+    def changed(self) -> list[Any]:
+        """Those that differ from the accepted results."""
+        return [r for r in self if r.changes]
+
+    def table(self) -> Table:
+        """A row for each result."""
+        return Table(("contingency", "loss_mw", "lowest_pu", "lowest_bus", "highest_pu", "highest_bus", "loading_pct", "loaded", "good", "changes"),
+                     [(r.contingency.name, r.loss_mw, r.lowest_pu, r.lowest_bus and r.lowest_bus.name, r.highest_pu, r.highest_bus and r.highest_bus.name,
+                       r.loading_pct, r.loaded and str(r.loaded), r.good, " ".join(r.changes)) for r in self])
+
+    def __repr__(self) -> str:
+        return f"<StudyResults: {len(self)}, {len(self.problems)} with problems, {len(self.changed)} changed>"

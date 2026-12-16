@@ -1,5 +1,7 @@
 #include "one_line_scene.hpp"
 
+#include <vale/study/pairs.hpp>
+
 #include <vale/edit/diagram.hpp>
 
 #include <QApplication>
@@ -206,7 +208,7 @@ OneLineScene::OneLineScene(Document& doc, Editor editor, QObject* parent)
         if (change == Document::Change::Network) {
             results_.reset();
             fault_.reset();
-            ctx_.outages.clear();
+            show_conditions(nullptr);
         }
         rebuild();
     });
@@ -231,12 +233,12 @@ void OneLineScene::rebuild() {
         const QSignalBlocker quiet(this);
         handles_.clear();
         items_.clear();
+        marks_.clear();
         clear();
         preview_ = nullptr;
 
         const NetworkModel& net = doc_.network();
         ctx_.network = &net;
-        ctx_.relays = &doc_.study().relay_groups;
         ctx_.results = results_ ? &*results_ : nullptr;
         ctx_.fault = fault_ ? &*fault_ : nullptr;
         compute_lanes();
@@ -256,6 +258,11 @@ void OneLineScene::rebuild() {
         add(Kind::Inverter, net.ibrs());
         add(Kind::Load, net.loads());
         add(Kind::Shunt, net.shunts());
+        for (const auto& rg : doc_.study().relay_groups) {
+            const study::StudyTerminal at{{rg.is_transformer ? Kind::Transformer2W : Kind::Line, rg.branch_id}, rg.at_from_terminal};
+            if (marks_.contains(at) || !items_.contains(at.branch)) continue;
+            addItem(marks_[at] = new RelayMark(at, ctx_));
+        }
 
         marker_ = new QGraphicsPathItem;
         marker_->setZValue(8);
@@ -285,6 +292,7 @@ void OneLineScene::compute_lanes() {
 
 void OneLineScene::refresh_all() {
     for (const auto& [ref, it] : items_) it->refresh();
+    for (const auto& [at, m] : marks_) m->refresh();
     update_handles();
     update_marker();
 }
@@ -346,8 +354,99 @@ void OneLineScene::select(const std::vector<Ref>& refs) {
     emit selectionChanged();
 }
 
+// ---------------------------------------------------------------------------
+// Relays
+// ---------------------------------------------------------------------------
+
+void OneLineScene::update_relays() {
+    const auto in = [](const std::vector<study::StudyTerminal>& all, const study::StudyTerminal& at) { return std::find(all.begin(), all.end(), at) != all.end(); };
+    for (const auto& [at, m] : marks_) {
+        QStringList names;
+        bool in_service = false;
+        bool chosen = false;
+        for (const auto& rg : doc_.study().relay_groups) {
+            const study::StudyTerminal where{{rg.is_transformer ? Kind::Transformer2W : Kind::Line, rg.branch_id}, rg.at_from_terminal};
+            if (where != at) continue;
+            names << QString::fromStdString(rg.name) + (rg.in_service ? QString() : tr(" (out of service)"));
+            in_service = in_service || rg.in_service;
+            chosen = chosen || rg.id == chosen_relay_;
+        }
+        using Look = RelayMark::Look;
+        const bool picked = in(picked_, at);
+        const Look look = picking_ ? (picked ? Look::Picked : Look::Candidate) : in(study_, at) ? Look::InStudy : Look::Plain;
+        const auto* branch = item(at.branch);
+        m->set_look(look, in_service, chosen && !picking_ && branch && branch->isSelected());
+        m->setToolTip(names.join("\n") + "\n" + (picking_ ? (picked ? tr("Click to leave out of the study") : tr("Click to add to the study")) : tr("Double-click for settings and pairs")));
+    }
+}
+
+void OneLineScene::set_study(std::vector<study::StudyTerminal> terminals) {
+    if (study_ == terminals) return;
+    study_ = std::move(terminals);
+    update_relays();
+}
+
+void OneLineScene::set_chosen_relay(int id) {
+    chosen_relay_ = id;
+    update_relays();
+}
+
+const RelayMark* OneLineScene::mark(const study::StudyTerminal& at) const {
+    const auto it = marks_.find(at);
+    return it == marks_.end() ? nullptr : it->second;
+}
+
+std::optional<study::StudyTerminal> OneLineScene::terminal_at(QPointF pos) const {
+    // Easier to hit while that is all there is to do.
+    Real best = picking_ ? 16.0 : 9.0;
+    std::optional<study::StudyTerminal> found;
+    for (const auto& [at, m] : marks_) {
+        const QPointF d = m->pos() - pos;
+        if (const Real away = std::hypot(d.x(), d.y()); away < best) {
+            best = away;
+            found = at;
+        }
+    }
+    return found;
+}
+
+void OneLineScene::begin_picking(std::vector<study::StudyTerminal> terminals) {
+    set_tool(Tool::Select);
+    clearSelection();
+    picking_ = true;
+    picked_ = std::move(terminals);
+    update_relays();
+    for (QGraphicsView* v : views()) prepare_view(v);
+    emit picked_changed();
+}
+
+void OneLineScene::end_picking() {
+    if (!picking_) return;
+    picking_ = false;
+    picked_.clear();
+    update_relays();
+    for (QGraphicsView* v : views()) prepare_view(v);
+}
+
+void OneLineScene::toggle_pick(const study::StudyTerminal& at) {
+    if (std::erase(picked_, at) == 0) picked_.push_back(at);
+    update_relays();
+    emit picked_changed();
+}
+
+void OneLineScene::pick_all(bool on) {
+    for (const auto& [at, m] : marks_) {
+        const bool there = std::find(picked_.begin(), picked_.end(), at) != picked_.end();
+        if (on && !there) picked_.push_back(at);
+        if (!on && there) std::erase(picked_, at);
+    }
+    update_relays();
+    emit picked_changed();
+}
+
 void OneLineScene::update_handles() {
     if (drag_.active) return;
+    update_relays();
     for (auto* h : handles_) delete h;
     handles_.clear();
     const auto refs = selected();
@@ -379,19 +478,31 @@ void OneLineScene::update_handles() {
     }
 }
 
-void OneLineScene::set_results(std::optional<powerflow::PowerFlowResult> results, const std::vector<Ref>& outages) {
+void OneLineScene::show_conditions(const study::Case* conditions) {
+    const study::Case& c = conditions ? *conditions : contingency_;
+    ctx_.outages = {c.outages.begin(), c.outages.end()};
+    ctx_.restored = {c.restored.begin(), c.restored.end()};
+}
+
+void OneLineScene::set_contingency(const study::Case* contingency) {
+    contingency_ = contingency ? *contingency : study::Case{};
+    show_conditions(nullptr);
+    refresh_all();
+}
+
+void OneLineScene::set_results(std::optional<powerflow::PowerFlowResult> results, const study::Case* conditions) {
     results_ = std::move(results);
     if (results_) fault_.reset();
-    if (!fault_) ctx_.outages = {outages.begin(), outages.end()};
+    if (!fault_) show_conditions(conditions);
     ctx_.results = results_ ? &*results_ : nullptr;
     ctx_.fault = fault_ ? &*fault_ : nullptr;
     refresh_all();
 }
 
-void OneLineScene::set_fault(std::optional<shortcircuit::FaultResult> fault, const std::vector<Ref>& outages) {
+void OneLineScene::set_fault(std::optional<shortcircuit::FaultResult> fault, const study::Case* conditions) {
     fault_ = std::move(fault);
     if (fault_) results_.reset();
-    if (!results_) ctx_.outages = {outages.begin(), outages.end()};
+    if (!results_) show_conditions(conditions);
     ctx_.results = results_ ? &*results_ : nullptr;
     ctx_.fault = fault_ ? &*fault_ : nullptr;
     refresh_all();
@@ -459,6 +570,12 @@ const Bus* OneLineScene::bus_near(QPointF pos) const {
 
 void OneLineScene::mousePressEvent(QGraphicsSceneMouseEvent* event) {
     press_pos_ = event->scenePos();
+    if (picking_) {
+        const auto at = event->button() == Qt::LeftButton ? terminal_at(event->scenePos()) : std::nullopt;
+        if (at) toggle_pick(*at);
+        event->accept();
+        return;
+    }
     if (tool_ != Tool::Select) {
         if (event->button() == Qt::LeftButton) place(event->scenePos());
         else if (event->button() == Qt::RightButton) cancel_placement();
@@ -479,6 +596,9 @@ void OneLineScene::mousePressEvent(QGraphicsSceneMouseEvent* event) {
             event->accept();
             return;
         }
+    }
+    if (const auto at = terminal_at(event->scenePos())) {
+        if (const auto ids = study::relays_at(doc_.study(), *at); !ids.empty()) emit relay_chosen(ids.front(), false);
     }
     QGraphicsScene::mousePressEvent(event);
     begin_drag(event->scenePos());
@@ -501,6 +621,10 @@ void OneLineScene::mouseMoveEvent(QGraphicsSceneMouseEvent* event) {
 }
 
 void OneLineScene::mouseReleaseEvent(QGraphicsSceneMouseEvent* event) {
+    if (picking_) {
+        event->accept();
+        return;
+    }
     if (tool_ != Tool::Select) {
         // Pressing on one bus and releasing on another also draws a branch.
         if (event->button() == Qt::LeftButton && (tool_ == Tool::Line || tool_ == Tool::Transformer2W) &&
@@ -526,8 +650,18 @@ void OneLineScene::mouseReleaseEvent(QGraphicsSceneMouseEvent* event) {
 }
 
 void OneLineScene::mouseDoubleClickEvent(QGraphicsSceneMouseEvent* event) {
+    if (picking_) { // two quick clicks
+        mousePressEvent(event);
+        return;
+    }
     if (tool_ != Tool::Select) {
         event->accept();
+        return;
+    }
+    if (const auto at = event->button() == Qt::LeftButton ? terminal_at(event->scenePos()) : std::nullopt) {
+        drag_ = {};
+        event->accept();
+        if (const auto ids = study::relays_at(doc_.study(), *at); !ids.empty()) emit relay_chosen(ids.front(), true);
         return;
     }
     if (auto* e = event->button() == Qt::LeftButton ? equipment_at(event->scenePos()) : nullptr) {
@@ -538,7 +672,7 @@ void OneLineScene::mouseDoubleClickEvent(QGraphicsSceneMouseEvent* event) {
 }
 
 void OneLineScene::contextMenuEvent(QGraphicsSceneContextMenuEvent* event) {
-    if (tool_ != Tool::Select) {
+    if (tool_ != Tool::Select || picking_) {
         event->accept();
         return;
     }
@@ -547,6 +681,11 @@ void OneLineScene::contextMenuEvent(QGraphicsSceneContextMenuEvent* event) {
 }
 
 void OneLineScene::keyPressEvent(QKeyEvent* event) {
+    if (picking_ && (event->key() == Qt::Key_Escape || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
+        event->accept();
+        emit picking_finished(event->key() != Qt::Key_Escape);
+        return;
+    }
     if (event->key() == Qt::Key_Escape) {
         if (drag_.kind != DragKind::None) cancel_drag();
         else if (!chosen_buses_.empty()) cancel_placement();
@@ -709,6 +848,7 @@ void OneLineScene::update_drag(QPointF pos) {
         case DragKind::None: break;
     }
     for (auto* it : drag_.affected) it->refresh();
+    for (const auto& [at, m] : marks_) m->refresh();
     update_marker();
 }
 
@@ -798,10 +938,11 @@ void OneLineScene::set_tool(Tool tool) {
     for (QGraphicsView* v : views()) prepare_view(v);
     show_tool_hint();
     if (is_new) emit tool_changed(tool_);
+    if (picking_ && tool_ != Tool::Select) emit picking_finished(false);
 }
 
 void OneLineScene::prepare_view(QGraphicsView* view) const {
-    view->setDragMode(tool_ == Tool::Select ? QGraphicsView::RubberBandDrag : QGraphicsView::NoDrag);
+    view->setDragMode(tool_ == Tool::Select && !picking_ ? QGraphicsView::RubberBandDrag : QGraphicsView::NoDrag);
     view->viewport()->setCursor(tool_ == Tool::Select ? Qt::ArrowCursor : Qt::CrossCursor);
 }
 

@@ -43,12 +43,31 @@ public:
     void rotate_selected();
     void remove_bends();
 
-    /// Power flow and fault results replace each other. Outages are what the result was solved without.
-    void set_results(std::optional<powerflow::PowerFlowResult> results, const std::vector<Ref>& outages = {});
-    void set_fault(std::optional<shortcircuit::FaultResult> fault, const std::vector<Ref>& outages = {});
+    /// Show which equipment is out in a contingency, or the base model with null.
+    void set_contingency(const study::Case* contingency);
+    /// Power flow and fault results replace each other. A result for a single case shows what is out in that case.
+    void set_results(std::optional<powerflow::PowerFlowResult> results, const study::Case* conditions = nullptr);
+    void set_fault(std::optional<shortcircuit::FaultResult> fault, const study::Case* conditions = nullptr);
     [[nodiscard]] const powerflow::PowerFlowResult* results() const { return ctx_.results; }
     [[nodiscard]] const shortcircuit::FaultResult* fault() const { return ctx_.fault; }
     void set_quantity(FaultQuantity quantity);
+
+    /// The terminals of the study that is open. Their relays stand out.
+    void set_study(std::vector<study::StudyTerminal> terminals);
+    /// The relay whose settings are listed. It is marked while its branch is selected.
+    void set_chosen_relay(int id);
+    /// The terminal whose mark is here, if any.
+    [[nodiscard]] std::optional<study::StudyTerminal> terminal_at(QPointF pos) const;
+    [[nodiscard]] const RelayMark* mark(const study::StudyTerminal& at) const;
+
+    /// Let the user choose relays with clicks, starting from these. Nothing else reacts to the mouse until
+    /// end_picking(), or until the user is done and picking_finished() says so.
+    void begin_picking(std::vector<study::StudyTerminal> terminals);
+    void end_picking();
+    [[nodiscard]] bool picking() const { return picking_; }
+    /// In the order they were chosen. Terminals without a relay stay as they were.
+    [[nodiscard]] const std::vector<study::StudyTerminal>& picked() const { return picked_; }
+    void pick_all(bool on);
 
     void set_colors(const DiagramColors& colors);
     /// Give a new view the pointer and drag behavior of the current tool.
@@ -61,6 +80,11 @@ signals:
     void hint(const QString& text);
     /// The fault tool was used on a bus, or on a line at a percentage from its first bus.
     void fault_requested(vale::edit::Ref at, double percent);
+    /// A relay's mark was clicked, or double-clicked to open it.
+    void relay_chosen(int relay_id, bool open);
+    void picked_changed();
+    /// Enter or Esc was pressed, or another tool was taken up.
+    void picking_finished(bool accepted);
 
 protected:
     void mousePressEvent(QGraphicsSceneMouseEvent* event) override;
@@ -87,10 +111,13 @@ private:
     };
 
     void rebuild();
+    void show_conditions(const study::Case* conditions);
     void compute_lanes();
     void refresh_all();
     void update_handles();
     void update_marker();
+    void update_relays();
+    void toggle_pick(const study::StudyTerminal& at);
     [[nodiscard]] EquipmentItem* equipment_at(QPointF pos) const;
     [[nodiscard]] const Bus* bus_near(QPointF pos) const;
 
@@ -117,10 +144,16 @@ private:
     Tool tool_{Tool::Select};
 
     DrawContext ctx_;
+    study::Case contingency_; // what is out when no result says otherwise
     NetworkModel working_; // what is drawn during a drag
     std::optional<powerflow::PowerFlowResult> results_;
     std::optional<shortcircuit::FaultResult> fault_;
     std::map<Ref, EquipmentItem*> items_;
+    std::map<study::StudyTerminal, RelayMark*> marks_;
+    std::vector<study::StudyTerminal> study_;
+    std::vector<study::StudyTerminal> picked_;
+    bool picking_{false};
+    int chosen_relay_{0};
     std::vector<Ref> select_after_rebuild_;
     std::vector<QGraphicsItem*> handles_;
     Drag drag_;

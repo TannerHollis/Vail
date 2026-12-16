@@ -53,6 +53,15 @@ case = study.fault_cases.add("Mid-line", at=line.point(50), type="1LG", r_ohm=5)
 print(case.run().amps)
 case.at = study.buses[3]
 study.fault_cases["Mid-line"].remove()
+
+# Power flow studies: contingencies of the base model (see STUDIES.md)
+peak = study.case_studies.add("Summer peak", type="power flow")
+peak.add("Normal")
+peak.add_outages(study.lines)                      # one contingency per line
+peak.add("Load 115%", load_scale=1.15, changes={study.loads[3]: {"p_mw": 55}})
+for r in peak.results().problems:
+    print(r.contingency, r.lowest_pu, r.loading_pct, r.changes)
+peak.accept()                                      # what later changes are compared with
 ```
 
 In a script run from the window (Script > New Script):
@@ -91,21 +100,22 @@ Relays:
 ```python
 relay = study.relays["RG1_SUBA_L1"]                 # or line.relays
 relay.zones["Z2P"].delay_sec = 0.35
-curve = relay.overcurrent.add("51P", curve="U3", pickup_sec_amps=5, time_dial=3)
+relay.zones["Z2P"].min_current_pct = 10             # of the CT rating; below this it does not trip
+detector = relay.overcurrent.add("50P", pickup_sec_amps=2, trips=False, ct_primary_amps=800)
+relay.zones["Z2P"].enabled_by = detector            # only operates while 50P picks up; None for always
+curve = relay.overcurrent.add("51P", curve="U3", pickup_sec_amps=5, time_dial=3, ct_primary_amps=800)
 curve.time_dial = curve.dial_for(2500, seconds=0.8)  # primary amps
 print(curve.time_at(4000))
 
-new = study.relays.add(study.lines[4], "from", name="NORTH", ct_primary_amps=1200)
+new = study.relays.add(study.lines[4], "from", name="NORTH", breaker_interrupt_time_sec=0.033)
 new.zones.add("Z1P", reach_ohms=12)                 # the angle and k0 come from the line
+new.set_ratios(ct_primary_amps=1200)                # of every element it has now; each can have its own
 new.pilot.scheme_type = "POTT"
 
 fault = study.fault(line.point(20), "1LG")
 print(fault.relays[relay].fastest, fault.relays[relay].time_sec)
 print(fault.relay_table())                          # everything that operates, fastest first
 
-check = study.check_coordination(margin_sec=0.3)    # every relay against those that back it up
-for pair in check.problems:
-    print(pair)
 study.plot_curves([relay, *study.lines[2].relays], fault)
 relay.plot_reach(fault)
 
@@ -114,11 +124,39 @@ line.update(conductor_kcmil=336.4, conductor_start_c=75, conductor_limit_c=200)
 print(line.damage_time(12000))                      # seconds it withstands this
 study.plot_curves([relay, line], fault)             # also in vale.view.show_curves()
 
-vale.view.show(relay.zones["Z2P"])                  # opens the Coordination panel, in a script run from the window
+vale.view.show(relay.zones["Z2P"])                  # opens the coordination window, in a script run from the main window
 vale.view.show_curves(relay, study.relays[2])       # draws these curves there and no others
 ```
 
-An element that has just been added has no pickup or reach, and a new relay no CT ratio, so it does not operate until
+Coordination (see COORDINATION_STUDY.md):
+
+```python
+for pair in study.pairs.of(relay):                  # Vale finds the pairs
+    print(pair, pair.on, pair.results().problems)
+study.pairs.min_margin_sec = 0.3                    # for every pair without one of its own
+
+pair = study.pairs["RG1_SUBA_L1", "RG4_SUBB_L2"]    # the one that operates first comes first
+for check in pair.checks:                           # one for every tick of the trip matrix
+    print(check.name, check.primary, check.backup)  # "*" is any element of that relay
+pair.tick("Z1P", "67P")                             # another check: a zone against an overcurrent
+study.pairs.add(1, 2, matrix=[("Z2P", "Z2P")])      # a pair that Vale does not find
+
+tried = pair.find_worst(two_out=True, far_end_open=True, ground_r_ohm=20)  # every outage near it, the worst first
+print(tried.table())
+pair.rule_out(study.lines["LINE_4_5_230"], "Bus tie closes")
+ground = ("67N", "67N")
+print(pair.worst[ground]["1LG"].outages)            # the next worst one, for this check
+mine = pair.choose_worst(ground, line.point(90), "1LG", name="Unit 1 off", outages=study.generators[1])
+mine.remove()                                       # back to what a search finds
+pair.add_case("Weak source", line.point(40), "1LG", check=ground, outages=study.generators[1])
+pair.accept()
+
+upgrade = study.case_studies.add("Line upgrade", terminals=line)  # both ends, or (line, "from") for one
+print(upgrade.results().problems)                   # every pair at those terminals
+print(study.check_coordination().unchecked)         # pairs that could not be checked, and why
+```
+
+An element that has just been added has no pickup or reach and no CT ratio, so it does not operate until
 those are set. The window starts them the same way and uses the same functions, so both give the same times.
 
 Names carry their units (`p_mw`, `r_ohm`, `v_pu`) and match the study file. A misspelled property is an error, not a
@@ -166,8 +204,8 @@ conditions, not results.
 
 Running a case goes through one function, `study::run`, for the window, and the same conditions code for Python, so both
 give the same answer. Cases follow the model: deleting equipment takes it out of every outage list and removes fault
-cases placed on it, and renumbering a bus updates the cases that use it. Study files are now version 3; version 2 files
-still open, but older builds of Vale refuse version 3 files instead of dropping the cases.
+cases placed on it, and renumbering a bus updates the cases that use it. Study files are now version 4, which
+added studies and pairs; older files still open, but older builds of Vale refuse newer files instead of dropping what they do not know.
 
 ## The script editor
 
@@ -244,7 +282,7 @@ Each stage is usable and tested before the next one starts.
 3. **Run scripts in Vale. Done.** Editor tabs, Run and Stop, output, the live connection, undo, selection and zoom.
 4. **Completion. Done.** Type information, Jedi, parameter hints, hover help, live study names, error underlining.
 5. **Plots and data. Done.** Results panel, table viewer, CSV and Excel output, ready-made plots for profiles and sweeps.
-6. **Relays. Done.** Settings, operating times, the pair check, curve and reach plots, and the Coordination panel from scripts.
+6. **Relays. Done.** Settings, operating times, coordination pairs, curve and reach plots, and the coordination window from scripts.
 7. **Later.** Debugger, a script library, scripts as menu commands.
 
 ## Risks to settle early

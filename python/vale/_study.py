@@ -9,10 +9,11 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Iterator, Literal
 
 from . import _core, equipment
-from ._base import USUAL_PHASES, CaseBase, Collection, Equipment, FaultType, LinePoint, Method
+from ._base import CHANGEABLE, USUAL_PHASES, CaseBase, Changes, Collection, Equipment, FaultType, LinePoint, Method
 from ._core import StudyError
+from ._pairs import Pairs
 from .results import (Asked, BranchFault, BranchFlow, BusFault, BusFlow, Coordination, ElementFault, Fault, FaultPoint, Phasors, PowerFlow,
-                      RelayFault, RelayPair, Results, SourceFault, Sweep)
+                      RelayFault, Results, SourceFault, StudyFlowResult, StudyResults, Sweep)
 
 # The numbers are the C++ enum values.
 _FAULT_TYPES = {"3LG": 0, "3L": 1, "1LG-A": 2, "1LG-B": 3, "1LG-C": 4, "LL-BC": 5, "LL-CA": 6, "LL-AB": 7,
@@ -60,10 +61,18 @@ class Study:
         self.relays = equipment.Relays(self)
         self.power_flow_cases = equipment.PowerFlowCases(self)
         self.fault_cases = equipment.FaultCases(self)
+        self.case_studies = equipment.CaseStudies(self)
+        """Coordination and power flow studies."""
+        self.contingencies = equipment.Contingencies(self)
+        """The contingencies of every power flow study. Those of one are in case_study.contingencies."""
+        self.pairs = Pairs(self)
+        """Relays that have to work together, two at a time."""
+        self.pair_cases = equipment.PairCases(self)
+        """The cases of every pair. Those of one are in pair.cases."""
         self._collections: dict[str, Collection[Any]] = {
             c._kind: c for c in (self.buses, self.lines, self.transformers, self.transformers3, self.generators, self.inverters,
                                  self.loads, self.shunts, self.mutuals, self.substations, self.relays, self.power_flow_cases,
-                                 self.fault_cases)}
+                                 self.fault_cases, self.case_studies, self.contingencies, self.pair_cases)}
 
     # --- Used by the rest of the package ---
 
@@ -92,13 +101,38 @@ class Study:
             raise StudyError(f"{value!r} is not a {kind}, or the number or name of one.") from None
 
     def _refs(self, items: Any) -> list[tuple[str, int]]:
-        """Outages as (kind, number), given one item or several."""
+        """Equipment as (kind, number), given one item or several."""
         out = []
         for item in (items,) if isinstance(items, Equipment) else items:
             if not isinstance(item, Equipment) or item.study is not self:
                 raise StudyError(f"{item!r} is not equipment in this study, so it cannot be an outage.")
             out.append(item._key)
         return out
+
+    def _settings(self, changes: Changes) -> list[dict[str, Any]]:
+        """Values that differ from the base model, as they are stored."""
+        out = []
+        for item, values in dict(changes).items():
+            if not isinstance(item, Equipment) or item.study is not self:
+                raise StudyError(f"{item!r} is not equipment in this study, so its values cannot be changed.")
+            allowed = CHANGEABLE.get(item.kind, {})
+            for name, value in dict(values).items():
+                if name not in allowed:
+                    raise StudyError(f"A contingency cannot change {name} of {item}." + (f" It can change {', '.join(allowed)}." if allowed else ""))
+                out.append({"on": item._key, "what": allowed[name], "value": value})
+        return out
+
+    def _study_results(self, study: int, contingency: int, keep: bool = False) -> StudyResults:
+        out: list[StudyFlowResult] = []
+        for id, problem, n, changes, low, high, overloaded in self._core.results(study, contingency, keep):
+            n = n if n is not None and n["converged"] else None
+            loaded = n and n["loaded"][1] and self._item(*n["loaded"])
+            out.append(StudyFlowResult(self._item("contingency", id), problem, tuple(changes), n and n["loss_mw"], n and n["lowest_pu"],
+                                       n and self._item("bus", n["lowest_bus"]), n and n["highest_pu"], n and self._item("bus", n["highest_bus"]),
+                                       n["loading_pct"] if n and loaded else None, loaded or None, low, high, overloaded))
+        if keep:
+            self._changed()
+        return StudyResults(out)
 
     def _named(self, kind: str) -> dict[str, list[int]]:
         """{name: [numbers]} for one kind."""
@@ -193,23 +227,25 @@ class Study:
 
     def _conditions(self, load_scale: float, generation_scale: float, outages: Iterable[Equipment], method: str = "newton",
                     flat_start: bool = False, max_iterations: int = 50, tolerance_pu: float = 1e-6, q_limits: bool = True,
-                    tap_changers: bool = True) -> tuple[Any, ...]:
+                    tap_changers: bool = True, restored: Iterable[Equipment] = (), changes: Changes | None = None) -> tuple[Any, ...]:
         if method not in _METHODS:
             raise StudyError(f"method should be one of {', '.join(map(repr, _METHODS))}.")
-        return (load_scale, generation_scale, self._refs(outages), (_METHODS[method], flat_start, max_iterations, tolerance_pu, q_limits, tap_changers))
+        return (load_scale, generation_scale, self._refs(outages), (_METHODS[method], flat_start, max_iterations, tolerance_pu, q_limits, tap_changers),
+                self._refs(restored), self._settings(changes or {}))
 
     def power_flow(self, *, load_scale: float = 1.0, generation_scale: float = 1.0, outages: Iterable[Equipment] = (),
-                   method: Method = "newton", flat_start: bool = False, max_iterations: int = 50, tolerance_pu: float = 1e-6,
+                   restored: Iterable[Equipment] = (), changes: Changes | None = None, method: Method = "newton", flat_start: bool = False, max_iterations: int = 50, tolerance_pu: float = 1e-6,
                    q_limits: bool = True, tap_changers: bool = True) -> PowerFlow:
         """Solve the power flow. The study itself is not changed.
 
         load_scale and generation_scale multiply every load and every generator's real power.
-        outages is the equipment to take out of service for this solution.
+        outages is the equipment to take out of service for this solution, restored is equipment to put in service.
+        changes gives equipment other values for this solution, such as {study.loads[3]: {"p_mw": 55}}.
         flat_start begins from 1.0 per unit instead of the voltages stored in the study.
         Check .converged on the result before using its numbers.
         """
         conditions = self._conditions(load_scale, generation_scale, outages, method, flat_start, max_iterations, tolerance_pu, q_limits,
-                                      tap_changers)
+                                      tap_changers, restored, changes)
         raw = self._core.power_flow(*conditions)
         names = {kind: self._names(kind) for kind in ("bus", *_BRANCH_ENDS)}
         rated = {kind: dict(zip(self._core.ids(kind), self._core.column(kind, "rate_a_mva"))) for kind in ("line", "transformer")}
@@ -239,18 +275,19 @@ class Study:
         return at if isinstance(at, LinePoint) else self._item("bus", self._number("bus", at))
 
     def fault(self, at: equipment.Bus | LinePoint | int | str, type: FaultType = "3LG", *, r_ohm: float = 0.0, x_ohm: float = 0.0,
-              outages: Iterable[Equipment] = (), from_power_flow: bool = False, load_scale: float = 1.0,
-              generation_scale: float = 1.0, inverters: bool = True) -> Fault:
+              outages: Iterable[Equipment] = (), restored: Iterable[Equipment] = (), changes: Changes | None = None,
+              from_power_flow: bool = False, load_scale: float = 1.0, generation_scale: float = 1.0, inverters: bool = True) -> Fault:
         """Solve one fault, with the voltages and currents it causes everywhere. The study itself is not changed.
 
         at is a bus, or a point on a line from line.point(50) or line.open_end("from").
         type is "3LG", "2LG", "1LG" or "LL", optionally with the phases, as in "1LG-B" or "LL-CA".
         r_ohm and x_ohm are the fault impedance.
+        outages, restored and changes are as in power_flow().
         from_power_flow starts from solved voltages instead of 1.0 per unit everywhere. The scales only matter then.
         inverters set to False leaves out inverter-based sources.
         """
         outages = [outages] if isinstance(outages, Equipment) else list(outages)
-        conditions = self._conditions(load_scale, generation_scale, outages)
+        conditions = self._conditions(load_scale, generation_scale, outages, restored=restored, changes=changes)
         request = self._fault_request(at, type, r_ohm, x_ohm)
         raw = self._core.faults(conditions, [request], from_power_flow, inverters, True, True)[0]
         names = {kind: self._names(kind) for kind in ("bus", *_BRANCH_ENDS, "generator", "inverter")}
@@ -310,23 +347,12 @@ class Study:
 
     # --- Relays ---
 
-    def check_coordination(self, *, margin_sec: float = 0.3, percents: Iterable[float] = (10, 50, 90),
-                           types: Iterable[FaultType] = ("3LG", "1LG"), outages: Iterable[Equipment] = (), inverters: bool = True) -> Coordination:
-        """Check every relay on a line against the relays that back it up, using all processor cores. The worst come first.
+    def check_coordination(self) -> Coordination:
+        """Check every coordination pair that is on: in the base model, in its worst cases and in your own.
 
-        Faults are placed at these percents of each line, measured from the relay. A backup is any relay on another line or
-        transformer that looks towards the relay's bus. Times are relay times, so margin_sec has to cover the breaker too.
+        The same as study.pairs.results(). study.pairs also finds the worst cases, and lets you choose what is checked.
         """
-        wanted = [types] if isinstance(types, str) else list(types)
-        for type in wanted:
-            if type not in _FAULT_TYPES:
-                raise StudyError(f"There is no fault type {type!r}. Use one of {', '.join(_FAULT_TYPES)}.")
-        outages = (outages,) if isinstance(outages, Equipment) else tuple(outages)
-        raw = self._core.pairs(self._conditions(1.0, 1.0, outages), margin_sec, list(percents), [_FAULT_TYPES[t] for t in wanted], inverters)
-        return Coordination([
-            RelayPair(self._item("relay", primary), self._item("relay", backup), LinePoint(self._item("line", line), percent), type, result,
-                      primary_element, primary_sec, backup_element, backup_sec, outages, inverters)
-            for primary, backup, line, percent, type, result, primary_element, primary_sec, backup_element, backup_sec in raw], margin_sec)
+        return self.pairs.results()
 
     def plot_curves(self, elements: Any, fault: Fault | None = None, *, base_kv: float | None = None) -> Any:
         """Plot time-current curves on log-log axes, with the operating times for a fault.

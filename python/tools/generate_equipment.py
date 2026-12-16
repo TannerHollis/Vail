@@ -16,8 +16,8 @@ from pathlib import Path
 from typing import Any
 
 # Fields that are handled by hand, or only matter inside the file.
-HIDDEN = {"id", "has_pos", "where", "line_id", "percent", "branch_id", "is_transformer", "at_from_terminal", "transformers", "pilot_scheme",
-          "oc_elements", "distance_zones", "diff_elements"}
+HIDDEN = {"id", "has_pos", "where", "line_id", "percent", "branch_id", "is_transformer", "at_from_terminal", "pilot_scheme",
+          "oc_elements", "distance_zones", "diff_elements", "settings", "accepted", "pair_id", "custom", "fixed", "check_primary", "check_backup"}
 
 # Fields that hold another item's number. Python shows the item itself: {field: (Python name, kind, may be nothing)}
 LINKS = {
@@ -33,11 +33,16 @@ LINKS = {
     "line2_id": ("line2", "line", False),
     "remote_relay_group_id": ("remote_relay", "relay", True),
     "mutual_parallel_line_id": ("parallel_line", "line", True),
+    "study_id": ("case_study", "case_study", False),
 }
 
-# Properties written by hand in _base.py, with the types their add() takes. "at" stands for several stored fields.
+# Properties written by hand in _base.py, with the types their add() takes. Most of them are stored otherwise.
 BY_HAND = {
     "outages": "Iterable[Equipment]",
+    "restored": "Iterable[Equipment]",
+    "changes": "Changes",
+    "pair": "Pair",
+    "terminals": "Iterable[Equipment | Terminal | tuple[Equipment, str]]",
     "at": "Bus | LinePoint | int | str",
     "type": "FaultType",
     "branch": "Line | Transformer | str",
@@ -215,6 +220,8 @@ KINDS = {
         "load_scale": "Multiplies every load.",
         "generation_scale": "Multiplies the real power of every generator and inverter.",
         "outages": "",
+        "restored": "",
+        "changes": "",
         "method": "How it is solved.",
         "flat_start": "True starts from 1.0 per unit instead of the voltages stored in the study.",
         "max_iterations": "Steps to try before giving up.",
@@ -229,22 +236,65 @@ KINDS = {
         "r_ohm": "Fault resistance, ohms.",
         "x_ohm": "Fault reactance, ohms.",
         "outages": "",
+        "restored": "",
+        "changes": "",
         "from_power_flow": "True starts from solved voltages instead of 1.0 per unit everywhere. The scales only matter then.",
         "load_scale": "Multiplies every load.",
         "generation_scale": "Multiplies the real power of every generator and inverter.",
         "inverters": "False leaves out inverter-based sources.",
     }),
-    "relay": ("Relay", "Relays", "A protection relay at one end of a line or transformer.", ["branch", "end"], {
+    "case_study": ("CaseStudy", "CaseStudies", "A coordination study of some terminals, or a power flow study with its contingencies, saved with the model.", ["name"], {
+        "name": "Name of the study.",
+        "type": "'coordination' shows the relay pairs of its terminals, 'power flow' solves contingencies. It cannot be changed later.",
+        "terminals": "",
+        "notes": "Notes.",
+        "method": "How its power flows are solved.",
+        "flat_start": "True starts from 1.0 per unit instead of the voltages stored in the study.",
+        "max_iterations": "Steps to try before giving up.",
+        "tolerance_pu": "Largest power mismatch accepted, per unit.",
+        "q_limits": "True keeps generators within their reactive limits.",
+        "tap_changers": "True lets transformers with tap control change taps.",
+    }),
+    "contingency": ("Contingency", "Contingencies", "A contingency in a power flow study: what differs from the base model.", ["study_id", "name"], {
+        "study_id": "The power flow study it is in.",
+        "name": "Name of the contingency.",
+        "load_scale": "Multiplies every load.",
+        "generation_scale": "Multiplies the real power of every generator and inverter.",
+        "outages": "",
+        "restored": "",
+        "changes": "",
+        "notes": "Notes.",
+    }),
+    "pair_case": ("PairCase", "PairCases", "A case of a coordination pair: the worst one found for a type of fault, or your own.", ["pair", "name", "at"], {
+        "pair": "",
+        "name": "Name of the case. A worst case is named after its outage.",
+        "at": "",
+        "type": "",
+        "r_ohm": "Fault resistance, ohms.",
+        "x_ohm": "Fault reactance, ohms.",
+        "outages": "",
+        "restored": "",
+        "changes": "",
+        "from_power_flow": "True starts from solved voltages instead of 1.0 per unit everywhere. The scales only matter then.",
+        "load_scale": "Multiplies every load.",
+        "generation_scale": "Multiplies the real power of every generator and inverter.",
+        "inverters": "False leaves out inverter-based sources.",
+        "notes": "Notes.",
+    }),
+    "relay": ("Relay", "Relays", "The relay group at one breaker: the protection at one end of a line or transformer.", ["branch", "end"], {
         "name": "Name of the relay.",
         "branch": "",
         "end": "",
-        "ct_primary_amps": "Primary current of the CT ratio, amps. 0 means it has not been entered yet.",
-        "ct_secondary_amps": "Secondary current of the CT ratio, amps.",
-        "vt_primary_kv_ll": "Primary voltage of the VT ratio, kV between phases.",
-        "vt_secondary_v_ll": "Secondary voltage of the VT ratio, volts between phases.",
         "breaker_interrupt_time_sec": "Time its breaker takes to open, seconds.",
         "in_service": "False takes it out of service without deleting it.",
     }),
+}
+
+RATIOS = {
+    "ct_primary_amps": "Primary current of its CT ratio, amps. 0 means it has not been entered yet.",
+    "ct_secondary_amps": "Secondary current of its CT ratio, amps.",
+    "vt_primary_kv_ll": "Primary voltage of its VT ratio, kV between phases.",
+    "vt_secondary_v_ll": "Secondary voltage of its VT ratio, volts between phases.",
 }
 
 # Parts of a relay: {field that holds them: (class, collection class, what it is, {field: description})}
@@ -260,6 +310,7 @@ PARTS = {
         "custom_trip_equation": "A trip equation of your own, such as 'Z1P OR (Z2G AND RX_PERM)'.",
     }),
     "oc_elements": ("OvercurrentElement", "OvercurrentElements", "An overcurrent element: a curve, an instantaneous setting, or both.", {
+        **RATIOS,
         "quantity": "What it measures: the highest phase current, 3I0, 3I2 or I1.",
         "curve": "The time-current curve. U1 to U5 and C1 to C5 are the US and IEC curves by their usual relay names.",
         "pickup_sec_amps": "Pickup, secondary amps. 0 means it has not been entered yet.",
@@ -277,13 +328,17 @@ PARTS = {
         "custom_c": "C in the equation.",
         "tabular_points": "Points of the 'table' curve: (multiple of pickup, seconds).",
         "enabled": "False leaves it out without deleting it.",
+        "enabled_by": "Name of the zone or overcurrent element of the same relay that enables it, or '' for none. It only operates while that one picks up.",
+        "trips": "False for an element that picks up without tripping: to enable others, for a pilot scheme or for the trip equation.",
     }),
     "distance_zones": ("DistanceZone", "DistanceZones", "A distance zone.", {
+        **RATIOS,
         "zone_number": "Number of the zone.",
         "loop_type": "Whether it protects against phase or ground faults.",
         "shape": "Shape on the R-X plane.",
         "direction": "Forward is into the branch.",
         "reach_ohms": "Reach, ohms. 0 means it has not been entered yet.",
+        "min_current_pct": "Least current in the faulted phases, percent of the CT rating. With less, the zone does not trip.",
         "line_angle_deg": "Angle of the reach, degrees.",
         "reverse_offset_ohms": "Reach behind the relay, ohms.",
         "delay_sec": "Delay, seconds.",
@@ -299,8 +354,11 @@ PARTS = {
         "min_load_impedance_ohms": "Impedance above which it can be load, ohms.",
         "max_load_angle_deg": "Largest angle that can be load, degrees.",
         "enabled": "False leaves it out without deleting it.",
+        "enabled_by": "Name of the zone or overcurrent element of the same relay that enables it, or '' for none. It only operates while that one picks up.",
+        "trips": "False for an element that picks up without tripping: to enable others, for a pilot scheme or for the trip equation.",
     }),
     "diff_elements": ("DifferentialElement", "DifferentialElements", "A differential element.", {
+        **RATIOS,
         "is_alpha_plane": "True restrains by the ratio of the two currents, False by percentage slopes.",
         "remote_relay_group_id": "Relay at the other end, or None.",
         "pickup_diff_sec_amps": "Pickup, secondary amps. 0 means it has not been entered yet.",
@@ -318,10 +376,14 @@ HEADER = '''"""The kinds of equipment in a study. Generated by python/tools/gene
 
 from __future__ import annotations
 
-from typing import Iterable, Literal
+from typing import TYPE_CHECKING, Iterable, Literal
 
-from ._base import (BranchBase, BusBase, Collection, DifferentialBase, DistanceZoneBase, Elements, End, Equipment, FaultCaseBase, FaultType,
-                    LineBase, LinePoint, Method, OvercurrentBase, PowerFlowCaseBase, RelayBase, RelayPart)
+from ._base import (BranchBase, BusBase, CaseStudyBase, Changes, Collection, ContingencyBase, DifferentialBase,
+                    DistanceZoneBase, Elements, End, Equipment, FaultCaseBase, FaultType, LineBase, LinePoint, Method, OvercurrentBase,
+                    PairCaseBase, PowerFlowCaseBase, RelayBase, RelayPart)
+
+if TYPE_CHECKING:
+    from ._pairs import Pair, Terminal
 
 BusType = Literal["PQ", "PV", "Slack", "Isolated"]
 Connection = Literal["wye-grounded", "wye", "delta-lagging", "delta-leading", "auto"]
@@ -334,19 +396,23 @@ Polarization = Literal["quadrature", "V0", "V2", "dual"]
 Loop = Literal["phase", "ground"]
 Shape = Literal["mho", "quadrilateral"]
 Scheme = Literal["none", "PUTT", "POTT", "DCB", "DCUB"]
+StudyType = Literal["coordination", "power flow"]
 '''
 # {the values: the name above that stands for them}
 ENUMS = {frozenset(re.findall(r'"([^"]*)"', values)): name for name, values in re.findall(r"^(\w+) = Literal\[(.*?)\]$", HEADER, re.M | re.S)}
 ENUMS[frozenset(("newton", "fast decoupled", "dc"))] = "Method"
 BASES = {"bus": "BusBase", "line": "LineBase", "transformer": "BranchBase", "power_flow_case": "PowerFlowCaseBase", "fault_case": "FaultCaseBase",
+         "case_study": "CaseStudyBase", "contingency": "ContingencyBase", "pair_case": "PairCaseBase",
          "relay": "RelayBase", "pilot_scheme": "RelayPart", "oc_elements": "OvercurrentBase", "distance_zones": "DistanceZoneBase",
          "diff_elements": "DifferentialBase"}
 
 
-def hint(field: str, kind: str, allowed: list[str], setting: bool, case: bool = False) -> str:
+def hint(field: str, kind: str, allowed: list[str], setting: bool, by_hand: dict[str, str] = {}) -> str:
     """The type of a field when read, or the types accepted when setting it."""
-    if case and field in BY_HAND:
-        return BY_HAND[field]
+    if field in by_hand:
+        return by_hand[field]
+    if field == "enabled_by" and setting:
+        return "OvercurrentBase | DistanceZoneBase | str | None"
     if field in LINKS:
         _, target, optional = LINKS[field]
         name = KINDS[target][0]
@@ -367,11 +433,11 @@ def prop(name: str, reading: str, setting: str, about: str, get: str, put: str) 
 '''
 
 
-def options_of(fields: list[str], rows: dict[str, Any], names: dict[str, str], case: bool = False) -> list[str]:
+def options_of(fields: list[str], rows: dict[str, Any], names: dict[str, str], by_hand: dict[str, str] = {}) -> list[str]:
     """Parameters of add() that may be left out."""
     out = []
     for f in fields:
-        type_ = hint(f, *rows[f], True, case)
+        type_ = hint(f, *rows[f], True, by_hand)
         out.append(f"{names[f]}: {type_ if type_.endswith('None') else type_ + ' | None'} = None")
     return out
 
@@ -414,22 +480,24 @@ class {collection}(Elements[{cls}]):
 
 def generate(schema: dict[str, Any]) -> str:
     out = [HEADER]
-    known = {*KINDS, "relay.transformers", *("relay." + part for part in PARTS)}
+    known = {*KINDS, *("relay." + part for part in PARTS)}
     if set(schema) != known:
         raise SystemExit(f"The kinds here and in C++ differ: {set(schema) ^ known}")
     out += generate_parts(schema)
     for kind, (cls, collection, about, required, docs) in KINDS.items():
         rows = {name: (type_, allowed) for name, type_, _, allowed in schema[kind]}
         docs = {**{k: v for k, v in COMMON.items() if k in rows}, **docs}
-        case = kind.endswith("_case") or kind == "relay"  # some properties are written by hand
-        if kind == "fault_case":
+        case = kind in ("power_flow_case", "fault_case", "case_study", "contingency", "pair_case", "relay")  # some are written by hand
+        by_hand = {k: v for k, v in BY_HAND.items() if case and not (kind == "case_study" and k == "type")}
+        if "settings" in rows:
+            rows["changes"] = ("dict", [])
+        if kind == "pair_case":
+            rows["pair"] = ("dict", [])
+        if kind in ("fault_case", "pair_case"):
             rows = {**{k: v for k, v in rows.items() if k != "bus_id"}, "at": ("dict", [])}
             docs.pop("bus_id", None)
-        inner: set[str] = set()
         if kind == "relay":
-            ratios = {name: (type_, allowed) for name, type_, _, allowed in schema["relay.transformers"]}
-            inner = set(ratios)
-            rows.update(ratios, branch=("dict", []), end=("str", []))
+            rows.update(branch=("dict", []), end=("str", []))
         visible = [f for f in (docs if case else rows) if f not in HIDDEN]
         if case and set(docs) != {f for f in rows if f not in HIDDEN}:
             raise SystemExit(f"{kind}: descriptions do not match the fields: {sorted(set(docs) ^ set(rows))}")
@@ -440,7 +508,7 @@ def generate(schema: dict[str, Any]) -> str:
         out.append(f'\n\nclass {cls}({BASES.get(kind, "Equipment")}):\n    """{about}"""\n\n    __slots__ = ()\n    kind = "{kind}"\n')
         out.append(f"    _fields = {tuple(names.values())!r}\n")
         for field in visible:
-            if case and field in BY_HAND:
+            if field in by_hand:
                 continue
             type_, allowed = rows[field]
             name = names[field]
@@ -449,13 +517,11 @@ def generate(schema: dict[str, Any]) -> str:
             get = f'self._link("{field}", "{LINKS[field][1]}")' if field in LINKS else f'self._get("{field}")'
             value = f'self.study._number("{LINKS[field][1]}", value)' if field in LINKS else "value"
             put = f'self._set("{field}", {value})'
-            if field in inner:
-                get, put = f'self._get("transformers")["{field}"]', f'self._set("transformers", {{"{field}": value}})'
             out.append(prop(name, reading, setting, docs[field], get, put))
 
-        first = "".join(f", {names[f]}: {hint(f, *rows[f], True, case)}" for f in required)
+        first = "".join(f", {names[f]}: {hint(f, *rows[f], True, by_hand)}" for f in required)
         rest = [f for f in visible if f not in required]
-        options = ["id: int | None = None", *options_of(rest, rows, names, case)]
+        options = ["id: int | None = None", *options_of(rest, rows, names, by_hand)]
         signature = f"self{first}, *,\n            " + ",\n            ".join(options)
         values = ", ".join(f'"{names[f]}": {names[f]}' for f in required + rest)
         article = "an" if cls[0] in "AEIOU" else "a"

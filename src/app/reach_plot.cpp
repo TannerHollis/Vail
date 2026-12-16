@@ -57,7 +57,7 @@ void ReachPlot::fit() {
     for (const auto& z : contents_.zones) {
         for (const Complex c : z.outline) use(c);
     }
-    use(contents_.line);
+    for (const auto& l : contents_.lines) use(l.to);
     const Real size = std::max(high.real() - low.real(), high.imag() - low.imag());
     // Faults far outside the zones would shrink them to nothing.
     for (const auto& l : contents_.loops) {
@@ -65,7 +65,7 @@ void ReachPlot::fit() {
     }
     center_ = 0.5 * (low + high);
     span_ = std::max(1.15 * std::max(high.real() - low.real(), high.imag() - low.imag()), 1e-3);
-    if (contents_.zones.empty() && contents_.line == Complex{}) span_ = 20.0;
+    if (contents_.zones.empty() && contents_.lines.empty()) span_ = 20.0;
     update();
 }
 
@@ -214,15 +214,15 @@ void ReachPlot::draw(QPainter& p, const QRectF& whole, const PlotColors& colors,
         p.drawPolygon(shape);
     }
 
-    if (contents_.line != Complex{}) {
-        const QPointF end = place(a, contents_.line);
-        QPen pen(colors.text, 3.0);
+    for (const Line& l : contents_.lines) {
+        const QPointF end = place(a, l.to);
+        QPen pen(&l == &contents_.lines.back() ? colors.text : colors.muted, 3.0);
         pen.setCapStyle(Qt::RoundCap);
         p.setPen(pen);
-        p.drawLine(place(a, {0.0, 0.0}), end);
+        p.drawLine(place(a, l.from), end);
         // On the left, because what the relay measures is written on the right.
-        const QString text = tr("line end");
-        p.drawText(end + QPointF(-10.0 - m.horizontalAdvance(text), 4.0), text);
+        p.setPen(colors.text);
+        p.drawText(end + QPointF(-10.0 - m.horizontalAdvance(l.end), 4.0), l.end);
     }
     // Loops that measure the same share a label.
     std::vector<Loop> loops;
@@ -263,7 +263,7 @@ void ReachPlot::draw(QPainter& p, const QRectF& whole, const PlotColors& colors,
             names << QString::fromStdString(z->id);
             if (z->operates) operating << names.back();
         }
-        legend.lines.push_back({QString("%1  %2 s").arg(names.join(", ")).arg(g.front()->delay_sec, 0, 'f', 2), pen_of(g, 2.5)});
+        legend.lines.push_back({names.join(", ") + (g.front()->delay_sec ? QString("  %1 s").arg(*g.front()->delay_sec, 0, 'f', 2) : tr("  no trip")), pen_of(g, 2.5)});
         if (!operating.isEmpty()) legend.lines.push_back({tr("%1 operates").arg(operating.join(", ")), std::nullopt, true});
     }
     if (!outside.isEmpty()) legend.lines.push_back({tr("Not on the chart: %1").arg(outside.join(", ")), std::nullopt, true});

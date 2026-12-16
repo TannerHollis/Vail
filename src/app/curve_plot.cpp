@@ -43,7 +43,7 @@ qreal distance_to_segment(QPointF p, QPointF a, QPointF b) {
 } // namespace
 
 std::optional<Real> Curve::fault_sec() const {
-    if (!amps || looks_away || ct_ratio <= 0.0) return std::nullopt;
+    if (!amps || looks_away || !held_by.empty() || ct_ratio <= 0.0) return std::nullopt;
     return protection::operate_time_sec(element, *amps / ct_ratio);
 }
 
@@ -335,7 +335,10 @@ void CurvePlot::keyPressEvent(QKeyEvent* event) {
 }
 
 void CurvePlot::mouseDoubleClickEvent(QMouseEvent* event) {
-    if (event->button() == Qt::LeftButton && hit(event->position()).grip == Grip::Pan) fit();
+    if (event->button() != Qt::LeftButton) return;
+    const Hit at = hit(event->position());
+    if (at.grip == Grip::Pan) fit();
+    else if (at.curve >= 0) emit opened(RelayRef(curves_[static_cast<std::size_t>(at.curve)].ref));
 }
 
 void CurvePlot::leaveEvent(QEvent*) {
@@ -525,7 +528,7 @@ void CurvePlot::draw_legend(QPainter& p, const QRectF& a, const PlotColors& colo
         if (!roomy) continue;
         QString more = tr("pickup %1").arg(amps_text(c.element.pickup_sec_amps * c.ct_ratio));
         if (c.element.curve != protection::TCCCurveType::CustomTabular) more += tr(", dial %1").arg(c.element.time_dial, 0, 'g', 4);
-        if (c.amps && !c.fault_sec()) more = c.looks_away ? tr("fault is behind it") : tr("does not operate at %1").arg(amps_text(*c.amps));
+        if (c.amps && !c.fault_sec()) more = c.looks_away ? tr("fault is behind it") : !c.held_by.empty() ? tr("held back by %1").arg(QString::fromStdString(c.held_by)) : tr("does not operate at %1").arg(amps_text(*c.amps));
         box.lines.push_back({more, std::nullopt, true});
     }
     for (const DamageLine& d : damage_) {

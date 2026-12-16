@@ -4,6 +4,7 @@
 
 #include <QFont>
 #include <QFontMetricsF>
+#include <QCursor>
 #include <QPainter>
 #include <QPainterPathStroker>
 #include <QPen>
@@ -242,7 +243,6 @@ void EquipmentItem::refresh_branch(const std::string& name, int from, int to, bo
     const auto path = branch_path(ctx_, ref_);
     strokes_ = polyline(path);
 
-    add_relay_marks(path);
 
     const Anchor mid = roomiest_run(path, std::max(5.5 * static_cast<Real>(name.size()), transformer ? 4.0 * kWinding : 0.0));
     Real clear = 3.0;
@@ -273,20 +273,6 @@ void EquipmentItem::refresh_branch(const std::string& name, int from, int to, bo
     if (ctx_.fault && in_service) std::tie(from_text, to_text) = fault_flow(ctx_, ref_, net.bus_by_id(from), net.bus_by_id(to));
     set_end_label(1, from_text, path, true);
     set_end_label(2, to_text, path, false);
-}
-
-/// A small square on the branch, next to the bus, where there is a relay.
-void EquipmentItem::add_relay_marks(const std::vector<DiagramPoint>& path) {
-    if (!ctx_.relays || path.size() < 2) return;
-    for (const auto& rg : *ctx_.relays) {
-        if (rg.branch_id != ref_.id || rg.is_transformer != (ref_.kind == Kind::Transformer2W) || !rg.in_service) continue;
-        const QPointF at = to_qt(rg.at_from_terminal ? path.front() : path.back());
-        const QPointF d = to_qt(rg.at_from_terminal ? path[1] : path[path.size() - 2]) - at;
-        const Real length = std::hypot(d.x(), d.y());
-        if (length < 1.0) continue;
-        solids_.addRect(QRectF(at + d * (std::min(12.0, 0.5 * length) / length) - QPointF(4.0, 4.0), QSizeF(8.0, 8.0)));
-    }
-    solids_.setFillRule(Qt::WindingFill); // two relays in one place
 }
 
 /// Power or current leaving a bus, written along the run next to it.
@@ -454,6 +440,55 @@ void EquipmentItem::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*
     p->setPen(pen);
     p->setBrush(Qt::NoBrush);
     p->drawPath(outlines_);
+}
+
+RelayMark::RelayMark(study::StudyTerminal at, const DrawContext& ctx) : at_(at), ctx_(ctx) {
+    setZValue(4.0); // above what it sits on
+    setAcceptedMouseButtons(Qt::NoButton);
+    refresh();
+}
+
+void RelayMark::refresh() {
+    const auto path = branch_path(ctx_, at_.branch);
+    if (path.size() < 2) return;
+    const QPointF from = to_qt(at_.at_from ? path.front() : path.back());
+    const QPointF d = to_qt(at_.at_from ? path[1] : path[path.size() - 2]) - from;
+    const Real length = std::hypot(d.x(), d.y());
+    setPos(length < 1.0 ? from : from + d * (std::min(12.0, 0.5 * length) / length));
+    if (const auto* l = at_.branch.kind == Kind::Line ? find_id(ctx_.network->lines(), at_.branch.id) : nullptr) {
+        color_ = ctx_.colors.voltage_color(ctx_.network->bus_by_id(at_.at_from ? l->bus_from : l->bus_to).base_kv);
+    } else if (const auto* x = find_id(ctx_.network->transformers_2w(), at_.branch.id)) {
+        color_ = ctx_.colors.voltage_color(ctx_.network->bus_by_id(at_.at_from ? x->bus_primary : x->bus_secondary).base_kv);
+    }
+    update();
+}
+
+void RelayMark::set_look(Look look, bool in_service, bool chosen) {
+    look_ = look;
+    in_service_ = in_service;
+    chosen_ = chosen;
+    setCursor(look >= Look::Candidate ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    update();
+}
+
+void RelayMark::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*) {
+    p->setRenderHint(QPainter::Antialiasing);
+    const QColor accent = ctx_.colors.accent;
+    const bool picking = look_ >= Look::Candidate;
+    if (picking || chosen_) {
+        QColor halo = accent;
+        halo.setAlphaF(look_ == Look::Picked ? 0.6f : picking ? 0.35f : 0.25f);
+        p->setPen(Qt::NoPen);
+        p->setBrush(halo);
+        p->drawEllipse(QPointF(0, 0), 12.0, 12.0);
+    }
+    // Filled is what counts: in the study, or simply there when no study is open.
+    const bool hollow = look_ == Look::Candidate || !in_service_;
+    const QColor color = look_ != Look::Plain ? accent : in_service_ ? color_ : ctx_.colors.out_of_service;
+    const Real half = picking ? 5.5 : look_ == Look::InStudy ? 5.0 : 4.0;
+    p->setPen(QPen(color, picking ? 2.0 : 1.5));
+    p->setBrush(hollow ? ctx_.colors.canvas : color);
+    p->drawRect(QRectF(-half, -half, 2.0 * half, 2.0 * half));
 }
 
 } // namespace vale::app

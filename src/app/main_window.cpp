@@ -13,6 +13,8 @@
 #include <QDockWidget>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFrame>
+#include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
@@ -23,11 +25,13 @@
 #include <QPainter>
 #include <QPdfWriter>
 #include <QPointer>
+#include <QPushButton>
 #include <QSettings>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTimer>
 #include <QToolBar>
+#include <QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
@@ -37,46 +41,43 @@ namespace vale::app {
 namespace {
 
 constexpr int kMaxRecent = 8;
-constexpr int kLayoutVersion = 4; // raise when panels are added, so an older saved layout does not misplace them
+constexpr int kLayoutVersion = 8; // raise when panels are added, so an older saved layout does not misplace them
 const char* kFilter = QT_TRANSLATE_NOOP("MainWindow", "Vale studies (*.json)");
-
-/// Call f with the list of one kind of case.
-template <class Cases, class F>
-auto with_cases(Cases& cases, CaseRef::Type type, F f) {
-    return type == CaseRef::Type::PowerFlow ? f(cases.power_flow) : f(cases.fault);
-}
-
-template <class List>
-auto* find_case(List& all, int id) {
-    const auto it = std::find_if(all.begin(), all.end(), [id](const auto& c) { return c.id == id; });
-    return it == all.end() ? nullptr : &*it;
-}
-
-template <class List>
-int next_id(const List& all) {
-    int id = 1;
-    for (const auto& c : all) id = std::max(id, c.id + 1);
-    return id;
-}
-
-/// The wanted name, with a number after it if it is taken.
-template <class List>
-std::string free_name(const List& all, const std::string& wanted) {
-    std::string name = wanted;
-    for (int n = 2; std::any_of(all.begin(), all.end(), [&name](const auto& c) { return c.name == name; }); ++n) {
-        name = wanted + " " + std::to_string(n);
-    }
-    return name;
-}
 
 } // namespace
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     scene_ = new OneLineScene(doc_, [this](Study& draft, Ref& ref, bool is_new) {
-        return EquipmentDialog::edit(draft, ref, is_new, this, damage_tab_);
+        return EquipmentDialog::edit(draft, ref, is_new, front(), damage_tab_);
     }, this);
     split_ = new SplitView(scene_, this);
+    banner_ = new QFrame;
+    banner_->setObjectName("banner");
+    banner_text_ = new QLabel;
+    banner_text_->setTextFormat(Qt::RichText);
+    banner_text_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred); // a long one is cut off
+    edit_open_ = new QPushButton(tr("Edit..."));
+    auto* leave = new QPushButton(tr("Back to Base Model"));
+    connect(edit_open_, &QPushButton::clicked, this, [this] {
+        if (const auto* c = open_pair_case()) edit_case({CaseRef::Type::PairCase, c->id});
+        else edit_case({CaseRef::Type::Contingency, contingency_});
+    });
+    connect(leave, &QPushButton::clicked, this, [this] { open_contingency(0); });
+    auto* across = new QHBoxLayout(banner_);
+    across->setContentsMargins(12, 6, 8, 6);
+    across->addWidget(banner_text_, 1);
+    across->addWidget(edit_open_);
+    across->addWidget(leave);
+    banner_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     setCentralWidget(split_);
+    runner_ = new StudyRunner(this);
+    connect(runner_, &StudyRunner::done, this, [this](const study::StudyResults& results) {
+        solved_ = results;
+        cases_->show_results(&solved_);
+        relays_->set_results(&solved_);
+        pair_cases_->set_study(doc_.shared_study(), &solved_, searches_);
+        show_study_results(study_results_->study_id());
+    });
     build_panels();
     build_actions();
     refresh_icons();
@@ -91,13 +92,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     connect(split_, &SplitView::context_menu_requested, this, [this](OneLineView* view, const QPoint& at) {
         if (scene_->tool() != OneLineScene::Tool::Select) return;
-        for (QGraphicsItem* it : view->items(at)) {
+        if (scene_->picking()) return;
+        const auto relay = scene_->terminal_at(view->mapToScene(at));
+        if (relay) scene_->select({relay->branch});
+        for (QGraphicsItem* it : relay ? QList<QGraphicsItem*>() : view->items(at)) {
             if (auto* e = dynamic_cast<EquipmentItem*>(it->parentItem() ? it->parentItem() : it)) {
                 if (!e->isSelected()) scene_->select({e->ref()});
                 break;
             }
         }
-        show_context_menu(view->viewport()->mapToGlobal(at));
+        show_context_menu(view->viewport()->mapToGlobal(at), relay);
     });
     connect(split_, &SplitView::pointer_moved, this, [this](const QPointF& p) {
         position_->setText(QString("%1, %2").arg(p.x(), 0, 'f', 0).arg(p.y(), 0, 'f', 0));
@@ -110,15 +114,27 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         inspector_->setCurrentWidget(fault_panel_);
         run_fault();
     });
+    connect(scene_, &OneLineScene::relay_chosen, this, [this](int id, bool open) {
+        scene_->set_chosen_relay(id);
+        if (open) open_relay(id);
+        else if (!relays_->selected() || relays_->selected()->relay != id) relays_->select({id, RelayRef::Part::Relay, {}});
+    });
     connect(&doc_, &Document::path_changed, this, &MainWindow::update_title);
     connect(&doc_.undo_stack(), &QUndoStack::cleanChanged, this, &MainWindow::update_title);
     connect(&doc_, &Document::changed, this, [this](Document::Change change) {
+        const bool switched = follow_contingency(change == Document::Change::Network);
+        follow_pairs(change);
+        if (scene_->picking() && (doc_.opened() != picking_file_ || (picking_for_ && !find_number(doc_.study().cases.studies, picking_for_)))) finish_picking(false);
         coordination_->set_study(doc_, scene_->fault(), change);
-        if (change != Document::Change::Drawing) cases_->show_cases(doc_.study());
-        if (change == Document::Change::Cases) follow_cases();
+        relays_->set_study(doc_, scene_->fault(), change);
+        if (change != Document::Change::Drawing) {
+            cases_->show_cases(doc_.study());
+            solve_studies();
+        }
+        if (change == Document::Change::Cases) follow_cases(switched);
         if (change == Document::Change::Network) {
             shown_flow_.reset(); // the diagram has dropped it too
-            follow_cases();
+            follow_cases(false);
             issues_dock_->hide(); // the findings may no longer be true
             issue_refs_.clear();
             issues_->clear();
@@ -134,10 +150,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         refresh_icons();
         equipment_->show_network(doc_.network());
         cases_->show_cases(doc_.study());
+        show_study_results(study_results_->study_id());
         update_actions();
     });
     cases_->show_cases(doc_.study());
     coordination_->set_study(doc_, nullptr, Document::Change::Network);
+    relays_->set_study(doc_, nullptr, Document::Change::Network);
     update_title();
     update_actions();
     update_shown();
@@ -149,14 +167,17 @@ MainWindow::~MainWindow() {
     doc_.disconnect(this);
     delete host_; // ends any script first
     delete assist_;
-    delete coordination_; // a field losing its focus could still report a change
+    delete runner_;
+    delete searcher_;
+    delete coordination_window_; // a field losing its focus could still report a change
+    delete flow_window_;
     delete split_;
     delete scene_;
 }
 
 void MainWindow::build_panels() {
     setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);
-    setCorner(Qt::BottomRightCorner, Qt::RightDockWidgetArea);
+    setCorner(Qt::BottomRightCorner, Qt::BottomDockWidgetArea); // tables with many columns need the width
     const auto dock = [this](const QString& title, const char* name, QWidget* content, Qt::DockWidgetArea area) {
         auto* d = new QDockWidget(title, this);
         d->setObjectName(name);
@@ -171,7 +192,13 @@ void MainWindow::build_panels() {
     connect(equipment_, &EquipmentList::opened, this, [this](Ref ref) { scene_->edit_properties(ref); });
 
     cases_ = new CaseList;
-    cases_dock_ = dock(tr("Cases"), "cases", cases_, Qt::LeftDockWidgetArea);
+    cases_dock_ = dock(tr("Studies"), "cases", cases_, Qt::LeftDockWidgetArea);
+    connect(cases_, &CaseList::selection_changed, this, [this] {
+        update_case_actions();
+        if (const int id = chosen_study(); id && id != study_results_->study_id()) show_study_results(id);
+        const auto ref = cases_->selected();
+        if (ref && ref->type == CaseRef::Type::Study && chosen_study() == 0 && ref->id != pair_cases_->study_id()) list_study(ref->id);
+    });
     connect(cases_, &CaseList::run_requested, this, [this](CaseRef ref) { run_case(ref); });
     connect(cases_, &CaseList::edit_requested, this, &MainWindow::edit_case);
     connect(cases_, &CaseList::duplicate_requested, this, &MainWindow::duplicate_case);
@@ -186,7 +213,8 @@ void MainWindow::build_panels() {
     properties_panel_ = new PropertiesPanel;
     fault_panel_ = new FaultPanel;
     inspector_ = new QTabWidget;
-    inspector_->setMinimumWidth(290);
+    inspector_->setMinimumWidth(310);
+    cases_->setMinimumWidth(210);
     inspector_->setDocumentMode(true);
     inspector_->addTab(properties_panel_, tr("Properties"));
     inspector_->addTab(fault_panel_, tr("Fault"));
@@ -194,7 +222,7 @@ void MainWindow::build_panels() {
     connect(properties_panel_, &PropertiesPanel::edit_requested, this, [this] { properties_->trigger(); });
     connect(fault_panel_, &FaultPanel::changed, this, [this] { run_fault(); });
     connect(fault_panel_, &FaultPanel::clear_requested, this, &MainWindow::clear_fault);
-    connect(fault_panel_, &FaultPanel::save_requested, this, &MainWindow::save_fault_case);
+    connect(fault_panel_, &FaultPanel::save_requested, this, &MainWindow::save_fault);
     connect(fault_panel_, &FaultPanel::summary_requested, this, &MainWindow::show_fault_levels);
 
     issues_ = new QListWidget;
@@ -223,34 +251,63 @@ void MainWindow::build_panels() {
         inspector_->setCurrentWidget(fault_panel_);
         run_fault();
     });
+    study_results_ = new StudyResultsPanel;
+    connect(study_results_, &StudyResultsPanel::run_requested, this, [this](CaseRef ref) {
+        cases_->select(ref);
+        flow_window_->statusBar()->showMessage(run_case(ref));
+    });
+    connect(study_results_, &StudyResultsPanel::accept_requested, this, &MainWindow::accept_results);
     results_ = new ResultsPanel;
     results_dock_ = dock(tr("Results"), "results", results_, Qt::BottomDockWidgetArea);
     splitDockWidget(issues_dock_, results_dock_, Qt::Horizontal);
     coordination_ = new CoordinationPanel;
-    coordination_dock_ = dock(tr("Coordination"), "coordination", coordination_, Qt::RightDockWidgetArea);
-    splitDockWidget(coordination_dock_, scripts_dock_, Qt::Horizontal);
     splitDockWidget(scripts_dock_, inspector_dock_, Qt::Horizontal);
-    connect(coordination_, &CoordinationPanel::edited, this, [this](const QString& what, const std::vector<protection::RelayGroup>& relays) {
+    relays_ = new RelaysPanel;
+    relays_dock_ = dock(tr("Relays"), "relays_dock", relays_, Qt::RightDockWidgetArea);
+    tabifyDockWidget(inspector_dock_, relays_dock_);
+    inspector_dock_->raise();
+    const auto change_relays = [this](const QString& what, const std::vector<protection::RelayGroup>& relays) {
         Study edited = doc_.study();
         edited.relay_groups = relays;
+        study::forget_missing_relays(edited);
         doc_.commit(what, std::move(edited), Document::Change::Relays);
+    };
+    connect(coordination_, &CoordinationPanel::edited, this, change_relays);
+    connect(relays_, &RelaysPanel::edited, this, change_relays);
+    connect(relays_, &RelaysPanel::chosen, this, [this](const RelayRef& ref) {
+        const auto* rg = find_number(doc_.study().relay_groups, ref.relay);
+        if (!rg) return;
+        show_equipment({rg->is_transformer ? Kind::Transformer2W : Kind::Line, rg->branch_id});
+        scene_->set_chosen_relay(ref.relay);
     });
-    connect(coordination_, &CoordinationPanel::branch_chosen, this, &MainWindow::show_equipment);
+    connect(relays_, &RelaysPanel::renamed, this, [this](const RelayRef& from, const RelayRef& to) {
+        coordination_->rename(from, to);
+        Study edited = doc_.study();
+        study::rename_element(edited, from.relay, from.element, to.element);
+        doc_.commit(tr("Rename"), std::move(edited), Document::Change::Relays);
+    });
+    connect(relays_, &RelaysPanel::notice, this, [this](const QString& text) { statusBar()->showMessage(text, 10000); });
+    connect(relays_, &RelaysPanel::added, this, [this](const RelayRef& ref) {
+        if (ref.part == RelayRef::Part::Overcurrent) coordination_->show_curve(ref, true);
+    });
+    connect(coordination_, &CoordinationPanel::chosen, relays_, &RelaysPanel::select);
+    connect(coordination_, &CoordinationPanel::settings_wanted, this, [this](const RelayRef& ref) {
+        relays_->select(ref);
+        relays_->open_settings(coordination_window_);
+    });
     connect(coordination_, &CoordinationPanel::damage_data_wanted, this, [this](const Ref& branch) {
         damage_tab_ = true;
         scene_->edit_properties(branch);
         damage_tab_ = false;
     });
-    connect(coordination_, &CoordinationPanel::fault_chosen, this, [this](const shortcircuit::FaultSpec& fault) {
-        fault_panel_->leave_case();
-        fault_panel_->set_bolted(fault.fault_type);
-        fault_panel_->set_location(doc_.network(), {Kind::Line, fault.target_line_id}, fault.line_location_pct);
-        run_fault();
-    });
-    for (QDockWidget* d : {issues_dock_, levels_dock_, scripts_dock_, output_dock_, results_dock_, coordination_dock_}) d->hide();
+    build_study_windows();
+    build_pair_panel();
+    for (StudyWindow* w : {coordination_window_, flow_window_}) w->restore_layout();
+    pair_cases_dock_->hide(); // until there are cases to show
+    for (QDockWidget* d : {issues_dock_, levels_dock_, scripts_dock_, output_dock_, results_dock_}) d->hide();
     resizeDocks({equipment_dock_, scripts_dock_, inspector_dock_}, {230, 520, 320}, Qt::Horizontal);
     resizeDocks({levels_dock_}, {230}, Qt::Vertical);
-    resizeDocks({equipment_dock_, cases_dock_}, {540, 240}, Qt::Vertical);
+    resizeDocks({equipment_dock_, cases_dock_}, {400, 380}, Qt::Vertical);
 
     showing_ = new QLabel;
     statusBar()->addPermanentWidget(showing_);
@@ -310,14 +367,15 @@ void MainWindow::build_actions() {
         if (ready_to_replace()) load_sample({benchmarks::create_ieee14_protection_benchmark(), {}, {}});
     });
     file->addSeparator();
-    bar->addAction(with_icon(add(file, tr("&Save"), QKeySequence::Save, [this] {
+    QAction* save_study = with_icon(add(file, tr("&Save"), QKeySequence::Save, [this] {
         // Saves what is being worked on: a script, or else the study.
         if (scripts_->current() && scripts_->isAncestorOf(QApplication::focusWidget())) {
             if (scripts_->save(scripts_->current())) statusBar()->showMessage(tr("Saved %1.").arg(scripts_->current()->title()), 3000);
         } else {
             save();
         }
-    }), "save"));
+    }), "save");
+    bar->addAction(save_study);
     add(file, tr("Save &As..."), QKeySequence("Ctrl+Shift+S"), [this] { save_as(); });
     with_icon(add(file, tr("&Export Diagram as PDF..."), {}, [this] { export_pdf(); }), "pdf");
     file->addSeparator();
@@ -334,6 +392,7 @@ void MainWindow::build_actions() {
     icons_.emplace_back(redo, "redo");
     bar->addSeparator();
     bar->addActions({undo, redo});
+    for (StudyWindow* w : {coordination_window_, flow_window_}) w->addActions({save_study, undo, redo}); // for their keys
     edit->addSeparator();
     copy_ = with_icon(add(edit, tr("&Copy"), QKeySequence::Copy, [this] { scene_->copy_selected(); }), "copy");
     with_icon(add(edit, tr("&Paste"), QKeySequence::Paste, [this] { scene_->paste(); }), "paste");
@@ -387,9 +446,13 @@ void MainWindow::build_actions() {
     connect(split_, &SplitView::split_changed, one, [this, one] { one->setEnabled(split_->is_split()); });
     view->addSeparator();
     QMenu* panels = view->addMenu(tr("&Panels"));
-    for (QDockWidget* d : {equipment_dock_, cases_dock_, inspector_dock_, scripts_dock_, output_dock_, results_dock_, coordination_dock_, issues_dock_, levels_dock_}) panels->addAction(d->toggleViewAction());
+    for (QDockWidget* d : {equipment_dock_, cases_dock_, inspector_dock_, relays_dock_, scripts_dock_, output_dock_, results_dock_, issues_dock_, levels_dock_}) panels->addAction(d->toggleViewAction());
     panels->addSeparator();
-    add(panels, tr("&Reset Layout"), {}, [this] { restoreState(default_layout_, kLayoutVersion); });
+    add(panels, tr("&Reset Layout"), {}, [this] {
+        restoreState(default_layout_, kLayoutVersion);
+        coordination_window_->reset_layout(*this);
+        flow_window_->reset_layout(*coordination_window_);
+    });
     QMenu* themes = view->addMenu(tr("T&heme"));
     auto* theme_group = new QActionGroup(this);
     for (const Theme& t : ThemeManager::instance().themes()) {
@@ -438,19 +501,48 @@ void MainWindow::build_actions() {
 
     bar->addSeparator();
     bar->addAction(with_icon(add(study, tr("&Check Model"), QKeySequence("F4"), [this] { check_model(); }), "check"));
-    bar->addAction(with_icon(add(study, tr("&Solve Power Flow"), QKeySequence("F5"), [this] { solve_power_flow(); }), "solve"));
+    bar->addAction(with_icon(add(study, tr("&Solve Power Flow"), QKeySequence("F5"), [this] { solve_power_flow(flow_to_solve()); }), "solve"));
     study->addSeparator();
     add_tool(study, Tool::Fault, tr("Place &Fault"), "F", "fault");
     bar->addAction(with_icon(add(study, tr("Fault &Levels at All Buses"), QKeySequence("F6"), [this] { show_fault_levels(); }), "summary"));
     bar->addAction(with_icon(add(study, tr("Relay C&oordination"), QKeySequence("F7"), [this] {
-        if (coordination_dock_->isVisible()) coordination_dock_->hide();
-        else show_coordination();
+        const auto& studies = doc_.study().cases.studies;
+        const auto first = std::find_if(studies.begin(), studies.end(), [](const auto& s) { return s.type == study::StudyType::Coordination; });
+        if (pair_cases_->study_id() == 0 && pair_cases_->relay_id() == 0 && first != studies.end()) list_study(first->id);
+        pair_cases_dock_->show();
+        show_window(coordination_window_);
     }), "coordination"));
+    bar->addAction(with_icon(add(study, tr("Power Flow Stud&ies"), QKeySequence("F8"), [this] {
+        const auto& studies = doc_.study().cases.studies;
+        const auto is_flow = [](const auto& s) { return s.type == study::StudyType::PowerFlow; };
+        const bool chosen = std::any_of(studies.begin(), studies.end(), [&](const auto& s) { return is_flow(s) && s.id == study_results_->study_id(); });
+        const auto first = std::find_if(studies.begin(), studies.end(), is_flow);
+        if (!chosen && first != studies.end()) show_study_results(first->id);
+        show_window(flow_window_);
+    }), "flow_study"));
+    study->addSeparator();
+    QAction* new_coordination = with_icon(add(study, tr("New &Coordination Study"), {}, [this] {
+        // Equipment selected on the diagram is where the user is working.
+        std::vector<study::StudyTerminal> terminals;
+        for (const Ref& ref : scene_->selected()) {
+            for (const auto& at : terminals_of(ref)) {
+                if (!study::relays_at(doc_.study(), at).empty()) terminals.push_back(at);
+            }
+        }
+        pick_relays(0, terminals);
+    }), "coordination");
+    QAction* new_flows = with_icon(add(study, tr("New Power Flow St&udy..."), {}, [this] { new_flow_study(); }), "solve");
+    new_contingency_ = with_icon(add(study, tr("New Contin&gency..."), {}, [this] { new_contingency(); }), "line");
+    add_outages_ = with_icon(add(study, tr("Add One Contingency per &Outage..."), {}, [this] { add_outages(); }), "add");
+    switch_service_ = with_icon(add(study, tr("Take &Out in Contingency"), {}, [this] { switch_service(); }), "clear");
     study->addSeparator();
     QAction* new_flow = with_icon(add(study, tr("&New Power Flow Case..."), {}, [this] { new_power_flow_case(); }), "solve");
-    save_fault_ = with_icon(add(study, tr("Save Fault as &Case..."), {}, [this] { save_fault_case(); }), "fault");
+    save_fault_ = with_icon(add(study, tr("Save Fault as &Case..."), {}, [this] { save_fault(); }), "fault");
     save_fault_->setToolTip(tr("Place a fault first, then save it as a case"));
-    cases_->set_new_actions({new_flow, save_fault_});
+    auto* between = new QAction(this);
+    between->setSeparator(true);
+    cases_->set_new_actions({new_coordination, new_flows, new_contingency_, add_outages_, between, new_flow, save_fault_});
+    cases_->set_more_actions({new_contingency_, add_outages_});
     study->addSeparator();
     with_icon(add(study, tr("Clear &Results"), {}, [this] {
         clear_fault();
@@ -474,12 +566,49 @@ void MainWindow::build_actions() {
     quantity->setFocusPolicy(Qt::ClickFocus);
     bar->addWidget(quantity);
     connect(quantity, &QComboBox::currentIndexChanged, this, [this](int i) { scene_->set_quantity(static_cast<FaultQuantity>(i)); });
+
+    // Below the toolbar rather than above the diagram, which can be too narrow to read it.
+    const auto message_row = [this](const QString& title, const char* name, QWidget* content) {
+        addToolBarBreak();
+        auto* row = new QToolBar(title);
+        row->setObjectName(name);
+        row->setMovable(false);
+        row->toggleViewAction()->setVisible(false);
+        row->addWidget(content);
+        addToolBar(row);
+        row->hide();
+        return row;
+    };
+    banner_row_ = message_row(tr("Contingency"), "contingency", banner_);
+    auto* picking = new QFrame;
+    picking->setObjectName("banner");
+    picking->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    picking_text_ = new QLabel;
+    picking_text_->setTextFormat(Qt::RichText);
+    picking_text_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    picking_done_ = new QPushButton(tr("Done"));
+    auto* every = new QPushButton(tr("Add All"));
+    auto* none = new QPushButton(tr("Remove All"));
+    auto* cancel = new QPushButton(tr("Cancel"));
+    auto* across = new QHBoxLayout(picking);
+    across->setContentsMargins(12, 6, 8, 6);
+    across->addWidget(picking_text_, 1);
+    for (QPushButton* b : {every, none, picking_done_, cancel}) across->addWidget(b);
+    picking_row_ = message_row(tr("Relays of a Study"), "picking", picking);
+    connect(every, &QPushButton::clicked, this, [this] { scene_->pick_all(true); });
+    connect(none, &QPushButton::clicked, this, [this] { scene_->pick_all(false); });
+    connect(picking_done_, &QPushButton::clicked, this, [this] { finish_picking(true); });
+    connect(cancel, &QPushButton::clicked, this, [this] { finish_picking(false); });
+    connect(scene_, &OneLineScene::picked_changed, this, &MainWindow::update_picking);
+    connect(scene_, &OneLineScene::picking_finished, this, &MainWindow::finish_picking);
 }
 
 void MainWindow::update_title() {
     const QString name = doc_.path().isEmpty() ? tr("Untitled") : QFileInfo(doc_.path()).completeBaseName();
     setWindowTitle(QString("%1[*] - Vale").arg(name));
     setWindowModified(doc_.modified());
+    coordination_window_->setWindowTitle(tr("Coordination Study - %1 - Vale").arg(name));
+    flow_window_->setWindowTitle(tr("Power Flow Study - %1 - Vale").arg(name));
 }
 
 void MainWindow::update_actions() {
@@ -500,6 +629,7 @@ void MainWindow::update_actions() {
     const bool one_branch = refs.size() == 1 && branch;
     coordination_->set_branch(one_branch ? std::optional(refs.front()) : std::nullopt);
     properties_panel_->show_selection(net, refs);
+    update_case_actions();
     equipment_->set_selected(refs);
     counts_->setText(tr("%1 buses, %2 lines, %3 transformers")
                          .arg(net.buses().size())
@@ -507,7 +637,7 @@ void MainWindow::update_actions() {
                          .arg(net.transformers_2w().size() + net.transformers_3w().size()));
 }
 
-void MainWindow::show_context_menu(const QPoint& global) {
+void MainWindow::show_context_menu(const QPoint& global, const std::optional<study::StudyTerminal>& relay) {
     QMenu menu(this);
     if (scene_->selected().empty()) {
         for (QAction* a : tool_group_->actions()) {
@@ -521,13 +651,39 @@ void MainWindow::show_context_menu(const QPoint& global) {
         if (unbend_->isEnabled()) menu.addAction(unbend_);
         if (copy_->isEnabled()) menu.addAction(copy_);
         menu.addAction(delete_);
+        if (switch_service_->isEnabled()) {
+            menu.addSeparator();
+            menu.addAction(switch_service_);
+        }
         const auto refs = scene_->selected();
         if (refs.size() == 1 && (refs.front().kind == Kind::Line || refs.front().kind == Kind::Transformer2W)) {
             menu.addSeparator();
-            menu.addAction(tr("Show Relays"), this, [this, ref = refs.front()] {
-                show_coordination();
-                coordination_->set_branch(ref);
-            });
+            const Ref branch = refs.front();
+            const auto name = [](const std::string& text) { return QString::fromStdString(text).replace("&", "&&"); };
+            const int in_tree = pair_cases_->study_id();
+            const auto* open = find_number(doc_.study().cases.studies, in_tree);
+            for (const auto& at : terminals_of(branch)) {
+                if (relay && at != *relay) continue;
+                const auto ids = study::relays_at(doc_.study(), at);
+                for (const int id : ids) {
+                    const auto* rg = find_number(doc_.study().relay_groups, id);
+                    menu.addAction(tr("Settings and Pairs of %1").arg(name(rg->name)), this, [this, id] { open_relay(id); });
+                    menu.addAction(tr("Breaker of %1...").arg(name(rg->name)), this, [this, id] { edit_breaker(id); });
+                }
+                if (ids.empty()) {
+                    menu.addAction(tr("Add Relay to %1").arg(name(terminal_text(doc_.study(), at).toStdString())), this, [this, at] {
+                        relays_->add_relay(at.branch, at.at_from);
+                        open_relay(relays_->selected()->relay);
+                    });
+                } else if (relay && open) {
+                    const bool in = std::find(open->terminals.begin(), open->terminals.end(), at) != open->terminals.end();
+                    if (in) menu.addAction(tr("Remove from \"%1\"").arg(name(open->name)), this, [this, in_tree, at] { remove_terminal(in_tree, at); });
+                    else menu.addAction(tr("Add to \"%1\"").arg(name(open->name)), this, [this, in_tree, at] { add_terminals(in_tree, {at}); });
+                }
+            }
+            menu.addSeparator();
+            menu.addAction(tr("New Coordination Study Here"), this, [this, branch] { pick_relays(0, terminals_of(branch)); });
+            if (open && !relay) menu.addAction(tr("Add Both Ends to \"%1\"").arg(name(open->name)), this, [this, in_tree, branch] { add_terminals(in_tree, terminals_of(branch)); });
         }
     }
     menu.exec(global);
@@ -619,6 +775,10 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         if (!t->path().isEmpty()) open << t->path();
     }
     QSettings().setValue("open_scripts", open);
+    for (StudyWindow* w : {coordination_window_, flow_window_}) {
+        w->save_layout();
+        w->hide(); // the program ends with its last window
+    }
     event->accept();
 }
 
@@ -684,7 +844,7 @@ bool MainWindow::show_issues(const std::vector<edit::Issue>& found) {
 }
 
 void MainWindow::check_model() {
-    const auto found = edit::check(doc_.network());
+    const auto found = edit::check(network());
     show_issues(found);
     if (found.empty()) statusBar()->showMessage(tr("No problems found."), 5000);
 }
@@ -710,38 +870,48 @@ QString MainWindow::run_fault() {
     shown_flow_.reset();
     if (solved.result) {
         fault_panel_->show_result(net, &*solved.result);
-        scene_->set_fault(std::move(solved.result), fault.outages);
+        scene_->set_fault(std::move(solved.result), &fault);
         statusBar()->showMessage(tr("Currents are those leaving each bus."));
     } else {
         QString why = QString::fromStdString(solved.problem);
         if (!solved.issues.empty()) why += tr(" See the list below the diagram.");
         scene_->set_results(std::nullopt);
-        scene_->set_fault(std::nullopt, fault.outages);
+        scene_->set_fault(std::nullopt, &fault);
         fault_panel_->show_result(net, nullptr, why);
     }
     update_shown();
     return QString::fromStdString(solved.problem);
 }
 
-void MainWindow::show_coordination() {
-    const bool was_open = coordination_dock_->isVisible();
-    coordination_dock_->show();
-    coordination_dock_->raise();
-    if (was_open) return;
-    // A panel that was hidden comes back as narrow as it can be, or pushes others out of the window. Give this one about half.
-    QTimer::singleShot(0, this, [this] {
-        if (coordination_dock_->isFloating()) return;
-        const int wide = std::clamp(coordination_dock_->width(), width() / 2, width() * 6 / 10);
-        resizeDocks({coordination_dock_, inspector_dock_}, {wide, 330}, Qt::Horizontal);
-    });
+void MainWindow::build_study_windows() {
+    coordination_window_ = new StudyWindow("coordination_window", {1280, 900});
+    coordination_window_->setCentralWidget(coordination_);
+    flow_window_ = new StudyWindow("flow_window", {1000, 480});
+    flow_window_->setCentralWidget(study_results_);
+}
+
+void MainWindow::show_window(StudyWindow* window) {
+    window->present(!host_->running()); // a script leaves the focus where the user is typing
+}
+
+QWidget* MainWindow::front() {
+    for (StudyWindow* w : {coordination_window_, flow_window_}) {
+        if (w->isActiveWindow()) return w;
+    }
+    return this;
+}
+
+void MainWindow::tell(const QString& text) {
+    statusBar()->showMessage(text);
+    coordination_window_->statusBar()->showMessage(text);
 }
 
 void MainWindow::show_fault_levels() {
-    if (!show_issues(edit::check_fault_data(doc_.network(), true))) {
+    if (!show_issues(edit::check_fault_data(network(), true))) {
         statusBar()->showMessage(tr("Fix the problems listed below, then try again."));
         return;
     }
-    fault_levels_->calculate(doc_.network());
+    fault_levels_->calculate(network());
     levels_dock_->show();
     levels_dock_->raise();
 }
@@ -771,152 +941,10 @@ QString MainWindow::solve_power_flow(const study::PowerFlowCase& c, bool quiet) 
                                  .arg(solved.result->iterations)
                                  .arg(solved.result->total_load_mw, 0, 'f', 1)
                                  .arg(solved.result->total_loss_mw, 0, 'f', 2));
-    scene_->set_results(std::move(solved.result), c.outages);
+    scene_->set_results(std::move(solved.result), &c);
     shown_flow_ = c;
     update_shown();
     return {};
-}
-
-// ---------------------------------------------------------------------------
-// Cases
-// ---------------------------------------------------------------------------
-
-QString MainWindow::run_case(CaseRef ref, bool quiet) {
-    const auto& cases = doc_.study().cases;
-    if (ref.type == CaseRef::Type::PowerFlow) {
-        if (const auto* c = find_case(cases.power_flow, ref.id)) return solve_power_flow(*c, quiet);
-    } else if (const auto* c = find_case(cases.fault, ref.id)) {
-        return show_fault_case(*c);
-    }
-    return tr("There is no such case.");
-}
-
-QString MainWindow::show_fault_case(const study::FaultCase& c) {
-    fault_panel_->load(doc_.network(), c);
-    inspector_->setCurrentWidget(fault_panel_);
-    return run_fault();
-}
-
-void MainWindow::new_power_flow_case() {
-    Study edited = doc_.study();
-    study::PowerFlowCase c;
-    c.id = next_id(edited.cases.power_flow);
-    c.name = free_name(edited.cases.power_flow, tr("Power flow").toStdString());
-    if (CaseDialog(edited, c, this).exec() != QDialog::Accepted) return;
-    edited.cases.power_flow.push_back(c);
-    doc_.commit(tr("Add Case"), std::move(edited), Document::Change::Cases);
-    cases_dock_->show();
-    cases_->select({CaseRef::Type::PowerFlow, c.id});
-    statusBar()->showMessage(tr("Double-click a case to run it."));
-}
-
-void MainWindow::save_fault_case() {
-    if (!fault_panel_->has_location()) return;
-    Study edited = doc_.study();
-    auto c = fault_panel_->fault();
-    if (auto* saved = find_case(edited.cases.fault, c.id)) {
-        if (*saved == c) return;
-        *saved = c;
-        doc_.commit(tr("Change Case"), std::move(edited), Document::Change::Cases);
-        return;
-    }
-    c.id = next_id(edited.cases.fault);
-    c.name = free_name(edited.cases.fault, fault_text(edited.network, c).toStdString());
-    if (CaseDialog(edited, c, this).exec() != QDialog::Accepted) return;
-    edited.cases.fault.push_back(c);
-    doc_.commit(tr("Add Case"), std::move(edited), Document::Change::Cases);
-    cases_dock_->show();
-    const CaseRef ref{CaseRef::Type::Fault, c.id};
-    cases_->select(ref);
-    run_case(ref);
-}
-
-void MainWindow::edit_case(CaseRef ref) {
-    Study edited = doc_.study();
-    const bool changed = with_cases(edited.cases, ref.type, [&](auto& all) {
-        auto* saved = find_case(all, ref.id);
-        if (!saved) return false;
-        auto draft = *saved;
-        if (CaseDialog(edited, draft, this).exec() != QDialog::Accepted || draft == *saved) return false;
-        *saved = draft;
-        return true;
-    });
-    if (!changed) return;
-    const bool on_screen = ref.type == CaseRef::Type::PowerFlow && shown_flow_ && shown_flow_->id == ref.id;
-    doc_.commit(tr("Change Case"), std::move(edited), Document::Change::Cases);
-    if (on_screen && !shown_flow_) run_case(ref); // its result was dropped
-}
-
-void MainWindow::duplicate_case(CaseRef ref) {
-    Study edited = doc_.study();
-    const int id = with_cases(edited.cases, ref.type, [&](auto& all) {
-        const auto* saved = find_case(all, ref.id);
-        if (!saved) return 0;
-        auto copy = *saved;
-        copy.id = next_id(all);
-        copy.name = free_name(all, tr("%1 copy").arg(QString::fromStdString(copy.name)).toStdString());
-        all.push_back(copy);
-        return copy.id;
-    });
-    if (id == 0) return;
-    doc_.commit(tr("Duplicate Case"), std::move(edited), Document::Change::Cases);
-    cases_->select({ref.type, id});
-}
-
-void MainWindow::delete_case(CaseRef ref) {
-    Study edited = doc_.study();
-    const auto erased = with_cases(edited.cases, ref.type, [&](auto& all) {
-        return std::erase_if(all, [&](const auto& c) { return c.id == ref.id; });
-    });
-    if (erased == 0) return;
-    doc_.commit(tr("Delete Case"), std::move(edited), Document::Change::Cases);
-}
-
-void MainWindow::follow_cases() {
-    const auto& cases = doc_.study().cases;
-    if (const auto& loaded = fault_panel_->loaded(); loaded.id != 0) {
-        const auto* saved = find_case(cases.fault, loaded.id);
-        if (!saved) {
-            clear_fault();
-        } else if (*saved != loaded) {
-            fault_panel_->load(doc_.network(), *saved);
-            run_fault();
-        }
-    }
-    if (shown_flow_ && shown_flow_->id != 0) {
-        const auto* saved = find_case(cases.power_flow, shown_flow_->id);
-        if (saved) shown_flow_->name = saved->name;
-        if (!saved || *saved != *shown_flow_) {
-            shown_flow_.reset();
-            scene_->set_results(std::nullopt);
-        }
-    }
-    update_shown();
-}
-
-void MainWindow::update_shown() {
-    std::optional<CaseRef> shown;
-    bool changed = false;
-    QString name;
-    QString conditions;
-    if (fault_panel_->has_location()) {
-        const auto& c = fault_panel_->loaded();
-        changed = fault_panel_->case_changed();
-        if (c.id != 0) {
-            shown = {CaseRef::Type::Fault, c.id};
-            name = QString::fromStdString(c.name);
-        }
-        conditions = conditions_text(doc_.network(), fault_panel_->fault());
-    } else if (shown_flow_) {
-        if (shown_flow_->id != 0) shown = {CaseRef::Type::PowerFlow, shown_flow_->id};
-        name = QString::fromStdString(shown_flow_->name);
-        conditions = conditions_text(doc_.network(), *shown_flow_);
-    }
-    cases_->set_shown(shown, changed);
-    coordination_->set_fault(scene_->fault());
-    save_fault_->setEnabled(fault_panel_->has_location());
-    if (changed) name += tr(" (changed)");
-    showing_->setText(name.isEmpty() ? conditions : conditions.isEmpty() ? tr("Case: %1").arg(name) : tr("Case: %1. %2").arg(name, conditions));
 }
 
 // ---------------------------------------------------------------------------
@@ -1119,7 +1147,7 @@ QJsonObject MainWindow::answer_script(const QJsonObject& request) {
         const Study& now = doc_.study();
         Study edited = io::JsonModelIO::from_json_string(request["study"].toString().toStdString());
         edited.warnings = now.warnings;
-        const bool same_cases = edited.cases.power_flow == now.cases.power_flow && edited.cases.fault == now.cases.fault;
+        const bool same_cases = edited.cases == now.cases;
         const bool same_network = io::JsonModelIO::to_json_string(edited.network) == io::JsonModelIO::to_json_string(now.network);
         const bool same_relays = io::JsonModelIO::to_json_string({}, edited.relay_groups) == io::JsonModelIO::to_json_string({}, now.relay_groups);
         if (!same_network || !same_relays || !same_cases) {
@@ -1184,25 +1212,35 @@ QJsonObject MainWindow::answer_script(const QJsonObject& request) {
     if (what == "show relay") {
         const QString part = request["part"].toString();
         const bool curve = part == "oc_elements", zone = part == "distance_zones"; // the panel has no rows for other elements
-        show_coordination();
-        coordination_->show_element({request["relay"].toInt(), curve ? RelayRef::Part::Overcurrent : zone ? RelayRef::Part::Zone : RelayRef::Part::Relay,
-                                     curve || zone ? request["element"].toString().toStdString() : std::string()});
+        const RelayRef ref{request["relay"].toInt(), curve ? RelayRef::Part::Overcurrent : zone ? RelayRef::Part::Zone : RelayRef::Part::Relay,
+                           curve || zone ? request["element"].toString().toStdString() : std::string()};
+        open_relay(ref.relay);
+        relays_->select(ref);
+        if (!curve && !zone) return {};
+        show_window(coordination_window_);
+        coordination_->show_element(ref);
         return {};
     }
     if (what == "show curves") {
         std::vector<RelayRef> curves;
         for (const QJsonValue& v : request["curves"].toArray()) curves.push_back({v[0].toInt(), RelayRef::Part::Overcurrent, v[1].toString().toStdString()});
         const auto damage = refs();
-        show_coordination();
+        show_window(coordination_window_);
         coordination_->show_curves(curves, {damage.begin(), damage.end()});
         return {};
     }
     // Showing a result can bring the list of warnings to the front. Put the output back.
     const bool output_was_shown = output_dock_->isVisible();
     if (what == "show case") {
-        const auto type = request["kind"].toString() == "fault_case" ? CaseRef::Type::Fault : CaseRef::Type::PowerFlow;
+        const QString kind = request["kind"].toString();
+        const auto type = kind == "fault_case"          ? CaseRef::Type::Fault
+                          : kind == "case_study"        ? CaseRef::Type::Study
+                          : kind == "contingency"       ? CaseRef::Type::Contingency
+                          : kind == "pair_case"         ? CaseRef::Type::PairCase
+                                                        : CaseRef::Type::PowerFlow;
         require(run_case({type, request["case"].toInt()}, true));
     } else if (what == "show") {
+        if (conditions()) open_contingency(0);
         const auto cases = io::JsonModelIO::cases_from_json_string(
             QJsonDocument(request["case"].toObject()).toJson(QJsonDocument::Compact).toStdString());
         if (!cases.fault.empty()) require(show_fault_case(cases.fault.front()));

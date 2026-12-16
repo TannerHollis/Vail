@@ -90,6 +90,10 @@ public:
     [[nodiscard]] bool has_location() const { return location_.has_value(); }
     [[nodiscard]] Ref location() const { return location_.value_or(Ref{}); }
 
+    /// From now on every fault has these conditions; null for the base model. With a pair open, `pair` is its name and
+    /// the fault can be added to it.
+    void set_conditions(const study::Case* conditions, const QString& pair);
+
     /// Show a saved case, with its conditions.
     void load(const NetworkModel& net, const study::FaultCase& saved);
     /// Drop the saved case and its conditions, keeping what the panel itself shows.
@@ -122,6 +126,8 @@ private:
 
     std::optional<Ref> location_;
     study::FaultCase base_;
+    study::FaultCase blank_; // what a new fault starts from: the conditions now open
+    QString pair_;           // its name, if one is open
     QString conditions_; // of base_, in words
     QFormLayout* form_;
     QLabel* location_label_;

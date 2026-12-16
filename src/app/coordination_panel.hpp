@@ -1,43 +1,30 @@
 #pragma once
 
-#include "curve_plot.hpp"
-#include "document.hpp"
 #include "reach_plot.hpp"
+#include "relay_view.hpp"
 
-#include <vale/protection/stepped_event.hpp>
+#include <vale/study/pairs.hpp>
 
-#include <QWidget>
-
-#include <functional>
 #include <map>
-#include <memory>
-#include <optional>
 #include <set>
-#include <vector>
 
-class QCheckBox;
 class QComboBox;
-class QDoubleSpinBox;
-class QFormLayout;
 class QLabel;
 class QMenu;
-class QPushButton;
-class QScrollArea;
-class QTableWidget;
 class QStackedWidget;
 class QTabBar;
+class QTableWidget;
 class QToolButton;
-class QTreeWidget;
-class QTreeWidgetItem;
 
 namespace vale::app {
 
 /// What a curve is called in lists.
 [[nodiscard]] QString curve_name(protection::TCCCurveType type);
 
-/// Relays of the study: their settings, curves, reach and how they work together. It changes nothing itself:
-/// edited() hands the new relays to the window.
-class CoordinationPanel : public QWidget {
+/// The charts of the coordination window: time-current curves, reach, and what operates in the fault on screen. Settings
+/// change by dragging a curve, or in the relay list of the main window. It changes nothing itself: edited() hands the new
+/// relays to the window.
+class CoordinationPanel : public RelayView {
     Q_OBJECT
 
 public:
@@ -48,10 +35,9 @@ public:
     /// Null when there is no fault on screen.
     void set_fault(const shortcircuit::FaultResult* fault);
     /// The line or transformer selected on the diagram, if any.
-    void set_branch(const std::optional<Ref>& branch);
+    void set_branch(const std::optional<Ref>& branch) { branch_ = branch; }
 
     void select(const RelayRef& ref);
-    [[nodiscard]] const std::optional<RelayRef>& selected() const { return selected_; }
     /// Draw a curve, or stop drawing it.
     void show_curve(const RelayRef& ref, bool on);
     /// Draw these curves and damage curves, and no others.
@@ -63,91 +49,56 @@ public:
     /// Select an element and open the page that shows it.
     void show_element(const RelayRef& ref);
     void show_page(int page) const;
-    void add_relay(Ref branch, bool at_from);
-    void add_element(RelayRef::Part part);
-    void delete_selected();
-    void check_pairs();
+    /// Draw the two elements of a check and no others. For any element of a relay, its overcurrents that work for faults to
+    /// ground or between phases.
+    void show_check(const study::PairKey& key, const study::ElementPair& check, bool to_ground);
+    /// An element goes by another name from now on.
+    void rename(const RelayRef& from, const RelayRef& to);
 
 signals:
     void edited(const QString& what, const std::vector<vale::protection::RelayGroup>& relays);
-    void branch_chosen(vale::edit::Ref branch);
-    void fault_chosen(const vale::shortcircuit::FaultSpec& fault);
+    /// The user selected an element on a chart, or wants to see its settings.
+    void chosen(const vale::app::RelayRef& ref);
+    void settings_wanted(const vale::app::RelayRef& ref);
     /// The user wants to enter what the damage curve of this branch needs.
     void damage_data_wanted(vale::edit::Ref branch);
 
 private:
-    using Number = std::function<Real&()>;
+    struct Check {
+        study::PairKey key;
+        study::ElementPair check;
+    };
 
-    [[nodiscard]] const protection::RelayGroup* relay(int id) const;
-    [[nodiscard]] const Bus* bus_of(const protection::RelayGroup& relay) const;
-    [[nodiscard]] QString place_text(const protection::RelayGroup& relay) const;
-    [[nodiscard]] bool exists(const RelayRef& ref) const;
-    [[nodiscard]] const protection::RelayGroupEvaluation* seen(int id) const;
-    [[nodiscard]] QString label_of(const RelayRef& ref) const;
-
-    void fill_tree();
-    void update_times();
     void update_icons();
     void fill_voltages();
-    void fill_add_menu();
+    void fill_whose();
+    void fill_curves_menu();
     void update_plots();
     void update_reach();
+    /// Both zones of the check on screen, as seen from the backup.
+    void reach_of_check(ReachPlot::Contents& c, QStringList& note);
+    void add_zones(ReachPlot::Contents& c, const protection::RelayGroup& rg, const std::string& only, Complex offset, Real scale, int slot, QStringList& operating);
     void update_order();
     void update_fault_table();
-    void fill_pairs();
-    void follow_selection(bool from_tree);
-
-    void build_form();
-    void refresh_form();
-    [[nodiscard]] bool& in_use(); // of the selected relay or element
-    [[nodiscard]] QString form_shape() const; // the rows of the form depend on this
-    void relay_form(QFormLayout* form);
-    void overcurrent_form(QFormLayout* form);
-    void zone_form(QFormLayout* form);
-    void update_note();
-    void number(QFormLayout* form, const QString& label, const QString& unit, const Number& value, Real lowest, const QString& tip = {});
-    void choice(QFormLayout* form, const QString& label, const std::vector<std::pair<QString, int>>& options,
-                const std::function<int()>& get, const std::function<void(int)>& set);
-    void check(QFormLayout* form, const QString& label, const std::function<bool&()>& value);
-    void name(QFormLayout* form, const std::function<std::string&()>& value);
-    /// Hand over the draft as one change.
-    void commit(const QString& what);
-    [[nodiscard]] protection::OvercurrentElement& oc();
-    [[nodiscard]] protection::DistanceZone& zone();
+    [[nodiscard]] Real margin_of(const study::PairKey& key) const;
+    /// Positive-sequence impedance of a relay's line or transformer, in ohms at its voltage.
+    [[nodiscard]] std::optional<Complex> branch_ohms(const protection::RelayGroup& rg) const;
+    [[nodiscard]] bool has_zone(const Check& c) const;
 
     void copy_picture() const;
     void save_picture();
     void draw_page(QPainter& p, const QRectF& area) const;
 
-    std::shared_ptr<const Study> study_;
-    int opened_{-1}; // which study it is; see Document::opened()
-    bool has_fault_{false};
-    std::vector<protection::RelayGroupEvaluation> seen_;
     std::optional<Ref> branch_;
-    std::optional<RelayRef> selected_;
+    std::optional<Check> check_; // on screen
+    bool both_{false};           // the reach page shows the two zones of that check rather than one relay
     std::map<RelayRef, int> shown_; // curves on the chart, with their color slots
     std::map<Ref, protection::DamageCurve> damage_;       // of every branch with the data for one, without the system's impedance
     std::map<Ref, protection::DamageCurve> damage_exact_; // of those on the chart, as they take fault solutions
     std::map<Ref, Real> damage_amps_;               // in the fault on screen
     std::set<Ref> damage_shown_;
     std::set<RelayRef> zones_hidden_;
-    std::vector<protection::PairCheck> pairs_;
 
-    protection::RelayGroup draft_; // the selected relay, as the form edits it
-    std::vector<std::function<void()>> refresh_;
-    QString shape_;
-    bool quiet_{false};
-
-    QTreeWidget* tree_;
-    std::map<RelayRef, QTreeWidgetItem*> rows_;
-    std::map<Ref, QTreeWidgetItem*> damage_rows_;
-    QToolButton* add_;
-    QMenu* add_menu_;
-    QToolButton* delete_;
-    QLabel* title_;
-    QCheckBox* in_use_;
-    QLabel* note_;
-    QScrollArea* form_area_;
     QTabBar* tabs_;
     QStackedWidget* pages_;
     CurvePlot* curves_;
@@ -156,10 +107,10 @@ private:
     QLabel* reach_note_;
     QTableWidget* fault_table_;
     QLabel* fault_note_;
-    QDoubleSpinBox* margin_;
-    QLabel* pairs_note_;
-    QTableWidget* pairs_table_;
+    QToolButton* pick_;
+    QMenu* pick_menu_;
     QComboBox* voltage_;
+    QComboBox* whose_;
     QToolButton* fit_;
     QToolButton* cursors_;
     QToolButton* copy_;

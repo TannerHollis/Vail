@@ -43,22 +43,6 @@ std::optional<double> parse(const QString& text) {
 
 constexpr int kLabels = 150; // width of the labels, the same on every page
 
-/// The end of a dialog: what is wrong, if anything, and the buttons.
-QFrame* foot(QDialog* dialog, QLabel* problem) {
-    auto* frame = new QFrame;
-    frame->setObjectName("foot");
-    auto* row = new QHBoxLayout(frame);
-    row->setContentsMargins(16, 10, 16, 10);
-    problem->setWordWrap(true);
-    problem->setProperty("role", "problem");
-    row->addWidget(problem, 1);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
-    QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-    row->addWidget(buttons);
-    return frame;
-}
-
 QString quantity(const NumberField& field, const QString& unit) { return QString("%1 %2").arg(field.value(), 0, 'g', 6).arg(unit); }
 
 } // namespace
@@ -535,7 +519,7 @@ void EquipmentDialog::build_line(TransmissionLine& line) {
     form_section(d, tr("Temperature"));
     number(d, tr("Before the fault"), line.conductor_start_c, "°C");
     number(d, tr("Highest allowed"), line.conductor_limit_c, "°C");
-    note(d, tr("Optional. With a size and both temperatures, the Coordination panel can show how long the conductor withstands a fault."));
+    note(d, tr("Optional. With a size and both temperatures, the coordination window can show how long the conductor withstands a fault."));
     checks_.push_back([&line]() -> QString {
         if (line.conductor_kcmil < 0.0) return tr("The conductor size cannot be negative.");
         if (line.conductor_kcmil > 0.0 && line.conductor_limit_c <= line.conductor_start_c) {
@@ -633,7 +617,7 @@ void EquipmentDialog::build_transformer2(Transformer2W& x) {
     auto* d = add_tab(tr("Damage Curve"));
     number(d, tr("Self-cooled rating"), x.self_cooled_mva, "MVA");
     check(d, tr("Through faults are frequent, so mechanical\ndamage counts"), x.frequent_faults);
-    note(d, tr("Optional. With a rating, the Coordination panel can show how long the transformer withstands a fault. "
+    note(d, tr("Optional. With a rating, the coordination window can show how long the transformer withstands a fault. "
                               "The curve is for liquid-immersed three-phase transformers. Above 30 MVA mechanical damage always counts, up to 0.5 MVA never."));
 
     checks_.push_back([&x]() -> QString {

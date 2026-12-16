@@ -9,11 +9,26 @@ namespace vale::study {
 
 [[nodiscard]] inline bool can_be_out(Kind kind) { return kind != Kind::Bus; }
 
-/// A copy of the network with a case's outages and scales applied. Throws std::runtime_error for an outage that is not there.
+/// The numbers a case can set on this kind of equipment.
+[[nodiscard]] std::vector<Setting::What> settable(Kind kind);
+
+/// Its name, or such as "Line 3" without one.
+[[nodiscard]] std::string name_of(const NetworkModel& net, Ref ref);
+
+/// The value in the network, or nothing if the equipment is not there or has no such number.
+[[nodiscard]] std::optional<Real> value_of(const NetworkModel& net, Ref on, Setting::What what);
+
+/// Whether the equipment is there and in service. A bus always is.
+[[nodiscard]] bool in_service(const NetworkModel& net, Ref ref);
+
+/// The first thing that cannot be right about the conditions of a case, as a sentence, or nothing.
+[[nodiscard]] std::optional<std::string> conditions_problem(const NetworkModel& net, const Case& conditions);
+
+/// A copy of the network with a case's changes applied. Throws std::runtime_error if conditions_problem() finds one.
 [[nodiscard]] NetworkModel with_conditions(const NetworkModel& net, const Case& conditions);
 
-[[nodiscard]] powerflow::PowerFlowOptions options_of(const PowerFlowCase& c);
-[[nodiscard]] shortcircuit::FaultSpec spec_of(const FaultCase& c);
+[[nodiscard]] powerflow::PowerFlowOptions options_of(const FlowSetup& c);
+[[nodiscard]] shortcircuit::FaultSpec spec_of(const FaultSetup& c);
 
 /// Whether a fault type involves the ground, and so needs zero-sequence data.
 [[nodiscard]] bool to_ground(shortcircuit::FaultType type);
@@ -30,5 +45,13 @@ struct Outcome {
 /// A power flow that does not converge is still a result.
 [[nodiscard]] Outcome<powerflow::PowerFlowResult> run(const NetworkModel& net, const PowerFlowCase& c);
 [[nodiscard]] Outcome<shortcircuit::FaultResult> run(const NetworkModel& net, const FaultCase& c);
+
+/// The same on a network that has the conditions already.
+[[nodiscard]] Outcome<powerflow::PowerFlowResult> solve(NetworkModel net, const FlowSetup& setup);
+[[nodiscard]] Outcome<shortcircuit::FaultResult> solve(const NetworkModel& net, const FaultSetup& setup);
+
+/// A contingency or a pair's case as one that can be run by itself, with the same number and name.
+[[nodiscard]] PowerFlowCase as_case(const CaseStudy& study, const Contingency& contingency);
+[[nodiscard]] FaultCase as_case(const PairCase& of_pair);
 
 } // namespace vale::study

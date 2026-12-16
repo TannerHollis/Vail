@@ -35,4 +35,6 @@ void run_coordination_tests();
 void run_study_file_tests();
 void run_edit_tests();
 void run_case_tests();
+void run_study_tests();
+void run_pair_tests();
 } // namespace vale::tests

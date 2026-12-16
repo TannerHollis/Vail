@@ -62,6 +62,7 @@ enum class PolarizationMethod : std::uint8_t {
 };
 
 /// Current Transformer (CT) and Voltage Transformer (VT) configuration on a branch terminal.
+/// The CT and VT ratio of one relay element. Elements at the same breaker may have different ones.
 struct InstrumentTransformers {
     Real ct_primary_amps{600.0};
     Real ct_secondary_amps{5.0};
@@ -71,6 +72,9 @@ struct InstrumentTransformers {
     [[nodiscard]] Real ct_ratio() const noexcept {
         return (ct_secondary_amps > 0.0) ? (ct_primary_amps / ct_secondary_amps) : 1.0;
     }
+
+    /// Whether both ratios have been entered.
+    [[nodiscard]] bool known() const noexcept { return ct_ratio() > 0.0 && vt_ratio() > 0.0; }
 
     [[nodiscard]] Real vt_ratio() const noexcept {
         return (vt_secondary_v_ll > 0.0) ? ((vt_primary_kv_ll * 1000.0) / vt_secondary_v_ll) : 1.0;
@@ -86,6 +90,7 @@ struct InstrumentTransformers {
 /// Overcurrent Element (50 / 51 / 50N / 51N / 50Q / 51Q / 67 / 67N / 67Q)
 struct OvercurrentElement {
     std::string id{"51P"};
+    InstrumentTransformers transformers{};
     OCQuantity quantity{OCQuantity::PhaseMaxABC};
     TCCCurveType curve{TCCCurveType::IEEE_VeryInverse_U2};
 
@@ -113,6 +118,8 @@ struct OvercurrentElement {
     // Custom tabular points: pairs of (Multiple_of_Pickup M, Time_sec)
     std::vector<std::pair<Real, Real>> tabular_points;
     bool enabled{true};
+    std::string enabled_by; // it only works while this zone or overcurrent element of the same relay picks up; empty for always
+    bool trips{true};       // false: it picks up for other elements, pilot schemes and the trip equation, without a time of its own
 
     /// Evaluate operating time in seconds for a given multiple of pickup M = I / I_pickup.
     /// Returns std::nullopt if M < 1.0.
@@ -132,6 +139,7 @@ enum class DistanceLoopType : std::uint8_t {
 /// Distance Protection Zone (Zone 1, Zone 2, Zone 3, Zone 4 Reverse, etc.)
 struct DistanceZone {
     std::string id{"Z1P"};
+    InstrumentTransformers transformers{};
     int zone_number{1};
     DistanceLoopType loop_type{DistanceLoopType::Phase21P};
     DistanceZoneShape shape{DistanceZoneShape::Mho};
@@ -143,6 +151,9 @@ struct DistanceZone {
     Real reverse_offset_ohms{0.0};   // For Zone 3 offset Mho
     Real delay_sec{0.0};             // Intentional zone timer delay (e.g. Z1 = 0.0s, Z2 = 0.30s, Z3 = 0.80s)
     bool in_primary_ohms{true};
+    // Least current in the faulted phases, percent of the CT rating. With less, the impedance is not reliable and relays
+    // block the zone.
+    Real min_current_pct{10.0};
 
     // Positive-sequence memory polarization factor (0.0 = self-polarized, 0.8 = 80% pre-fault memory V1)
     Real memory_polarization_factor{0.5};
@@ -162,6 +173,8 @@ struct DistanceZone {
     Real min_load_impedance_ohms{50.0};
     Real max_load_angle_deg{30.0};
     bool enabled{true};
+    std::string enabled_by; // as for overcurrent elements
+    bool trips{true};
 
     /// Check if an apparent impedance Z_app (in same Ohms base as reach_ohms) is inside this zone,
     /// accounting for dynamic Mho expansion when memory polarization voltage V_pol is provided.
@@ -174,6 +187,7 @@ struct DistanceZone {
 /// Line Current Differential (87L Alpha-Plane) & Percentage Differential (87T) Element
 struct DifferentialElement {
     std::string id{"87L"};
+    InstrumentTransformers transformers{};
     bool is_alpha_plane{true};
     int remote_relay_group_id{-1};
 
@@ -221,7 +235,6 @@ struct RelayGroup {
     bool is_transformer{false};
     bool at_from_terminal{true}; // true = located at bus_from (or bus_primary), false = at bus_to (or bus_secondary)
 
-    InstrumentTransformers transformers{};
     Real breaker_interrupt_time_sec{0.050}; // Standard 3-cycle (50 ms at 60 Hz) breaker interrupting time
 
     std::vector<OvercurrentElement> oc_elements;
@@ -235,8 +248,9 @@ struct RelayGroup {
 struct ElementOperation {
     std::string element_id;
     std::string element_type; // "OC", "DIST", "DIFF", "SCHEME"
-    bool picked_up{false};
+    bool picked_up{false}; // without a time if the element does not trip
     bool directional_ok{true};
+    std::string held_by; // it would have picked up, but this element, which enables it, has not
     Real operating_quantity{0.0}; // Secondary Amps (for OC/Diff) or Apparent Ohms (for Distance)
     Real multiple_of_pickup{0.0};
     Complex apparent_impedance_ohms{0.0, 0.0};
@@ -251,11 +265,11 @@ struct RelayGroupEvaluation {
     int branch_id{0};
     int terminal_bus_id{0};
 
-    // Measured secondary phasors at this relay location
-    PhaseABC v_sec_abc{};
-    Seq012 v_sec_012{};
-    PhaseABC i_sec_abc{};
-    Seq012 i_sec_012{};
+    // Primary voltages to ground at this end and currents into the branch. Each element scales them by its own ratios.
+    PhaseABC v_abc_kv{};
+    Seq012 v_012_kv{};
+    PhaseABC i_abc_amps{};
+    Seq012 i_012_amps{};
 
     // Measured primary apparent impedances for all 6 distance loops (AG, BG, CG, AB, BC, CA)
     std::array<Complex, 3> z_ground_loops_pri_ohms{};

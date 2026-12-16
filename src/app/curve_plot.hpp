@@ -33,6 +33,7 @@ struct Curve {
     Real scale{1.0};              // from amps at the relay to amps at the chart's voltage
     std::optional<Real> amps{};   // at the relay, primary, in the fault on screen
     bool looks_away{false};       // the fault is in the other direction
+    std::string held_by{};        // what enables it, if that does not see the fault
 
     /// For the fault on screen.
     [[nodiscard]] std::optional<Real> fault_sec() const;
@@ -84,6 +85,7 @@ public:
 
 signals:
     void chosen(const vale::app::RelayRef& ref);
+    void opened(const vale::app::RelayRef& ref); // with a double-click
     void edited(const vale::app::RelayRef& ref, const vale::protection::OvercurrentElement& element, const QString& what);
 
 protected:
