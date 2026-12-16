@@ -47,6 +47,9 @@ struct MatrixElement {
 /// has to hold when the channel does not.
 inline const std::string kAnyElement = "*";
 
+/// What that comes to in one fault, or null if none of them trips.
+[[nodiscard]] const ElementOperation* first_trip(const RelayGroup& relay, const RelayGroupEvaluation& seen);
+
 /// A check: an element of the primary against one of the backup. Either can be kAnyElement.
 struct ElementPair {
     std::string primary;

@@ -17,6 +17,7 @@
 #include <vale/edit/diagram.hpp>
 #include <vale/study/results.hpp>
 #include <vale/study/trajectory.hpp>
+#include <vale/study/trip_times.hpp>
 #include <vale/study/run.hpp>
 
 #include <algorithm>
@@ -1225,6 +1226,54 @@ PyObject* study_trajectory(PyObject* self, PyObject* args) {
     });
 }
 
+/// When relays trip for a fault anywhere on some lines. Arguments: those of the fault, [(relay, element or nothing)], [line], or
+/// no lines for that of the fault. Returns (line, whether it counts from its first bus, [(percent, [(seconds, element) or None])]).
+PyObject* study_trip_times(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        PyObject* conditions = nullptr;
+        PyObject* wanted = nullptr;
+        PyObject* on = nullptr;
+        study::TimesRequest request;
+        study::FaultCase& fault = request.fault;
+        int where = 0, type = 0, from_flow = 0, inverters = 0;
+        parse(args, "O!(iiiiddd)ppOO", &PyTuple_Type, &conditions, &where, &type, &fault.bus_id, &fault.line_id, &fault.percent, &fault.r_ohm, &fault.x_ohm,
+              &from_flow, &inverters, &wanted, &on);
+        static_cast<study::Case&>(fault) = read_conditions(conditions);
+        fault.type = static_cast<shortcircuit::FaultType>(type);
+        fault.from_power_flow = from_flow != 0;
+        fault.inverters = inverters != 0;
+        for (const auto& item : items_of(wanted, "elements")) {
+            const char* element = nullptr;
+            study::TimedElement e;
+            parse(item.get(), "is", &e.relay_id, &element);
+            (void)need_relay(self, e.relay_id);
+            e.element = element;
+            request.elements.push_back(std::move(e));
+        }
+        auto& study = model(self).study;
+        std::vector<int> lines;
+        for (const auto& item : items_of(on, "lines")) assign(lines.emplace_back(), item.get(), "lines");
+        if (lines.empty()) {
+            if (static_cast<shortcircuit::FaultLocationKind>(where) == shortcircuit::FaultLocationKind::Bus) throw StudyError("This fault is not on a line. Give the lines to move it along.");
+            lines = {fault.line_id};
+        }
+        const auto path = study::follow(study.network, lines);
+        if (!path) throw StudyError("These lines do not follow each other.");
+        request.path = *path;
+        for (const auto& l : request.path) {
+            const auto& line = need(model(self), 1, study.network.lines_mut(), l.line_id);
+            if (!line.in_service) throw StudyError("Line " + line.name + " is out of service, so it cannot be faulted.");
+        }
+        std::vector<study::LineTimes> times;
+        unlocked([&] { times = study::times_along(study.network, study.relay_groups, request); });
+        return list_of(times, [](const auto& l) {
+            return tuple(l.line.line_id, l.line.from_first, list_of(l.places, [](const auto& place) {
+                return tuple(place.percent, list_of(place.trips, [](const auto& trip) { return trip ? tuple(trip->seconds, trip->element) : none(); }));
+            }));
+        });
+    });
+}
+
 /// Solve faults. Arguments: conditions, [(where, type, bus, line, percent, r ohm, x ohm)], from power flow, inverters,
 /// whole network, relays. Returns one dictionary per fault.
 PyObject* study_faults(PyObject* self, PyObject* args) {
@@ -1857,6 +1906,7 @@ PyMethodDef study_methods[] = {
     {"zone_outline", study_zone_outline, METH_VARARGS, nullptr},
     {"load_limits", study_load_limits, METH_VARARGS, nullptr},
     {"trajectory", study_trajectory, METH_VARARGS, nullptr},
+    {"trip_times", study_trip_times, METH_VARARGS, nullptr},
     {"convert_zone", study_convert_zone, METH_VARARGS, nullptr},
     {nullptr, nullptr, 0, nullptr},
 };

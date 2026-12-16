@@ -278,6 +278,59 @@ def curves(study: Study, elements: Any, fault: Fault | None, base_kv: float | No
     return ax
 
 
+def times(items: list[Any], along: list[Any], fault: Fault) -> Any:
+    if len(items) > len(_COLORS):
+        raise StudyError(f"A plot of {len(items)} relays cannot be read. Choose up to {len(_COLORS)}.")
+    sizes = [abs(complex(line.r1_pu, line.x1_pu)) for line, _, _ in along]
+    total = sum(sizes)
+    shares = [max(size / total if total else 1.0, 0.2) for size in sizes]  # so that a short line after a long one can be read
+    starts = [100.0 * s / sum(shares) for s in itertools.accumulate(shares, initial=0.0)]
+
+    def place(n: int, percent: float) -> float:
+        return starts[n] + (starts[n + 1] - starts[n]) * percent / 100.0
+
+    plt = _pyplot()
+    with plt.rc_context(_STYLE):
+        _, ax = plt.subplots()
+        slowest = [0.0]
+        for i, item in enumerate(items):
+            at: list[float] = []
+            seconds: list[float] = []
+            for n, (_, _, places) in enumerate(along):
+                for percent, trips in places:
+                    at.append(place(n, percent))
+                    seconds.append(float("nan") if trips[i] is None else trips[i][0])
+                at.append(starts[n + 1])  # a break between lines
+                seconds.append(float("nan"))
+            found = [s for s in seconds if s == s]
+            slowest += [s for s in found if s <= 1000.0] or found[:1] and [min(found)]
+            ax.plot(at, seconds, color=_COLORS[i], linestyle=("-", (0, (6, 2)), (0, (2, 1.5)))[i % 3], zorder=3,
+                    label=str(item) if found else f"{item}  does not trip")
+        # A logarithmic scale has no zero, and zone 1 trips in no time. So it is linear below 0.01 s.
+        ax.set_yscale("symlog", linthresh=0.01, linscale=0.45, subs=range(2, 10))
+        ax.set(xlim=(0, 100), ylim=(-0.002, max(2.0 * max(slowest), 1.0)))
+        ax.yaxis.set_major_formatter("{x:,g}")
+        ax.grid(which="minor", axis="y", linewidth=0.4)
+        ticks = [(place(n, p), f"{p}%") for n in range(len(along)) for p in ((20, 40, 60, 80) if len(along) < 4 else (50,))]
+        ax.set_xticks([x for x, _ in ticks], [text for _, text in ticks])
+        ends = [line.bus_from if from_first else line.bus_to for line, from_first, _ in along]
+        ends.append(along[-1][0].bus_to if along[-1][1] else along[-1][0].bus_from)
+        for x, bus in zip(starts, ends):
+            ax.axvline(x, color=_MUTED, linewidth=1, zorder=1)
+            ax.annotate(str(bus), (x, 0), xycoords=("data", "axes fraction"), xytext=(0, -24), textcoords="offset points", ha="center", va="top", fontsize=8.5)
+        asked = fault._asked
+        for n, (line, from_first, _) in enumerate(along):
+            if asked is not None and asked.fault[0] == 1 and asked.fault[3] == line.id:
+                x = place(n, asked.fault[4] if from_first else 100.0 - asked.fault[4])
+                ax.axvline(x, color=_BAD, linewidth=1.2, dashes=(5, 4), zorder=2)
+        ax.set_xlabel(", then ".join(str(line) for line, _, _ in along), labelpad=18)
+        ax.set_ylabel("Relay time, seconds")
+        ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), borderaxespad=0)
+        ax.set_title(f"Trip time by distance, {fault.type}")
+        ax.figure.set_label("Time by distance")
+    return ax
+
+
 def _branch_amps(branch: Any, kv: float, fault: Fault | None) -> float | None:
     """The largest phase current in it, at the voltage of its damage curve."""
     if fault is None or branch not in fault.branches:

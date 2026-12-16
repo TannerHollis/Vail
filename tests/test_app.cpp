@@ -891,11 +891,11 @@ private slots:
             QVERIFY(s->minimumSizeHint().height() <= 520); // half of a common monitor. The width depends on the font.
         }
 
-        coordination.resize(1200, 640);
+        coordination.resize(1300, 640);
         coordination.close();
         QVERIFY(!coordination.isVisible() && flows.isVisible() && w.window.isVisible());
         open_coordination->trigger();
-        QCOMPARE(coordination.size(), QSize(1200, 640));
+        QCOMPARE(coordination.size(), QSize(1300, 640));
         coordination.showMinimized();
         open_coordination->trigger();
         QVERIFY(!coordination.isMinimized());
@@ -2143,6 +2143,69 @@ private slots:
         QVERIFY(button->isEnabled() && !reach->contents().paths.empty());
         button->setChecked(false);
         QVERIFY(reach->contents().paths.empty());
+    }
+
+    void trip_times_by_distance() {
+        Coordination c;
+        auto& window = c.window.coordination_window();
+        auto* plot = window.findChild<TimePlot*>();
+        auto* box = window.findChild<QComboBox*>("timed");
+        auto* tabs = c.panel->findChild<QTabBar*>();
+        QVERIFY(plot->contents().series.empty()); // nothing is solved until the page is open
+        tabs->setCurrentIndex(2);
+        QVERIFY(!plot->isHidden() && !box->isHidden());
+        const auto choose = [&](int id) {
+            box->setCurrentIndex(box->findData(id));
+            emit box->activated(box->currentIndex());
+        };
+        choose(1);
+        const auto& groups = c.doc().study().relay_groups;
+        const auto has = [&](const QString& name) { return std::any_of(plot->contents().series.begin(), plot->contents().series.end(), [&](const auto& s) { return s.name == name; }); };
+        QVERIFY(has("Z1P") && has("Z2P"));
+        QCOMPARE(plot->contents().stretches.size(), 1u);
+        QVERIFY(plot->contents().fault && std::abs(plot->contents().fault->percent - 50.0) < 1e-9);
+        emit c.scene->fault_requested({Kind::Line, 1}, 30.0);
+        QVERIFY(std::abs(plot->contents().fault->percent - 30.0) < 1e-9);
+
+        // Decades are equally high, and zero has a place under them.
+        const auto height = [&](Real seconds) { return plot->to_screen({0, 50.0}, seconds).y(); };
+        QVERIFY(std::abs((height(0.01) - height(0.1)) - (height(0.1) - height(1.0))) < 1e-6 && height(0.1) < height(0.01) && height(0.01) < height(0.0));
+
+        // Other settings give other times.
+        const auto time_of = [&](const QString& name) {
+            for (const auto& s : plot->contents().series) if (s.name == name) return s.points.front().seconds.value_or(-1.0);
+            return -1.0;
+        };
+        Study changed = c.doc().study();
+        for (auto& z : changed.relay_groups[0].distance_zones) if (z.id == "Z2P") z.delay_sec = 0.7;
+        c.window.document().commit("delay", changed, Document::Change::Relays);
+        QVERIFY(std::abs(time_of("Z2P") - 0.7) < 1e-9);
+
+        // A check: two lines from the backup, and the worst place by the study's own rules.
+        int judged = 0, two = 0;
+        for (const auto& pair : protection::find_pairs(c.doc().network(), groups)) {
+            c.panel->show_check(pair, protection::kWholeRelay, false);
+            QCOMPARE(tabs->currentIndex(), 2); // it stays open
+            const auto& now = plot->contents();
+            two += now.stretches.size() == 2;
+            if (now.stretches.size() == 2) QCOMPARE(now.stretches[1].from, now.stretches[0].to);
+            QVERIFY(now.series.size() <= 2);
+            if (!now.worst) continue;
+            ++judged;
+            for (const auto& g : now.gaps) QVERIFY(now.worst->backup - now.worst->primary <= g.backup - g.primary + 1e-6);
+        }
+        QVERIFY(judged > 0 && two > 0);
+
+        // Nothing to draw for a bus, unless a relay says which line.
+        choose(-1);
+        emit c.scene->fault_requested({Kind::Bus, 2}, 50.0);
+        QVERIFY(!plot->contents().fault);
+        QImage image(600, 500, QImage::Format_RGB32);
+        QPainter painter(&image);
+        plot->print(painter, QRectF(0, 0, 600, 500));
+        painter.end();
+        const QColor paper = image.pixelColor(2, 2);
+        QVERIFY(paper.lightness() > 240); // pictures are on white
     }
 
     /// The experimental view has the primary at the origin and puts the backup where its line leaves it.

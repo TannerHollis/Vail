@@ -50,6 +50,7 @@ set(VALE_CORE_SOURCES
     src/study/run.cpp
     src/study/search_common.cpp
     src/study/trajectory.cpp
+    src/study/trip_times.cpp
 )
 
 add_library(vale_core STATIC ${VALE_CORE_SOURCES})
@@ -141,6 +142,7 @@ if(VALE_BUILD_APP)
             src/app/script_host.cpp src/app/script_host.hpp
             src/app/plot_box.hpp
             src/app/reach_plot.cpp src/app/reach_plot.hpp
+            src/app/time_plot.cpp src/app/time_plot.hpp
             src/app/relay_view.hpp src/app/relays_panel.cpp src/app/relays_panel.hpp
             src/app/results_panel.cpp src/app/results_panel.hpp
             src/app/scripts_panel.cpp src/app/scripts_panel.hpp

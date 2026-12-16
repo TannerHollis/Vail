@@ -7,6 +7,7 @@
 #include <QPen>
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <vector>
 
@@ -14,6 +15,16 @@ namespace vale::app {
 
 /// The frame of a chart. The same on every page, so that they line up.
 [[nodiscard]] inline QRectF plot_area(const QRectF& whole) { return whole.adjusted(56.0, 14.0, -16.0, -46.0); }
+
+/// 1, 2 or 5 times a power of ten, so that about `wanted` fit in `span`.
+[[nodiscard]] inline Real round_step(Real span, Real wanted) {
+    const Real raw = span / wanted;
+    const Real ten = std::pow(10.0, std::floor(std::log10(raw)));
+    for (const Real k : {1.0, 2.0, 5.0}) {
+        if (raw <= k * ten) return k * ten;
+    }
+    return 10.0 * ten;
+}
 
 /// Lines of text on a panel of the background color, with a color sample before those that have one.
 struct TextBox {

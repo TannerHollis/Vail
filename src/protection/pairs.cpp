@@ -333,6 +333,13 @@ PairResult judge_time(const ElementPair& check, Real min_margin_sec, const Side&
 
 } // namespace
 
+const ElementOperation* first_trip(const RelayGroup& relay, const RelayGroupEvaluation& seen) {
+    Side s;
+    s.elements = matrix_elements(relay, PairKind::Time);
+    s.seen = &seen;
+    return s.first(false);
+}
+
 std::vector<PairResult> judge(const PairKey& pair, const std::vector<ElementPair>& checks, Real min_margin_sec, const NetworkModel& net,
                               const std::vector<RelayGroup>& relays, const shortcircuit::FaultResult& fault, const std::vector<RelayGroupEvaluation>& seen) {
     std::vector<PairResult> out(checks.size());

@@ -2,9 +2,11 @@
 
 #include "reach_plot.hpp"
 #include "relay_view.hpp"
+#include "time_plot.hpp"
 
 #include <vale/study/pairs.hpp>
 #include <vale/study/trajectory.hpp>
+#include <vale/study/trip_times.hpp>
 
 #include <map>
 #include <set>
@@ -91,6 +93,9 @@ private:
     [[nodiscard]] std::optional<Place> place_of_backup() const;
     /// Solve the fault along its line if that is wanted and has not been done.
     void slide_fault();
+    /// Trip times by where the fault is. They take many fault solutions, so only while that page is open.
+    void update_times();
+    [[nodiscard]] study::TimesRequest times_request(const NetworkModel*& base) const;
     void add_zones(ReachPlot::Contents& c, const protection::RelayGroup& rg, const std::string& only, Complex offset, Real scale, int slot, QStringList& operating);
     void update_order();
     void update_fault_table();
@@ -99,6 +104,7 @@ private:
     [[nodiscard]] std::optional<Complex> branch_ohms(const protection::RelayGroup& rg) const;
     [[nodiscard]] bool has_zone(const Check& c) const;
 
+    void showEvent(QShowEvent* event) override;
     void copy_picture() const;
     void save_picture();
     void draw_page(QPainter& p, const QRectF& area) const;
@@ -116,6 +122,10 @@ private:
     std::optional<study::FaultCase> slid_;  // what steps_ are for, wherever it is on the line
     std::vector<study::FaultStep> steps_;
     bool from_first_bus_{true};             // how their percents count
+    enum Timed { kTheCheck = 0, kEveryRelay = -1 };
+    int timed_{kEveryRelay}; // what the time page shows, or the number of a relay
+    std::optional<study::TimesRequest> times_for_; // what times_ are
+    std::vector<study::LineTimes> times_;
 
     QTabBar* tabs_;
     QStackedWidget* pages_;
@@ -123,6 +133,9 @@ private:
     QLabel* order_;
     ReachPlot* reach_;
     QLabel* reach_note_;
+    TimePlot* time_plot_;
+    QLabel* time_note_;
+    QComboBox* timed_box_;
     QTableWidget* fault_table_;
     QLabel* fault_note_;
     QToolButton* pick_;

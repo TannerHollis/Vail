@@ -1,5 +1,7 @@
 #include "test_harness.hpp"
 
+#include <vale/protection/coordination.hpp>
+#include <vale/study/trip_times.hpp>
 #include <vale/core/benchmarks.hpp>
 #include <vale/study/results.hpp>
 
@@ -163,9 +165,76 @@ void check_building() {
     VALE_CHECK(s.cases.contingencies[1].outages.empty() && s.cases.contingencies[0].settings.empty() && !refused(s));
 }
 
+/// Trip times along lines are those of faults solved one by one, and close to every change.
+void check_times() {
+    const auto s = sample();
+    const auto& net = s.network;
+    int checked = 0, two_lines = 0, steps = 0;
+    for (const auto& backup : s.relay_groups) {
+        for (const auto& primary : s.relay_groups) {
+            if (primary.id == backup.id || primary.is_transformer || backup.is_transformer || checked == 6) continue;
+            const auto here = protection::terminal_of(net, backup);
+            const auto there = protection::terminal_of(net, primary);
+            if (!here || !there || here->remote_bus != there->bus || primary.branch_id == backup.branch_id) continue;
+            ++checked;
+            study::TimesRequest r;
+            r.path = study::path_to(net, &backup, primary.branch_id);
+            VALE_CHECK(r.path.size() == 2 && r.path[0] == (study::PathLine{backup.branch_id, backup.at_from_terminal}));
+            two_lines += r.path.size() == 2;
+            const study::PairKey key{primary.id, backup.id, study::PairKind::Time};
+            const std::vector<study::ElementPair> whole{protection::kWholeRelay};
+            r.elements = {{primary.id, protection::kAnyElement}, {backup.id, protection::kAnyElement}, {backup.id, {}}};
+            r.check = study::TimedCheck{key, whole[0], 0.3};
+            const auto times = study::times_along(net, s.relay_groups, r);
+            VALE_CHECK(times.size() == r.path.size());
+            for (const auto& line : times) {
+                VALE_CHECK(line.places.size() >= 21 && line.places.front().percent == 1.0 && line.places.back().percent == 99.0);
+                for (std::size_t i = 0; i < line.places.size(); ++i) {
+                    const auto& place = line.places[i];
+                    if (i > 0) {
+                        const auto& before = line.places[i - 1];
+                        const bool step = before.trips[1].has_value() != place.trips[1].has_value() || (place.trips[1] && place.trips[1]->element != before.trips[1]->element);
+                        steps += step;
+                        VALE_CHECK(place.percent > before.percent && (!step || place.percent - before.percent <= 0.2));
+                    }
+                    if (i % 5 != 0) continue;
+                    shortcircuit::FaultSpec spec{};
+                    spec.location_kind = shortcircuit::FaultLocationKind::SlidingLine;
+                    spec.target_line_id = line.line.line_id;
+                    spec.line_location_pct = line.line.from_first ? place.percent : 100.0 - place.percent;
+                    spec.fault_type = r.fault.type;
+                    spec.use_physical_ohms = true;
+                    const auto alone = shortcircuit::ShortCircuitSolver::simulate_fault(net, spec);
+                    const auto seen = protection::ProtectionEngine::evaluate_relays(net, s.relay_groups, alone);
+                    const auto judged = protection::judge(key, whole, 0.3, net, s.relay_groups, alone, seen).front();
+                    const auto near = [](const auto& a, const auto& b) { return a.has_value() == b.has_value() && (!a || std::abs(*a - *b) < 1e-6); };
+                    const auto time = [](const std::optional<study::Trip>& t) { return t ? std::optional(t->seconds) : std::nullopt; };
+                    VALE_CHECK(near(time(place.trips[0]), judged.primary_sec) && near(time(place.trips[1]), judged.backup_sec));
+                    if (line.line.line_id == primary.branch_id) VALE_CHECK(place.judged.verdict == judged.verdict && near(place.judged.margin, judged.margin));
+                    else VALE_CHECK(place.judged.verdict == study::PairVerdict::NotInvolved);
+                }
+            }
+        }
+    }
+    VALE_CHECK(checked > 0 && two_lines == checked && steps > 0);
+
+    VALE_CHECK(study::path_to(net, nullptr, 1) == std::vector<study::PathLine>({{1, true}}) && study::path_to(net, nullptr, 999).empty());
+    const auto& lines = net.lines();
+    for (const auto& a : lines) {
+        for (const auto& b : lines) {
+            const auto path = study::follow(net, {a.id, b.id});
+            const bool touch = a.bus_from == b.bus_from || a.bus_from == b.bus_to || a.bus_to == b.bus_from || a.bus_to == b.bus_to;
+            VALE_CHECK(path.has_value() == touch);
+            if (path) VALE_CHECK(((*path)[0].from_first ? a.bus_to : a.bus_from) == ((*path)[1].from_first ? b.bus_from : b.bus_to));
+        }
+    }
+    VALE_CHECK(!study::follow(net, {}) && !study::follow(net, {999}));
+}
+
 } // namespace
 
 void run_study_tests() {
+    check_times();
     check_conditions();
     check_file();
     check_results();

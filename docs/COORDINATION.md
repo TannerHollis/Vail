@@ -14,11 +14,12 @@ follow the fault on screen: place or move a fault, and every time is for that fa
 | Curves | `src/app/curve_plot` | Time-current curves on log-log axes. Draws, measures and drags; stores nothing |
 | Breaker | `src/app/breaker_dialog` | Name, trip time and pilot scheme of the relays at one breaker |
 | Reach | `src/app/reach_plot` | Distance zones and the fault on the R-X plane |
+| Time by distance | `src/app/time_plot`, `vale/study/trip_times.hpp` | Trip times against where the fault is. The second has no Qt and solves the faults |
 | Window | `src/app/study_window` | A window of its own, for another monitor or snapped beside the main one |
 | Relays | `src/app/relays_panel` | In the main window: the relays, the small window with the settings of one, and its pairs |
-| Charts | `src/app/coordination_panel` | In the coordination window: the Curves, Reach and This Fault pages |
+| Charts | `src/app/coordination_panel` | In the coordination window: the Curves, Reach, Times and This Fault pages |
 | Both | `src/app/relay_view.hpp` | What those two have in common: the study they follow and what each relay does in the fault on screen |
-| Boxes of text | `src/app/plot_box.hpp` | Legends, readouts and the frame that both charts share |
+| Boxes of text | `src/app/plot_box.hpp` | Legends, readouts and the frame that the charts share |
 
 Rules:
 
@@ -69,6 +70,25 @@ operates while that one picks up: a zone with a fault detector, or an overcurren
 - Double-click a curve for its settings.
 - A dot marks each relay's own current and time for the fault on screen. Relays rarely see the same current, so the dots need not line up.
 - Times are relay times, without the breaker. The margin between two relays therefore has to cover breaker time, overtravel and error.
+
+## Time by distance
+
+The Times page has the place of the fault along the bottom and the trip time up the side. Each relay is a line: zones are
+steps, and overcurrents are slopes, so the two can be compared directly.
+
+- **What moves.** The fault on screen moves along its line, with the same type, impedance and conditions. Without one, it is a
+  bolted 3LG on the line of the relay. The dashed line is where the fault is now.
+- **What is drawn.** After choosing a check in the study, its two elements. The list at the top also offers the first trip of every relay,
+  and each element of one relay. The first trip includes pilot schemes. In a check, "any element" leaves them out, as in the study.
+- **The way there.** The line of the backup comes first when it leads to the primary's line. Lines share the width by impedance, with at
+  least a fifth each.
+- **The least time.** For a check, a bar marks the place with the worst result, judged with the same rules as the study
+  ([COORDINATION_STUDY.md](COORDINATION_STUDY.md)). Places with too little time are red. The study also tries outages, and an open far breaker;
+  this page shows the conditions on screen only.
+- **Places.** The fault is solved at 1 %, every 5 % and 99 %, then again and again halfway wherever something else trips, until the
+  place is known to 0.2 %. Something that starts and stops between two neighboring places would be missed.
+- Times are those of the relays, without the breaker. The time axis is logarithmic, as for curves, down to 0.01 s. Below
+  that it is linear to zero, as zones without a delay trip at 0 s. The chart starts with up to 1000 seconds; turn the wheel for more.
 
 ## Curves
 

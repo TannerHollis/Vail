@@ -9,11 +9,13 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Iterator, Literal
 
 from . import _core, _pairs, equipment
-from ._base import CHANGEABLE, USUAL_PHASES, CaseBase, Changes, Collection, Equipment, FaultType, LinePoint, Method
+from ._base import (CHANGEABLE, USUAL_PHASES, CaseBase, Changes, Collection, DistanceZoneBase, Equipment, FaultType, LinePoint, Method, OvercurrentBase,
+                    RelayBase, RelayElement)
 from ._core import StudyError
 from ._pairs import Pairs
 from .results import (Asked, BranchFault, BranchFlow, BusFault, BusFlow, Coordination, Coverage, ElementFault, Fault, FaultPoint, Phasors, PowerFlow,
                       RelayFault, Results, SourceFault, StudyFlowResult, StudyResults, Sweep)
+from .table import Table
 
 # The numbers are the C++ enum values.
 _FAULT_TYPES = {"3LG": 0, "3L": 1, "1LG-A": 2, "1LG-B": 3, "1LG-C": 4, "LL-BC": 5, "LL-CA": 6, "LL-AB": 7,
@@ -372,6 +374,43 @@ class Study:
         from . import _plots
 
         return _plots.curves(self, elements, fault, base_kv)
+
+    def trip_times(self, elements: Any, fault: Fault, *, lines: Any = None) -> Table:
+        """When relays trip, by where this fault is on its line: seconds for each, or None where it does not trip.
+
+        elements is one or more relays, for their first trip, or zones and overcurrent elements such as relay.zones["Z2P"].
+        lines is where to move the fault, instead of its own line: lines that follow each other, in that order. Percents count in
+        the direction of the path, and from the start of the line if there is only one. Places are closer together where
+        something starts or stops tripping. These are relay times, without the breaker.
+        """
+        items, times = self._trip_times(elements, fault, lines)
+        return Table(["line", "percent", *map(str, items)],
+                     ([str(line), percent, *(None if trip is None else trip[0] for trip in trips)] for line, _, places in times for percent, trips in places))
+
+    def plot_times(self, elements: Any, fault: Fault, *, lines: Any = None) -> Any:
+        """Plot trip_times(): time against distance, with one line for each relay or element. Returns the matplotlib axes."""
+        from . import _plots
+
+        return _plots.times(*self._trip_times(elements, fault, lines), fault)
+
+    def _trip_times(self, elements: Any, fault: Fault, lines: Any) -> tuple[list[Any], list[tuple[Any, bool, list[tuple[float, list[Any]]]]]]:
+        asked = fault._asked
+        if asked is None or asked.study is not self or asked.fault is None:
+            raise StudyError("The fault should come from fault() of the same study.")
+        items = list(dict.fromkeys([elements] if isinstance(elements, (Equipment, RelayElement)) else elements))
+        for item in items:
+            if not isinstance(item, (RelayBase, OvercurrentBase, DistanceZoneBase)):
+                raise StudyError(f"{item} has no trip time. Give relays, zones or overcurrent elements.")
+            if (item if isinstance(item, RelayBase) else item.relay).study is not self:
+                raise StudyError(f"{item} belongs to another study.")
+        if not items:
+            raise StudyError("There is nothing to time. Give relays, zones or overcurrent elements.")
+        wanted = [(item.id, "") if isinstance(item, RelayBase) else (item.relay.id, item.name) for item in items]
+        path = [] if lines is None else [lines] if isinstance(lines, (Equipment, int, str)) else list(lines)
+        raw = self._core.trip_times(asked.conditions, asked.fault, asked.from_power_flow, asked.inverters, wanted, [self._number("line", line) for line in path])
+        if any(not places for _, _, places in raw):
+            raise StudyError("This fault cannot be solved on this line.")
+        return items, [(self.lines[number], from_first, places) for number, from_first, places in raw]
 
 
 def _point(raw: tuple[Any, ...]) -> tuple[Any, ...]:

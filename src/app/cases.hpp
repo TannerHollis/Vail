@@ -30,6 +30,7 @@ struct CaseRef {
 };
 
 /// What a case changes about the network, such as "Load 115%, out of service: Line 2-3". Empty if nothing.
+[[nodiscard]] QString fault_type_name(shortcircuit::FaultType type);
 [[nodiscard]] QString conditions_text(const NetworkModel& net, const study::Case& c);
 [[nodiscard]] QString conditions_text(const NetworkModel& net, const study::FaultCase& c);
 /// The fault itself, such as "1LG A, Line 2-3 at 50%".

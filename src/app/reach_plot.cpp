@@ -18,16 +18,6 @@ namespace {
 
 QString ohms_text(Complex z) { return QString("%1 Ω ∠%2°").arg(std::abs(z), 0, 'f', 2).arg(angle_deg(z), 0, 'f', 1); }
 
-/// 1, 2 or 5 times a power of ten, so that about `wanted` fit in `span`.
-Real round_step(Real span, Real wanted) {
-    const Real raw = span / wanted;
-    const Real ten = std::pow(10.0, std::floor(std::log10(raw)));
-    for (const Real k : {1.0, 2.0, 5.0}) {
-        if (raw <= k * ten) return k * ten;
-    }
-    return 10.0 * ten;
-}
-
 } // namespace
 
 ReachPlot::ReachPlot(QWidget* parent) : QWidget(parent) {

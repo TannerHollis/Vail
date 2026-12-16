@@ -1,5 +1,6 @@
 #include "coordination_panel.hpp"
 
+#include "cases.hpp"
 #include "form_kit.hpp"
 
 #include <vale/core/units.hpp>
@@ -20,7 +21,9 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
+#include <tuple>
 #include <utility>
 
 namespace vale::app {
@@ -35,7 +38,8 @@ namespace {
 
 constexpr int kMostAtFirst = 8; // curves shown when a study opens
 constexpr const char* kBetween = " &nbsp;&middot;&nbsp; ";
-enum Page { kCurves, kReach, kFault };
+enum Page { kCurves, kReach, kTimes, kFault };
+constexpr std::size_t kMostTimed = 8; // relays on the time page
 
 QString seconds(Real s) { return QString("%1 s").arg(s, 0, 'f', 3); }
 
@@ -78,6 +82,7 @@ Real ct_ratio_of(const RelayGroup& rg, const std::string& element) {
 
 CoordinationPanel::CoordinationPanel(QWidget* parent)
     : RelayView(parent), tabs_(new QTabBar), pages_(new QStackedWidget), curves_(new CurvePlot), order_(strip()), reach_(new ReachPlot), reach_note_(strip()),
+      time_plot_(new TimePlot), time_note_(strip()), timed_box_(new QComboBox),
       fault_table_(plain_list({tr("Relay"), tr("Element"), tr("Sees"), tr("Relay time"), tr("Breaker open")})), fault_note_(strip()), pick_(new QToolButton),
       pick_menu_(new QMenu(this)), voltage_(new QComboBox), whose_(new QComboBox), fit_(new QToolButton), cursors_(new QToolButton), blinders_(new QToolButton), layout_(new QToolButton), path_(new QToolButton), copy_(new QToolButton),
       save_(new QToolButton) {
@@ -95,6 +100,10 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
     whose_->setObjectName("whose");
     whose_->setToolTip(tr("Whose zones are drawn"));
     whose_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    timed_box_->setObjectName("timed");
+    timed_box_->setToolTip(tr("Whose trip times are drawn"));
+    timed_box_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    timed_box_->setMinimumWidth(120); // long names should not keep the window wide
     fit_->setToolTip(tr("Show everything (double-click an empty place on the chart)"));
     cursors_->setCheckable(true);
     cursors_->setToolTip(tr("Two lines to measure the time between. Drag the labels on the right"));
@@ -119,12 +128,14 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
     row->addWidget(tabs_, 0, Qt::AlignBottom);
     row->addStretch();
     row->addWidget(whose_);
+    row->addWidget(timed_box_);
     row->addWidget(voltage_);
     row->addSpacing(6);
     for (QWidget* w : std::initializer_list<QWidget*>{pick_, cursors_, layout_, path_, blinders_, fit_, copy_, save_}) row->addWidget(w);
     layout->addWidget(pages_, 1);
     const std::tuple<QString, QWidget*, QLabel*> pages[] = {
-        {tr("Curves"), curves_, order_}, {tr("Reach"), reach_, reach_note_}, {tr("This Fault"), fault_table_, fault_note_}};
+        {tr("Curves"), curves_, order_}, {tr("Reach"), reach_, reach_note_}, {tr("Times"), time_plot_, time_note_},
+        {tr("This Fault"), fault_table_, fault_note_}};
     for (const auto& [name, contents, message] : pages) {
         auto* page = new QWidget;
         auto* column = new QVBoxLayout(page);
@@ -135,6 +146,7 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
         pages_->addWidget(page);
         tabs_->addTab(name);
     }
+    tabs_->setTabToolTip(kTimes, tr("Trip times by where on the line the fault is"));
 
     connect(curves_, &CurvePlot::chosen, this, [this](const RelayRef& ref) {
         select(ref);
@@ -165,7 +177,15 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
         curves_->select(selected_);
         update_reach();
     });
-    connect(fit_, &QToolButton::clicked, this, [this] { tabs_->currentIndex() == kReach ? reach_->fit() : curves_->fit(); });
+    connect(timed_box_, &QComboBox::activated, this, [this] {
+        timed_ = timed_box_->currentData().toInt();
+        update_times();
+    });
+    connect(fit_, &QToolButton::clicked, this, [this] {
+        if (tabs_->currentIndex() == kReach) reach_->fit();
+        else if (tabs_->currentIndex() == kTimes) time_plot_->fit();
+        else curves_->fit();
+    });
     connect(cursors_, &QToolButton::toggled, curves_, &CurvePlot::show_cursors);
     connect(blinders_, &QToolButton::toggled, reach_, &ReachPlot::show_blinders);
     connect(path_, &QToolButton::toggled, this, &CoordinationPanel::update_reach);
@@ -178,10 +198,13 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
     const auto open_page = [this](int page) {
         pages_->setCurrentIndex(page);
         const bool chart = page != kFault;
-        for (QWidget* w : std::initializer_list<QWidget*>{pick_, fit_, copy_, save_}) w->setVisible(chart);
+        for (QWidget* w : std::initializer_list<QWidget*>{fit_, copy_, save_}) w->setVisible(chart);
+        pick_->setVisible(page == kCurves || page == kReach);
+        timed_box_->setVisible(page == kTimes);
         for (QWidget* w : std::initializer_list<QWidget*>{voltage_, cursors_}) w->setVisible(page == kCurves);
         for (QWidget* w : std::initializer_list<QWidget*>{whose_, blinders_, path_}) w->setVisible(page == kReach);
         layout_->setVisible(page == kReach && both_);
+        if (page == kTimes) update_times();
     };
     connect(tabs_, &QTabBar::currentChanged, this, open_page);
     open_page(kCurves);
@@ -211,6 +234,7 @@ void CoordinationPanel::set_study(const Document& doc, const shortcircuit::Fault
     if (change == Document::Change::Drawing && !other_network) return; // nothing here depends on that
     if (change == Document::Change::Cases && !other_network) {
         update_order();
+        update_times(); // the least time between a pair may have changed
         return;
     }
     const bool new_network = change == Document::Change::Network || other_network || opened_ != doc.opened();
@@ -247,6 +271,7 @@ void CoordinationPanel::set_study(const Document& doc, const shortcircuit::Fault
         for (const auto& l : net().lines()) add_damage({Kind::Line, l.id});
     }
     slid_.reset(); // the relays or the network may have changed
+    times_for_.reset();
     fill_voltages();
     const auto asked = fault_;
     set_fault(fault, asked ? &*asked : nullptr);
@@ -270,15 +295,23 @@ void CoordinationPanel::set_fault(const shortcircuit::FaultResult* fault, const 
     }
     update_plots();
     update_reach();
+    update_times();
     update_fault_table();
+}
+
+void CoordinationPanel::showEvent(QShowEvent* event) {
+    RelayView::showEvent(event);
+    update_times(); // not followed while it was hidden
 }
 
 void CoordinationPanel::select(const RelayRef& ref) {
     if (!exists(ref)) return;
     selected_ = ref;
     if (ref.part == Part::Zone) both_ = false;
+    if (timed_ > 0) timed_ = ref.relay;
     curves_->select(selected_);
     update_reach();
+    update_times();
 }
 
 void CoordinationPanel::rename(const RelayRef& from, const RelayRef& to) {
@@ -307,9 +340,11 @@ void CoordinationPanel::show_check(const study::PairKey& key, const study::Eleme
             if (const RelayRef ref{key.primary_id, part, check.primary}; exists(ref)) selected_ = ref;
         }
         if (check.primary == protection::kAnyElement && relay(key.primary_id)) selected_ = {key.primary_id, Part::Relay, {}};
+        timed_ = key.primary_id;
     } else {
         check_ = Check{key, check};
         both_ = has_zone(*check_);
+        timed_ = kTheCheck;
     }
     const bool zone = both_ || (!check_ && selected_ && selected_->part == Part::Zone);
     std::vector<RelayRef> curves;
@@ -322,12 +357,14 @@ void CoordinationPanel::show_check(const study::PairKey& key, const study::Eleme
             if (any ? e.enabled && e.trips && ground == to_ground && e.direction != DirectionMode::Reverse : e.id == element) curves.push_back({id, Part::Overcurrent, e.id});
         }
     }
-    const int page = tabs_->currentIndex(); // a table stays open while one goes through the checks
+    const int page = tabs_->currentIndex(); // these two stay open while one goes through the checks
     show_curves(curves);
-    tabs_->setCurrentIndex(page == kFault ? page : zone && curves.empty() ? static_cast<int>(kReach) : static_cast<int>(kCurves));
+    tabs_->setCurrentIndex(page == kFault || page == kTimes ? page : zone && curves.empty() ? static_cast<int>(kReach) : static_cast<int>(kCurves));
     curves_->fit();
     update_reach();
     reach_->fit();
+    update_times();
+    time_plot_->fit();
 }
 
 void CoordinationPanel::show_curve(const RelayRef& ref, bool on) {
@@ -785,6 +822,181 @@ void CoordinationPanel::update_reach() {
     reach_->select(!both_ && selected_ && selected_->part == Part::Zone ? selected_->element : std::string());
 }
 
+study::TimesRequest CoordinationPanel::times_request(const NetworkModel*& base) const {
+    study::TimesRequest r;
+    base = fault_ ? &study_->network : &net(); // a fault brings its own conditions
+    if (fault_) r.fault = *fault_;
+    r.fault.id = 0;
+    r.fault.name.clear();
+    r.fault.where = shortcircuit::FaultLocationKind::SlidingLine;
+    r.fault.bus_id = r.fault.line_id = 0;
+    r.fault.percent = 50.0;
+
+    const RelayGroup* from = selected_ ? relay(selected_->relay) : nullptr;
+    int line = fault_ && fault_->where != shortcircuit::FaultLocationKind::Bus ? fault_->line_id : 0;
+    if (timed_ == kTheCheck && check_) {
+        const RelayGroup* primary = relay(check_->key.primary_id);
+        from = relay(check_->key.backup_id);
+        if (!primary->is_transformer) line = primary->branch_id;
+        for (const auto& [id, element] : {std::pair{check_->key.primary_id, check_->check.primary}, {check_->key.backup_id, check_->check.backup}}) {
+            r.elements.push_back({id, element.empty() ? protection::kAnyElement : element});
+        }
+        if (protection::in_seconds(check_->key.kind, check_->check)) r.check = study::TimedCheck{check_->key, check_->check, margin_of(check_->key)};
+        r.path = study::path_to(net(), from, line);
+        // Percents count from the primary, whatever the backup is.
+        if (!r.path.empty() && !primary->is_transformer) r.path.back().from_first = primary->at_from_terminal;
+        const auto there = protection::terminal_of(net(), *primary);
+        const auto here = protection::terminal_of(net(), *from);
+        if (r.path.size() == 2 && here && there && here->remote_bus != there->bus) r.path.erase(r.path.begin());
+        return r;
+    }
+    if (timed_ > 0) {
+        from = relay(timed_);
+        if (!from) return r;
+        for (const auto& z : from->distance_zones) if (z.enabled && z.trips) r.elements.push_back({from->id, z.id});
+        for (const auto& e : from->oc_elements) if (e.enabled && e.trips) r.elements.push_back({from->id, e.id});
+        if (from->pilot_scheme.scheme_type != protection::PilotSchemeType::StepDistanceAndOC || !from->diff_elements.empty()) r.elements.push_back({from->id, {}});
+    } else {
+        for (const auto& rg : study_->relay_groups) if (rg.in_service) r.elements.push_back({rg.id, {}});
+    }
+    if (line == 0 && from && !from->is_transformer) line = from->branch_id;
+    r.path = study::path_to(net(), from, line);
+    return r;
+}
+
+void CoordinationPanel::update_times() {
+    if (!study_ || tabs_->currentIndex() != kTimes || !isVisible()) return;
+    if ((timed_ == kTheCheck && !check_) || (timed_ > 0 && !relay(timed_))) timed_ = kEveryRelay;
+    timed_box_->clear();
+    if (check_) timed_box_->addItem(tr("%1, then %2").arg(label_of({check_->key.primary_id, Part::Relay, check_->check.primary == protection::kAnyElement ? std::string() : check_->check.primary}),
+                                                         label_of({check_->key.backup_id, Part::Relay, check_->check.backup == protection::kAnyElement ? std::string() : check_->check.backup})),
+                                    static_cast<int>(kTheCheck));
+    timed_box_->addItem(tr("Every relay that trips"), static_cast<int>(kEveryRelay));
+    for (const auto& rg : study_->relay_groups) timed_box_->addItem(QString::fromStdString(rg.name), rg.id);
+    timed_box_->setCurrentIndex(timed_box_->findData(timed_));
+
+    const NetworkModel* base = nullptr;
+    const study::TimesRequest wanted = times_request(base);
+    if (times_for_ != wanted) {
+        times_ = study::times_along(*base, study_->relay_groups, wanted);
+        times_for_ = wanted;
+    }
+
+    TimePlot::Contents c;
+    const QString type = fault_type_name(wanted.fault.type);
+    c.title = timed_ == kTheCheck ? tr("Check, %1").arg(type) : timed_ > 0 ? tr("%1, %2").arg(label_of({timed_, Part::Relay, {}}), type) : tr("First trip, %1").arg(type);
+    bool solved = false;
+    for (const auto& line : times_) {
+        const auto* l = find_number(net().lines(), line.line.line_id);
+        const auto bus = [&](bool first) {
+            const Bus* b = l ? find_number(net().buses(), first == line.line.from_first ? l->bus_from : l->bus_to) : nullptr;
+            return b ? tr("%1 %2").arg(b->id).arg(QString::fromStdString(b->name)) : QString();
+        };
+        c.stretches.push_back({equipment_name(net(), {Kind::Line, line.line.line_id}), l ? std::abs(Complex{l->r1_pu, l->x1_pu}) : 1.0, bus(true), bus(false)});
+        solved = solved || !line.places.empty();
+    }
+
+    // One curve for each element that trips anywhere on the way.
+    struct Found {
+        std::size_t element;
+        bool on_path;
+        Real least;
+    };
+    std::vector<Found> found;
+    for (std::size_t e = 0; e < wanted.elements.size(); ++e) {
+        std::optional<Real> least;
+        for (const auto& line : times_) {
+            for (const auto& place : line.places) {
+                if (place.trips[e]) least = std::min(least.value_or(place.trips[e]->seconds), place.trips[e]->seconds);
+            }
+        }
+        if (!least) continue;
+        const RelayGroup* rg = relay(wanted.elements[e].relay_id);
+        const bool on_path = !rg->is_transformer && std::any_of(wanted.path.begin(), wanted.path.end(), [rg](const auto& l) { return l.line_id == rg->branch_id; });
+        found.push_back({e, on_path, *least});
+    }
+    std::size_t left_out = 0;
+    if (timed_ == kEveryRelay) {
+        std::stable_sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return std::tuple(!a.on_path, a.least) < std::tuple(!b.on_path, b.least); });
+        left_out = found.size() - std::min(found.size(), kMostTimed);
+        found.resize(found.size() - left_out);
+    }
+    for (std::size_t i = 0; i < found.size(); ++i) {
+        const auto& e = wanted.elements[found[i].element];
+        TimePlot::Series s;
+        const bool whole = e.element.empty() || e.element == protection::kAnyElement;
+        s.name = timed_ > 0 ? whole ? tr("first trip") : QString::fromStdString(e.element) : label_of({e.relay_id, Part::Relay, whole ? std::string() : e.element});
+        s.slot = timed_ == kTheCheck ? static_cast<int>(found[i].element) : static_cast<int>(i);
+        s.strong = timed_ != kTheCheck && selected_ && selected_->relay == e.relay_id && (timed_ == kEveryRelay || selected_->element == e.element);
+        for (std::size_t l = 0; l < times_.size(); ++l) {
+            for (const auto& place : times_[l].places) {
+                const auto& trip = place.trips[found[i].element];
+                s.points.push_back({{static_cast<int>(l), place.percent}, trip ? std::optional(trip->seconds) : std::nullopt, trip ? QString::fromStdString(trip->element) : QString()});
+            }
+        }
+        c.series.push_back(std::move(s));
+    }
+
+    QStringList note;
+    if (wanted.check) {
+        using protection::PairVerdict;
+        const Real least = wanted.check->min_margin_sec;
+        protection::PairResult worst;
+        Real worst_at = 0.0;
+        QString worst_line;
+        for (std::size_t l = 0; l < times_.size(); ++l) {
+            for (const auto& place : times_[l].places) {
+                const auto& r = place.judged;
+                const bool good = r.verdict == PairVerdict::Good;
+                if (r.margin) {
+                    c.gaps.push_back({{static_cast<int>(l), place.percent}, *r.primary_sec, *r.backup_sec, good, {}});
+                }
+                if (!protection::tells_something(r.verdict) || (protection::tells_something(worst.verdict) && protection::worse(worst, r))) continue;
+                worst = r;
+                worst_at = place.percent;
+                worst_line = c.stretches[l].name;
+                if (r.margin) {
+                    c.worst = c.gaps.back();
+                    c.worst->text = good ? tr("%1 at %2%").arg(seconds(*r.margin)).arg(place.percent, 0, 'f', 0)
+                                         : tr("%1 at %2%, needs %3").arg(seconds(*r.margin)).arg(place.percent, 0, 'f', 0).arg(seconds(least));
+                } else {
+                    c.worst.reset();
+                }
+            }
+        }
+        const QString where = tr("at %1% of %2").arg(worst_at, 0, 'f', 0).arg(worst_line.toHtmlEscaped());
+        switch (worst.verdict) {
+            case PairVerdict::Good:
+            case PairVerdict::Short:
+            case PairVerdict::Overreach:
+                note << (worst.margin ? tr("Least time between them: <b>%1</b> %2, with %3 needed").arg(seconds(*worst.margin), where, seconds(least))
+                                      : tr("Only the backup trips, %1").arg(where));
+                break;
+            case PairVerdict::PrimarySilent: note << tr("The backup trips and the primary does not, %1").arg(where); break;
+            case PairVerdict::BothSilent: note << tr("Neither trips, %1").arg(where); break;
+            default: note << tr("Nowhere on this line do both trip"); break;
+        }
+        if (worst.verdict == PairVerdict::Overreach) {
+            note << (worst.primary_element.empty() ? tr("Beyond %1 of the primary").arg(QString::fromStdString(wanted.check->check.primary))
+                                                   : tr("Beyond %1 of the primary, so its %2 counts").arg(QString::fromStdString(wanted.check->check.primary), QString::fromStdString(worst.primary_element)));
+        }
+    }
+    if (c.series.empty()) {
+        c.empty = wanted.path.empty() ? tr("Place a fault on a line, or select the relay of a line, to see trip times along it.")
+                  : solved            ? tr("None of these trip for a %1 on this line.").arg(type)
+                                      : tr("This fault cannot be solved here. The line may be out of service, or data may be missing.");
+    }
+    if (fault_ && fault_->where == shortcircuit::FaultLocationKind::SlidingLine) {
+        for (std::size_t l = 0; l < wanted.path.size(); ++l) {
+            if (wanted.path[l].line_id == fault_->line_id) c.fault = TimePlot::At{static_cast<int>(l), wanted.path[l].from_first ? fault_->percent : 100.0 - fault_->percent};
+        }
+    }
+    note << (fault_ ? tr("%1 under the conditions on screen").arg(type) : tr("%1. Place a fault for another type").arg(type));
+    if (left_out) note << tr("%1 more trip").arg(left_out);
+    time_note_->setText(note.join(kBetween));
+    time_plot_->set_contents(std::move(c));
+}
+
 void CoordinationPanel::update_fault_table() {
     struct Row {
         QString relay, element, sees;
@@ -830,6 +1042,7 @@ void CoordinationPanel::update_fault_table() {
 
 void CoordinationPanel::draw_page(QPainter& p, const QRectF& area) const {
     if (tabs_->currentIndex() == kReach) reach_->print(p, area);
+    else if (tabs_->currentIndex() == kTimes) time_plot_->print(p, area);
     else curves_->print(p, area);
 }
 
@@ -843,7 +1056,7 @@ void CoordinationPanel::copy_picture() const {
 }
 
 void CoordinationPanel::save_picture() {
-    const QString path = QFileDialog::getSaveFileName(this, tr("Save Chart"), tabs_->currentIndex() == kReach ? tr("Reach.pdf") : tr("Curves.pdf"),
+    const QString path = QFileDialog::getSaveFileName(this, tr("Save Chart"), tabs_->currentIndex() == kReach ? tr("Reach.pdf") : tabs_->currentIndex() == kTimes ? tr("Time by Distance.pdf") : tr("Curves.pdf"),
                                                       tr("PDF files (*.pdf);;SVG pictures (*.svg);;PNG pictures (*.png)"));
     if (path.isEmpty()) return;
     bool saved = false;

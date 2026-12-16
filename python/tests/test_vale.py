@@ -792,6 +792,24 @@ class Relays(unittest.TestCase):
         zone.min_current_pct = 100 * amps / zone.ct_primary_amps
         self.assertEqual(max(zone.trajectory(self.study.fault(self.line.point(50))))[0], 60)
 
+    def test_trip_times(self):
+        fault = self.study.fault(self.line.point(50))
+        z1, z2 = self.relay.zones["Z1P"], self.relay.zones["Z2P"]
+        table = self.study.trip_times([self.relay, z1, z2], fault)
+        self.assertEqual(table.columns, ["line", "percent", str(self.relay), str(z1), str(z2)])
+        self.assertEqual((table["percent"][0], table["percent"][-1]), (1, 99))
+        for row in table.rows[::4]:  # the same as faults solved one by one
+            seen = self.study.fault(self.line.point(row[1])).relays[self.relay]
+            self.assertEqual(row[2:], (seen.time_sec, seen["Z1P"].time_sec, seen["Z2P"].time_sec))
+        # The end of zone 1 is found closely.
+        last = max(r["percent"] for r in table if r[str(z1)] is not None)
+        self.assertLessEqual(min(r["percent"] for r in table if r[str(z1)] is None) - last, 0.2)
+        for bad in (lambda: self.study.trip_times([], fault), lambda: self.study.trip_times(self.line, fault),
+                    lambda: self.study.trip_times(z1, self.study.fault(self.relay.bus)), lambda: self.study.trip_times(z1, fault, lines=[self.line, self.line.id, 99])):
+            with self.assertRaises(vale.StudyError):
+                bad()
+        self.assertEqual(len(self.study.trip_times(z1, self.study.fault(self.relay.bus), lines=self.line)), len(self.study.trip_times(z1, fault)))
+
     def test_what_relays_see(self):
         """A bolted three-phase fault on a line: the relay sees the line's own impedance up to it."""
         self.line.b1_pu = 0  # charging current would change it a little
@@ -1484,6 +1502,12 @@ class Plots(unittest.TestCase):
         self.assertEqual(len(whole.lines), len(reach.lines) + 1)
         path = relay.plot_reach(fault, trajectory=True)
         self.assertTrue({f"{p}%" for p in range(10, 100, 10)} <= {t.get_text() for t in path.texts})
+        times = study.plot_times([relay, relay.zones["Z2P"]], fault)
+        self.assertEqual([t.get_text() for t in times.get_legend().get_texts()], [str(relay), str(relay.zones["Z2P"])])
+        two = study.plot_times(relay, fault, lines=[study.lines[1], study.lines[2]])  # there and back, side by side
+        self.assertEqual(two.get_xlabel(), f"{study.lines[1]}, then {study.lines[2]}")
+        with self.assertRaises(vale.StudyError):
+            study.plot_times(relay, fault, lines=[study.lines[1], study.lines[3]])
         self.assertIn("out of reach", relay.plot_reach(study.fault(study.lines[4].point(90), outages=[study.lines[1]])).get_title("left"))
         new = study.relays.add(study.lines[4], "from")
         new.overcurrent.add("51", ct_primary_amps=600)

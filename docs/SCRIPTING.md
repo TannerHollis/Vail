@@ -123,6 +123,9 @@ relay.plot_reach(fault)                            # blinders=True draws whole z
 relay.plot_reach(fault, trajectory=True)           # and what it measures as the fault moves along the line
 print(relay.zones["Z1P"].trajectory(fault)[:3])     # the same as (percent, ohms)
 
+study.plot_times(line.relays, fault)                # trip time by where the fault is on its line
+print(study.trip_times([relay.zones["Z2P"], relay], fault))  # the same as a table; lines=[...] moves it along several lines
+
 study.transformers[1].self_cooled_mva = 60          # what a damage curve needs
 line.update(conductor_kcmil=336.4, conductor_start_c=75, conductor_limit_c=200)
 print(line.damage_time(12000))                      # seconds it withstands this

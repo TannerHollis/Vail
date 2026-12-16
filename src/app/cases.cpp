@@ -122,9 +122,13 @@ QString fault_place(const NetworkModel& net, const study::FaultSetup& c) {
     }
 }
 
-QString fault_text(const NetworkModel& net, const study::FaultSetup& c) {
+QString fault_type_name(shortcircuit::FaultType type) {
     const char* types[] = {"3LG", "3L", "1LG A", "1LG B", "1LG C", "LL B-C", "LL C-A", "LL A-B", "2LG B-C", "2LG C-A", "2LG A-B"};
-    return QString("%1, %2").arg(types[std::clamp(static_cast<int>(c.type), 0, 10)], fault_place(net, c));
+    return types[std::clamp(static_cast<int>(type), 0, 10)];
+}
+
+QString fault_text(const NetworkModel& net, const study::FaultSetup& c) {
+    return QString("%1, %2").arg(fault_type_name(c.type), fault_place(net, c));
 }
 
 QString terminal_text(const Study& study, const study::StudyTerminal& terminal) {
