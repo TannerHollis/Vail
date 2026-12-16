@@ -742,6 +742,50 @@ private slots:
         QVERIFY(std::abs(x.x0_pu - 0.13) < 1e-12); // left alone, so its nameplate value now means twice as much
     }
 
+    void dialogs_show_what_they_edit() {
+        Study s{benchmarks::create_aspen_benchmark_6bus(), {}, {}};
+        Ref r{Kind::Line, 1};
+        QSettings().setValue("line_units", 0);
+        EquipmentDialog dialog(s, r, false);
+        auto* sketch = dynamic_cast<EquipmentSketch*>(dialog.layout()->itemAt(0)->widget());
+        QVERIFY(sketch);
+        QCOMPARE(sketch->contents().ends.size(), 2u);
+        QVERIFY(!sketch->contents().ends[1].breaker_open);
+        field(dialog, "Name")->setText("Tie");
+        field(dialog, "Length")->setText("12.5");
+        QCOMPARE(sketch->contents().name, QString("Tie"));
+        QCOMPARE(sketch->contents().note, QString("12.5 miles"));
+        int poles = 0;
+        for (auto* box : dialog.findChildren<QCheckBox*>()) {
+            if (box->text() == "C" && ++poles == 2) box->setChecked(false);
+            if (box->text() == "In service") box->setChecked(false);
+        }
+        QVERIFY(!sketch->contents().ends[0].breaker_open && sketch->contents().ends[1].breaker_open && !sketch->contents().in_service);
+
+        // A mistake is named in the dialog, on the page where it is. Nothing is stored until it is put right.
+        auto* tabs = dialog.findChild<QTabWidget*>();
+        tabs->setCurrentIndex(2);
+        auto* x = field(dialog, "Zero sequence", 1);
+        const QString good = x->text();
+        x->setText("abc");
+        dialog.accept();
+        QVERIFY(dialog.result() != QDialog::Accepted);
+        QCOMPARE(tabs->currentIndex(), 1);
+        const auto problem = [&dialog] {
+            for (auto* l : dialog.findChildren<QLabel*>()) {
+                if (l->property("role") == "problem") return l->text();
+            }
+            return QString("no label");
+        };
+        QCOMPARE(problem(), QString("Zero sequence X needs a number."));
+        x->setText(good);
+        QVERIFY(problem().isEmpty());
+        dialog.accept();
+        QCOMPARE(dialog.result(), static_cast<int>(QDialog::Accepted));
+        QCOMPARE(s.network.lines()[0].name, std::string("Tie"));
+        QVERIFY(!s.network.lines()[0].in_service && !s.network.lines()[0].breaker_to_closed[2] && s.network.lines()[0].breaker_from_closed[2]);
+    }
+
     // --- Scripts ---
 
     void editor_keys() {
@@ -1374,6 +1418,45 @@ private slots:
         c.window.load_sample({benchmarks::create_ieee14_protection_benchmark(), {}, {}});
         QVERIFY(c.plot->curves().empty());
         QVERIFY(!c.panel->selected());
+    }
+
+    void the_relay_list_is_also_the_legend() {
+        Coordination c;
+        auto* tree = c.panel->findChild<QTreeWidget*>();
+        auto* reach = c.window.findChild<ReachPlot*>();
+        const auto row = [&](const QString& name) {
+            QTreeWidgetItem* relay = tree->topLevelItem(0);
+            int i = 0;
+            while (i + 1 < relay->childCount() && relay->child(i)->text(0) != name) ++i;
+            return relay->child(i);
+        };
+        c.panel->select({1, RelayRef::Part::Zone, "Z1P"});
+        const auto zones = reach->contents().zones.size();
+        QCOMPARE(reach->contents().zones[0].slot, reach->contents().zones[1].slot); // Z1P and Z1G
+        row("Z1P")->setCheckState(0, Qt::Unchecked);
+        QCOMPARE(reach->contents().zones.size(), zones - 1);
+        QVERIFY(reach->contents().zones[0].id != "Z1P");
+        c.panel->show_element({1, RelayRef::Part::Zone, "Z1P"});
+        QCOMPARE(reach->contents().zones.size(), zones);
+        QCOMPARE(row("Z1P")->checkState(0), Qt::Checked);
+
+        // The time beside an element is that of its curve, and goes when the fault does.
+        QCOMPARE(row("67P")->text(2), QString("%1 s").arg(*c.curve().fault_sec(), 0, 'f', 3));
+        c.panel->set_fault(nullptr);
+        QVERIFY(row("67P")->text(2).isEmpty());
+
+        // The switch in the header acts on what is selected.
+        c.panel->select(c.phase);
+        QCheckBox* in_use = nullptr;
+        for (auto* box : c.panel->findChildren<QCheckBox*>()) {
+            if (box->text() == "In use") in_use = box;
+        }
+        QVERIFY(in_use && in_use->isChecked());
+        in_use->setChecked(false);
+        QVERIFY(!c.element().enabled);
+        QCOMPARE(c.doc().undo_stack().count(), 1);
+        c.doc().undo_stack().undo();
+        QVERIFY(c.element().enabled && in_use->isChecked());
     }
 
     void a_pair_opens_its_fault() {

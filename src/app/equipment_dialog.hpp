@@ -1,6 +1,7 @@
 #pragma once
 
 #include "document.hpp"
+#include "equipment_sketch.hpp"
 
 #include <QDialog>
 
@@ -59,6 +60,9 @@ public:
 
     void accept() override;
 
+protected:
+    void resizeEvent(QResizeEvent* event) override;
+
 private:
     void build_bus(Bus& bus);
     void build_line(TransmissionLine& line);
@@ -69,24 +73,43 @@ private:
     void build_load(Load& l);
     void build_shunt(Shunt& s);
 
+    /// One number in a row of several. Without a target its place stays empty.
+    struct Cell {
+        QString name; // for messages; added to the label of the row
+        Real* target{nullptr};
+        QString unit{};
+        Real factor{1.0};
+    };
+
     QFormLayout* add_tab(const QString& title);
+    /// Names above the columns that numbers() fills.
+    void columns(QFormLayout* form, const QStringList& names);
+    void numbers(QFormLayout* form, const QString& label, const std::vector<Cell>& cells, const QString& called = {});
+    void in_service(bool& target);
+    void note(QFormLayout* form, const QString& text);
+    /// Say what is wrong below the form. `field`, if any, is brought into view.
+    void show_problem(const QString& text, QWidget* field = nullptr);
+    void update_sketch();
     NumberField& number(QFormLayout* form, const QString& label, Real& target, const QString& unit = {}, Real factor = 1.0);
-    /// R and X side by side. Returns their positions in fields_.
-    std::pair<std::size_t, std::size_t> impedance(QFormLayout* form, const QString& label, Real& r, Real& x,
-                                                   const QString& unit, Real factor = 1.0);
+    /// R and X, in the first two columns.
+    void impedance(QFormLayout* form, const QString& label, Real& r, Real& x, Real factor = 1.0, const QString& called = {});
     QLineEdit* text(QFormLayout* form, const QString& label, std::string& target);
     QCheckBox* check(QFormLayout* form, const QString& label, bool& target);
-    void poles(QFormLayout* form, const QString& label, std::array<bool, 3>& closed);
-    void connection(QFormLayout* form, const QString& label, WindingConnection& target);
-    void fixed(QFormLayout* form, const QString& label, const QString& value);
+    std::vector<QCheckBox*> poles(QFormLayout* form, const QString& label, std::array<bool, 3>& closed);
+    QComboBox* connection(QFormLayout* form, const QString& label, WindingConnection& target);
     QComboBox* bus_choice(QFormLayout* form, const QString& label, int& target, const std::vector<int>& offered);
     [[nodiscard]] QString bus_name(int id) const;
-    QLineEdit* make_edit(QFormLayout* form);
+    [[nodiscard]] EquipmentSketch::End end_at(int bus) const;
+    QLineEdit* make_edit(QFormLayout* form, const QString& unit = {});
 
     Study& draft_;
     Ref& ref_;
     bool is_new_;
+    EquipmentSketch* sketch_;
     QTabWidget* tabs_;
+    QLabel* problem_;
+    QCheckBox* in_service_{nullptr};
+    std::function<void(EquipmentSketch::Contents&)> describe_; // fills the sketch from the form
     std::vector<std::unique_ptr<NumberField>> fields_;
     std::vector<std::function<void()>> store_;      // copy non-numeric widgets into the draft
     std::vector<std::function<QString()>> checks_;  // run after storing; a message keeps the dialog open
@@ -105,6 +128,7 @@ public:
 private:
     Real base_;
     Real frequency_;
+    QLabel* problem_;
     std::unique_ptr<NumberField> base_field_;
     std::unique_ptr<NumberField> frequency_field_;
 };

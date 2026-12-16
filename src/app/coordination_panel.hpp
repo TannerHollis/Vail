@@ -24,7 +24,8 @@ class QMenu;
 class QPushButton;
 class QScrollArea;
 class QTableWidget;
-class QTabWidget;
+class QStackedWidget;
+class QTabBar;
 class QToolButton;
 class QTreeWidget;
 class QTreeWidgetItem;
@@ -57,6 +58,8 @@ public:
     void show_curves(const std::vector<RelayRef>& refs, const std::set<Ref>& damage = {});
     /// Draw the damage curve of a line or transformer, or stop drawing it.
     void show_damage(Ref branch, bool on);
+    /// Draw a distance zone on the reach page, or stop drawing it. All are drawn at first.
+    void show_zone(const RelayRef& ref, bool on);
     /// Select an element and open the page that shows it.
     void show_element(const RelayRef& ref);
     void show_page(int page) const;
@@ -83,6 +86,8 @@ private:
     [[nodiscard]] QString label_of(const RelayRef& ref) const;
 
     void fill_tree();
+    void update_times();
+    void update_icons();
     void fill_voltages();
     void fill_add_menu();
     void update_plots();
@@ -94,6 +99,7 @@ private:
 
     void build_form();
     void refresh_form();
+    [[nodiscard]] bool& in_use(); // of the selected relay or element
     [[nodiscard]] QString form_shape() const; // the rows of the form depend on this
     void relay_form(QFormLayout* form);
     void overcurrent_form(QFormLayout* form);
@@ -124,6 +130,7 @@ private:
     std::map<Ref, protection::DamageCurve> damage_exact_; // of those on the chart, as they take fault solutions
     std::map<Ref, Real> damage_amps_;               // in the fault on screen
     std::set<Ref> damage_shown_;
+    std::set<RelayRef> zones_hidden_;
     std::vector<protection::PairCheck> pairs_;
 
     protection::RelayGroup draft_; // the selected relay, as the form edits it
@@ -137,12 +144,16 @@ private:
     QToolButton* add_;
     QMenu* add_menu_;
     QToolButton* delete_;
+    QLabel* title_;
+    QCheckBox* in_use_;
     QLabel* note_;
     QScrollArea* form_area_;
-    QTabWidget* pages_;
+    QTabBar* tabs_;
+    QStackedWidget* pages_;
     CurvePlot* curves_;
     QLabel* order_;
     ReachPlot* reach_;
+    QLabel* reach_note_;
     QTableWidget* fault_table_;
     QLabel* fault_note_;
     QDoubleSpinBox* margin_;

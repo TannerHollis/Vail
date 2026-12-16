@@ -1,5 +1,7 @@
 #include "equipment_dialog.hpp"
 
+#include "form_kit.hpp"
+
 #include <vale/core/units.hpp>
 #include <vale/edit/diagram.hpp>
 
@@ -7,13 +9,16 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QSettings>
 #include <QSpinBox>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -35,6 +40,26 @@ std::optional<double> parse(const QString& text) {
     if (!ok || !std::isfinite(v)) return std::nullopt;
     return v;
 }
+
+constexpr int kLabels = 150; // width of the labels, the same on every page
+
+/// The end of a dialog: what is wrong, if anything, and the buttons.
+QFrame* foot(QDialog* dialog, QLabel* problem) {
+    auto* frame = new QFrame;
+    frame->setObjectName("foot");
+    auto* row = new QHBoxLayout(frame);
+    row->setContentsMargins(16, 10, 16, 10);
+    problem->setWordWrap(true);
+    problem->setProperty("role", "problem");
+    row->addWidget(problem, 1);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    row->addWidget(buttons);
+    return frame;
+}
+
+QString quantity(const NumberField& field, const QString& unit) { return QString("%1 %2").arg(field.value(), 0, 'g', 6).arg(unit); }
 
 } // namespace
 
@@ -96,7 +121,7 @@ QString NumberField::store() {
 // ---------------------------------------------------------------------------
 
 EquipmentDialog::EquipmentDialog(Study& draft, Ref& ref, bool is_new, QWidget* parent)
-    : QDialog(parent), draft_(draft), ref_(ref), is_new_(is_new), tabs_(new QTabWidget) {
+    : QDialog(parent), draft_(draft), ref_(ref), is_new_(is_new), sketch_(new EquipmentSketch), tabs_(new QTabWidget), problem_(new QLabel) {
     NetworkModel& net = draft_.network;
     switch (ref.kind) {
         case Kind::Bus: build_bus(net.bus_by_id(ref.id)); break;
@@ -108,14 +133,50 @@ EquipmentDialog::EquipmentDialog(Study& draft, Ref& ref, bool is_new, QWidget* p
         case Kind::Load: build_load(by_id(net.loads_mut(), ref.id)); break;
         case Kind::Shunt: build_shunt(by_id(net.shunts_mut(), ref.id)); break;
     }
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    buttons->button(QDialogButtonBox::Ok);
-    connect(buttons, &QDialogButtonBox::accepted, this, &EquipmentDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    tabs_->setObjectName("sheet");
+    tabs_->setAttribute(Qt::WA_StyledBackground);
+    tabs_->setDocumentMode(true);
     auto* layout = new QVBoxLayout(this);
-    layout->addWidget(tabs_);
-    layout->addWidget(buttons);
-    setMinimumWidth(440);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(sketch_);
+    layout->addWidget(tabs_, 1);
+    layout->addWidget(foot(this, problem_));
+    setMinimumWidth(580);
+
+    // Whatever is typed or chosen shows at once.
+    for (auto* e : findChildren<QLineEdit*>()) connect(e, &QLineEdit::textChanged, this, &EquipmentDialog::update_sketch);
+    for (auto* c : findChildren<QComboBox*>()) connect(c, &QComboBox::currentIndexChanged, this, &EquipmentDialog::update_sketch);
+    for (auto* c : findChildren<QCheckBox*>()) connect(c, &QCheckBox::toggled, this, &EquipmentDialog::update_sketch);
+    update_sketch();
+}
+
+void EquipmentDialog::resizeEvent(QResizeEvent* event) {
+    QDialog::resizeEvent(event);
+    if (!in_service_) return;
+    // At the right end of the row of tabs. A corner widget of the tabs would not line up with them.
+    const QSize size = in_service_->sizeHint();
+    const int row = tabs_->tabBar()->sizeHint().height();
+    in_service_->setGeometry(QRect(QPoint(width() - size.width() - 16, tabs_->y() + 1 + (row - size.height()) / 2), size));
+    in_service_->raise();
+}
+
+void EquipmentDialog::update_sketch() {
+    problem_->clear();
+    EquipmentSketch::Contents c;
+    c.kind = ref_.kind;
+    c.in_service = !in_service_ || in_service_->isChecked();
+    describe_(c);
+    sketch_->set_contents(std::move(c));
+}
+
+void EquipmentDialog::show_problem(const QString& text, QWidget* field) {
+    problem_->setText(text);
+    if (!field) return;
+    for (int i = 0; i < tabs_->count(); ++i) {
+        if (tabs_->widget(i)->isAncestorOf(field)) tabs_->setCurrentIndex(i);
+    }
+    field->setFocus();
 }
 
 bool EquipmentDialog::edit(Study& draft, Ref& ref, bool is_new, QWidget* parent, bool damage) {
@@ -130,14 +191,14 @@ bool EquipmentDialog::edit(Study& draft, Ref& ref, bool is_new, QWidget* parent,
 void EquipmentDialog::accept() {
     for (const auto& f : fields_) {
         if (const QString problem = f->store(); !problem.isEmpty()) {
-            QMessageBox::warning(this, windowTitle(), problem);
+            show_problem(problem, f->edit());
             return;
         }
     }
     for (const auto& s : store_) s();
     for (const auto& c : checks_) {
         if (const QString problem = c(); !problem.isEmpty()) {
-            if (problem != " ") QMessageBox::warning(this, windowTitle(), problem);
+            show_problem(problem.trimmed()); // a space means the user said no to a question
             return;
         }
     }
@@ -151,39 +212,75 @@ void EquipmentDialog::accept() {
 QFormLayout* EquipmentDialog::add_tab(const QString& title) {
     auto* page = new QWidget;
     auto* form = new QFormLayout(page);
-    form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+    form->setContentsMargins(16, 14, 16, 16);
+    form->setHorizontalSpacing(12);
+    form->setVerticalSpacing(8);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     tabs_->addTab(page, title);
     return form;
 }
 
-QLineEdit* EquipmentDialog::make_edit(QFormLayout* form) { return new QLineEdit(form->parentWidget()); }
+QLineEdit* EquipmentDialog::make_edit(QFormLayout* form, const QString& unit) { return new UnitEdit(unit, form->parentWidget()); }
 
 NumberField& EquipmentDialog::number(QFormLayout* form, const QString& label, Real& target, const QString& unit, Real factor) {
-    auto* edit = make_edit(form);
-    form->addRow(unit.isEmpty() ? label : QString("%1 (%2)").arg(label, unit), edit);
+    auto* edit = make_edit(form, unit);
+    form->addRow(form_label(label, kLabels), edit);
     fields_.push_back(std::make_unique<NumberField>(edit, label, target, factor));
     return *fields_.back();
 }
 
-std::pair<std::size_t, std::size_t> EquipmentDialog::impedance(
-    QFormLayout* form, const QString& label, Real& r, Real& x, const QString& unit, Real factor) {
+void EquipmentDialog::columns(QFormLayout* form, const QStringList& names) {
     auto* row = new QHBoxLayout;
-    auto* re = make_edit(form);
-    auto* xe = make_edit(form);
-    row->addWidget(new QLabel("R"));
-    row->addWidget(re);
-    row->addWidget(new QLabel("X"));
-    row->addWidget(xe);
-    form->addRow(unit.isEmpty() ? label : QString("%1 (%2)").arg(label, unit), row);
-    fields_.push_back(std::make_unique<NumberField>(re, label + " R", r, factor));
-    fields_.push_back(std::make_unique<NumberField>(xe, label + " X", x, factor));
-    return {fields_.size() - 2, fields_.size() - 1};
+    row->setSpacing(8);
+    for (const QString& name : names) {
+        auto* l = new QLabel(name);
+        l->setProperty("role", "muted");
+        l->setMinimumWidth(1); // the fields decide how wide a column is
+        row->addWidget(l, 1);
+    }
+    form->addRow(form_label({}, kLabels), row);
+}
+
+void EquipmentDialog::numbers(QFormLayout* form, const QString& label, const std::vector<Cell>& cells, const QString& called) {
+    auto* row = new QHBoxLayout;
+    row->setSpacing(8);
+    for (const Cell& c : cells) {
+        if (!c.target) {
+            auto* empty = new QWidget;
+            empty->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+            row->addWidget(empty, 1);
+            continue;
+        }
+        auto* edit = make_edit(form, c.unit);
+        edit->setMinimumWidth(60);
+        row->addWidget(edit, 1);
+        const QString name = (called.isEmpty() ? label : called) + (c.name.isEmpty() ? QString() : " " + c.name);
+        fields_.push_back(std::make_unique<NumberField>(edit, name, *c.target, c.factor));
+    }
+    form->addRow(form_label(label, kLabels), row);
+}
+
+void EquipmentDialog::impedance(QFormLayout* form, const QString& label, Real& r, Real& x, Real factor, const QString& called) {
+    numbers(form, label, {{"R", &r, {}, factor}, {"X", &x, {}, factor}}, called);
+}
+
+void EquipmentDialog::in_service(bool& target) {
+    in_service_ = new QCheckBox(tr("In service"), this); // placed by resizeEvent()
+    in_service_->setChecked(target);
+    store_.push_back([this, &target] { target = in_service_->isChecked(); });
+}
+
+void EquipmentDialog::note(QFormLayout* form, const QString& text) {
+    auto* l = new QLabel(text);
+    l->setProperty("role", "muted");
+    l->setWordWrap(true);
+    form->addRow(l);
 }
 
 QLineEdit* EquipmentDialog::text(QFormLayout* form, const QString& label, std::string& target) {
     auto* edit = make_edit(form);
     edit->setText(QString::fromStdString(target));
-    form->addRow(label, edit);
+    form->addRow(form_label(label, kLabels), edit);
     store_.push_back([edit, &target] { target = edit->text().trimmed().toStdString(); });
     return edit;
 }
@@ -191,24 +288,28 @@ QLineEdit* EquipmentDialog::text(QFormLayout* form, const QString& label, std::s
 QCheckBox* EquipmentDialog::check(QFormLayout* form, const QString& label, bool& target) {
     auto* box = new QCheckBox(label);
     box->setChecked(target);
-    form->addRow(QString(), box);
+    form->addRow(form_label({}, kLabels), box);
     store_.push_back([box, &target] { target = box->isChecked(); });
     return box;
 }
 
-void EquipmentDialog::poles(QFormLayout* form, const QString& label, std::array<bool, 3>& closed) {
+std::vector<QCheckBox*> EquipmentDialog::poles(QFormLayout* form, const QString& label, std::array<bool, 3>& closed) {
     auto* row = new QHBoxLayout;
+    row->setSpacing(18);
+    std::vector<QCheckBox*> boxes;
     for (std::size_t i = 0; i < 3; ++i) {
         auto* box = new QCheckBox(QString(QChar('A' + static_cast<int>(i))));
         box->setChecked(closed[i]);
         row->addWidget(box);
+        boxes.push_back(box);
         store_.push_back([box, &closed, i] { closed[i] = box->isChecked(); });
     }
     row->addStretch();
-    form->addRow(label, row);
+    form->addRow(form_label(label, kLabels), row);
+    return boxes;
 }
 
-void EquipmentDialog::connection(QFormLayout* form, const QString& label, WindingConnection& target) {
+QComboBox* EquipmentDialog::connection(QFormLayout* form, const QString& label, WindingConnection& target) {
     auto* box = new QComboBox;
     box->addItem(tr("Wye, grounded"), static_cast<int>(WindingConnection::WyeGrounded));
     box->addItem(tr("Wye, ungrounded"), static_cast<int>(WindingConnection::WyeUngrounded));
@@ -216,12 +317,14 @@ void EquipmentDialog::connection(QFormLayout* form, const QString& label, Windin
     box->addItem(tr("Delta, leading 30°"), static_cast<int>(WindingConnection::DeltaLeading));
     box->addItem(tr("Autotransformer"), static_cast<int>(WindingConnection::Auto));
     box->setCurrentIndex(box->findData(static_cast<int>(target)));
-    form->addRow(label, box);
+    form->addRow(form_label(label, kLabels), box);
     store_.push_back([box, &target] { target = static_cast<WindingConnection>(box->currentData().toInt()); });
+    return box;
 }
 
-void EquipmentDialog::fixed(QFormLayout* form, const QString& label, const QString& value) {
-    form->addRow(label, new QLabel(value));
+EquipmentSketch::End EquipmentDialog::end_at(int bus) const {
+    const Bus& b = draft_.network.bus_by_id(bus);
+    return {QString("%1 %2").arg(b.id).arg(QString::fromStdString(b.name)), b.base_kv, {}, false};
 }
 
 QString EquipmentDialog::bus_name(int id) const {
@@ -235,7 +338,7 @@ QComboBox* EquipmentDialog::bus_choice(QFormLayout* form, const QString& label, 
     if (target && box->findData(target) < 0 && draft_.network.bus_index(target)) box->addItem(bus_name(target), target);
     const int at = box->findData(target);
     box->setCurrentIndex(std::max(at, 0));
-    form->addRow(label, box);
+    form->addRow(form_label(label, kLabels), box);
     // An unset choice stays unset unless the user picks one.
     store_.push_back([box, &target, unset = at < 0, first = box->currentIndex()] {
         if (!unset || box->currentIndex() != first) target = box->currentData().toInt();
@@ -252,12 +355,12 @@ void EquipmentDialog::build_bus(Bus& bus) {
     auto* f = add_tab(tr("General"));
     auto* number_edit = make_edit(f);
     number_edit->setText(QString::number(bus.id));
-    f->addRow(tr("Number"), number_edit);
+    f->addRow(form_label(tr("Number"), kLabels), number_edit);
     auto* name = text(f, tr("Name"), bus.name);
     name->selectAll();
     name->setFocus();
     const Real old_kv = bus.base_kv;
-    number(f, tr("Nominal voltage"), bus.base_kv, "kV");
+    const NumberField& kv = number(f, tr("Nominal voltage"), bus.base_kv, "kV");
 
     auto* type = new QComboBox;
     type->addItem(tr("Load (PQ)"), static_cast<int>(BusType::PQ));
@@ -265,20 +368,26 @@ void EquipmentDialog::build_bus(Bus& bus) {
     type->addItem(tr("Swing (slack)"), static_cast<int>(BusType::Slack));
     if (bus.type == BusType::Isolated) type->addItem(tr("Isolated"), static_cast<int>(BusType::Isolated));
     type->setCurrentIndex(type->findData(static_cast<int>(bus.type)));
-    f->addRow(tr("Type"), type);
+    f->addRow(form_label(tr("Type"), kLabels), type);
     store_.push_back([type, &bus] { bus.type = static_cast<BusType>(type->currentData().toInt()); });
 
+    describe_ = [number_edit, name, &kv, type](EquipmentSketch::Contents& c) {
+        c.ends = {{QString("%1 %2").arg(number_edit->text(), name->text()), kv.value()}};
+        c.note = type->currentText();
+    };
+
+    form_section(f, tr("Where it belongs"));
     auto* substation = new QComboBox;
     substation->addItem(tr("None"), 0);
     for (const auto& s : draft_.network.substations()) substation->addItem(QString::fromStdString(s.name), s.id);
     substation->setCurrentIndex(std::max(0, substation->findData(bus.substation_id)));
-    f->addRow(tr("Substation"), substation);
+    f->addRow(form_label(tr("Substation"), kLabels), substation);
     store_.push_back([substation, &bus] { bus.substation_id = substation->currentData().toInt(); });
 
     const auto whole = [&](const QString& label, int& target) {
         auto* edit = make_edit(f);
         edit->setText(QString::number(target));
-        f->addRow(label, edit);
+        f->addRow(form_label(label, kLabels), edit);
         checks_.push_back([edit, &target, label]() -> QString {
             bool ok = false;
             const int v = edit->text().trimmed().toInt(&ok);
@@ -291,10 +400,12 @@ void EquipmentDialog::build_bus(Bus& bus) {
     whole(tr("Zone"), bus.zone);
 
     auto* v = add_tab(tr("Voltage"));
-    number(v, tr("Starting voltage"), bus.v_mag_pu, "pu");
-    number(v, tr("Starting angle"), bus.v_ang_deg, tr("degrees"));
-    number(v, tr("Lowest acceptable voltage"), bus.v_min_pu, "pu");
-    number(v, tr("Highest acceptable voltage"), bus.v_max_pu, "pu");
+    form_section(v, tr("Where the power flow starts"));
+    number(v, tr("Voltage"), bus.v_mag_pu, "pu");
+    number(v, tr("Angle"), bus.v_ang_deg, "°");
+    form_section(v, tr("Acceptable voltage"));
+    number(v, tr("Lowest"), bus.v_min_pu, "pu");
+    number(v, tr("Highest"), bus.v_max_pu, "pu");
 
     checks_.push_back([this, &bus]() -> QString {
         if (bus.base_kv <= 0.0) return tr("The nominal voltage must be greater than zero.");
@@ -343,37 +454,46 @@ void EquipmentDialog::build_line(TransmissionLine& line) {
     const Real z_base = kv * kv / draft_.network.base_mva();
 
     auto* f = add_tab(tr("General"));
-    fixed(f, tr("From bus"), bus_name(line.bus_from));
-    fixed(f, tr("To bus"), bus_name(line.bus_to));
-    text(f, tr("Name"), line.name);
+    in_service(line.in_service);
+    auto* name = text(f, tr("Name"), line.name);
     text(f, tr("Circuit"), line.circuit_id);
-    number(f, tr("Length"), line.length_miles, tr("miles"));
-    number(f, tr("Normal rating"), line.rate_a_mva, "MVA");
-    number(f, tr("Emergency rating"), line.rate_b_mva, "MVA");
-    number(f, tr("Short-time rating"), line.rate_c_mva, "MVA");
-    check(f, tr("In service"), line.in_service);
-    poles(f, tr("Breaker poles closed, from end"), line.breaker_from_closed);
-    poles(f, tr("Breaker poles closed, to end"), line.breaker_to_closed);
+    const NumberField& length = number(f, tr("Length"), line.length_miles, tr("miles"));
+    form_section(f, tr("Ratings"));
+    columns(f, {tr("Normal"), tr("Emergency"), tr("Short-time")});
+    numbers(f, tr("Rating"), {{tr("normal"), &line.rate_a_mva, "MVA"}, {tr("emergency"), &line.rate_b_mva, "MVA"}, {tr("short-time"), &line.rate_c_mva, "MVA"}});
+    form_section(f, tr("Closed breaker poles"));
+    const EquipmentSketch::End from = end_at(line.bus_from);
+    const EquipmentSketch::End to = end_at(line.bus_to);
+    const auto from_poles = poles(f, tr("At %1").arg(from.bus), line.breaker_from_closed);
+    const auto to_poles = poles(f, tr("At %1").arg(to.bus), line.breaker_to_closed);
+    describe_ = [=, &length](EquipmentSketch::Contents& c) {
+        const auto open = [](const std::vector<QCheckBox*>& boxes) { return std::any_of(boxes.begin(), boxes.end(), [](const QCheckBox* b) { return !b->isChecked(); }); };
+        c.name = name->text();
+        if (length.value() > 0.0) c.note = quantity(length, tr("miles"));
+        c.ends = {from, to};
+        c.ends[0].breaker_open = open(from_poles);
+        c.ends[1].breaker_open = open(to_poles);
+    };
 
     auto* z = add_tab(tr("Impedance"));
     auto* units = new QComboBox;
     units->setObjectName("units");
     units->addItem(tr("Per unit on %1 MVA, %2 kV").arg(draft_.network.base_mva()).arg(kv));
     units->addItem(tr("Ohms and microsiemens"));
-    z->addRow(tr("Units"), units);
+    z->addRow(form_label(tr("Units"), kLabels), units);
+    form_section(z, tr("Sequence impedances"));
+    columns(z, {"R", "X", tr("B, charging")});
 
     const std::size_t first = fields_.size();
-    impedance(z, tr("Positive sequence"), line.r1_pu, line.x1_pu, {});
-    number(z, tr("Positive-sequence charging B"), line.b1_pu);
-    impedance(z, tr("Zero sequence"), line.r0_pu, line.x0_pu, {});
-    number(z, tr("Zero-sequence charging B"), line.b0_pu);
+    const auto sequence = [&](const QString& label, Real& r, Real& x, Real& b) { numbers(z, label, {{"R", &r}, {"X", &x}, {"B", &b}}); };
+    sequence(tr("Positive sequence"), line.r1_pu, line.x1_pu, line.b1_pu);
+    sequence(tr("Zero sequence"), line.r0_pu, line.x0_pu, line.b0_pu);
 
     const bool same = line.r1_pu == line.r2_pu && line.x1_pu == line.x2_pu && line.b1_pu == line.b2_pu;
     auto* equal = new QCheckBox(tr("Negative sequence same as positive"));
     equal->setChecked(same);
-    z->addRow(QString(), equal);
-    impedance(z, tr("Negative sequence"), line.r2_pu, line.x2_pu, {});
-    number(z, tr("Negative-sequence charging B"), line.b2_pu);
+    sequence(tr("Negative sequence"), line.r2_pu, line.x2_pu, line.b2_pu);
+    z->addRow(form_label({}, kLabels), equal);
     const auto enable_negative = [this, equal, first] {
         for (std::size_t i = first + 6; i < first + 9; ++i) fields_[i]->edit()->setEnabled(!equal->isChecked());
     };
@@ -402,20 +522,20 @@ void EquipmentDialog::build_line(TransmissionLine& line) {
     metal->addItem(tr("Aluminum, also with a steel core"), static_cast<int>(ConductorMetal::Aluminum));
     metal->addItem(tr("Copper"), static_cast<int>(ConductorMetal::Copper));
     metal->setCurrentIndex(metal->findData(static_cast<int>(line.conductor_metal)));
-    d->addRow(tr("Conductor"), metal);
+    form_section(d, tr("Conductor"));
+    d->addRow(form_label(tr("Metal"), kLabels), metal);
     store_.push_back([metal, &line] { line.conductor_metal = static_cast<ConductorMetal>(metal->currentData().toInt()); });
-    number(d, tr("Size, without any steel"), line.conductor_kcmil, "kcmil");
+    number(d, tr("Size, without steel"), line.conductor_kcmil, "kcmil");
     auto* bundle = new QSpinBox;
     bundle->setRange(1, 12);
+    bundle->setButtonSymbols(QAbstractSpinBox::NoButtons);
     bundle->setValue(line.conductors_per_phase);
-    d->addRow(tr("Conductors per phase"), bundle);
+    d->addRow(form_label(tr("Conductors per phase"), kLabels), bundle);
     store_.push_back([bundle, &line] { line.conductors_per_phase = bundle->value(); });
-    number(d, tr("Temperature before the fault"), line.conductor_start_c, "°C");
-    number(d, tr("Highest temperature allowed"), line.conductor_limit_c, "°C");
-    auto* why = new QLabel(tr("Optional. With a size and both temperatures, the Coordination panel can show how long the conductor withstands a fault."));
-    why->setProperty("role", "muted");
-    why->setWordWrap(true);
-    d->addRow(why);
+    form_section(d, tr("Temperature"));
+    number(d, tr("Before the fault"), line.conductor_start_c, "°C");
+    number(d, tr("Highest allowed"), line.conductor_limit_c, "°C");
+    note(d, tr("Optional. With a size and both temperatures, the Coordination panel can show how long the conductor withstands a fault."));
     checks_.push_back([&line]() -> QString {
         if (line.conductor_kcmil < 0.0) return tr("The conductor size cannot be negative.");
         if (line.conductor_kcmil > 0.0 && line.conductor_limit_c <= line.conductor_start_c) {
@@ -438,30 +558,41 @@ void EquipmentDialog::build_transformer2(Transformer2W& x) {
     const Real system = draft_.network.base_mva();
 
     auto* f = add_tab(tr("General"));
-    fixed(f, tr("Primary bus"), bus_name(x.bus_primary));
-    fixed(f, tr("Secondary bus"), bus_name(x.bus_secondary));
-    text(f, tr("Name"), x.name);
+    in_service(x.in_service);
+    auto* name = text(f, tr("Name"), x.name);
     text(f, tr("Circuit"), x.circuit_id);
-    number(f, tr("Nameplate base"), x.mva_base, "MVA");
+    form_section(f, tr("Nameplate"));
+    const NumberField& nameplate = number(f, tr("Nameplate base"), x.mva_base, "MVA");
     const std::size_t base_field = fields_.size() - 1;
     number(f, tr("Rating"), x.rate_a_mva, "MVA");
-    connection(f, tr("Primary connection"), x.conn_primary);
-    connection(f, tr("Secondary connection"), x.conn_secondary);
-    check(f, tr("In service"), x.in_service);
+    form_section(f, tr("Connections"));
+    auto* primary = connection(f, tr("Primary"), x.conn_primary);
+    auto* secondary = connection(f, tr("Secondary"), x.conn_secondary);
+    describe_ = [=, this, &x, &nameplate](EquipmentSketch::Contents& c) {
+        c.name = name->text();
+        c.note = quantity(nameplate, "MVA");
+        c.ends = {end_at(x.bus_primary), end_at(x.bus_secondary)};
+        c.ends[0].note = primary->currentText();
+        c.ends[1].note = secondary->currentText();
+    };
 
-    const QString unit = tr("pu on nameplate");
     const Real k = system / x.mva_base;
     auto* z = add_tab(tr("Impedance"));
     const std::size_t first = fields_.size();
-    impedance(z, tr("Positive sequence"), x.r1_pu, x.x1_pu, unit, k);
-    impedance(z, tr("Zero sequence"), x.r0_pu, x.x0_pu, unit, k);
-    impedance(z, tr("Primary neutral to ground"), x.rg_primary_pu, x.xg_primary_pu, unit, k);
-    impedance(z, tr("Secondary neutral to ground"), x.rg_secondary_pu, x.xg_secondary_pu, unit, k);
-    auto* tertiary = check(z, tr("Has a buried delta tertiary"), x.has_buried_tertiary_delta);
-    impedance(z, tr("Tertiary zero sequence"), x.r0_tertiary_pu, x.x0_tertiary_pu, unit, k);
+    form_section(z, tr("Windings, per unit on the nameplate base"));
+    columns(z, {"R", "X"});
+    impedance(z, tr("Positive sequence"), x.r1_pu, x.x1_pu, k);
+    impedance(z, tr("Zero sequence"), x.r0_pu, x.x0_pu, k);
+    form_section(z, tr("Neutral to ground"));
+    impedance(z, tr("Primary"), x.rg_primary_pu, x.xg_primary_pu, k, tr("Primary neutral"));
+    impedance(z, tr("Secondary"), x.rg_secondary_pu, x.xg_secondary_pu, k, tr("Secondary neutral"));
+    form_section(z, tr("Buried delta tertiary"));
+    auto* tertiary = check(z, tr("Has one"), x.has_buried_tertiary_delta);
+    impedance(z, tr("Zero sequence"), x.r0_tertiary_pu, x.x0_tertiary_pu, k, tr("Tertiary zero sequence"));
     const std::size_t admittances = fields_.size();
-    number(z, tr("Magnetizing conductance"), x.g_mag_pu, unit, 1.0 / k);
-    number(z, tr("Magnetizing susceptance"), x.b_mag_pu, unit, 1.0 / k);
+    form_section(z, tr("Magnetizing branch"));
+    columns(z, {"G", "B"});
+    numbers(z, tr("Admittance"), {{"G", &x.g_mag_pu, {}, 1.0 / k}, {"B", &x.b_mag_pu, {}, 1.0 / k}}, tr("Magnetizing"));
     const auto enable_tertiary = [this, tertiary, admittances] {
         fields_[admittances - 2]->edit()->setEnabled(tertiary->isChecked());
         fields_[admittances - 1]->edit()->setEnabled(tertiary->isChecked());
@@ -477,28 +608,33 @@ void EquipmentDialog::build_transformer2(Transformer2W& x) {
     });
 
     auto* t = add_tab(tr("Taps"));
+    form_section(t, tr("Fixed"));
     number(t, tr("Primary tap"), x.tap_primary_pu, "pu");
     number(t, tr("Secondary tap"), x.tap_secondary_pu, "pu");
-    number(t, tr("Extra phase shift"), x.phase_shift_deg, tr("degrees, primary leads"));
-    check(t, tr("Adjusts its tap automatically under load"), x.ultc_enabled);
+    number(t, tr("Extra phase shift"), x.phase_shift_deg, tr("°, primary leads"));
+    form_section(t, tr("Under load"));
+    auto* automatic = check(t, tr("Adjusts its tap automatically"), x.ultc_enabled);
     std::vector<int> all;
     for (const auto& b : draft_.network.buses()) all.push_back(b.id);
     if (x.controlled_bus == 0) x.controlled_bus = x.bus_secondary;
-    bus_choice(t, tr("Controlled bus"), x.controlled_bus, all);
+    auto* controlled = bus_choice(t, tr("Controlled bus"), x.controlled_bus, all);
+    const std::size_t regulation = fields_.size();
     number(t, tr("Target voltage"), x.v_target_pu, "pu");
     number(t, tr("Deadband"), x.v_deadband_pu, "pu");
-    number(t, tr("Lowest tap"), x.tap_min_pu, "pu");
-    number(t, tr("Highest tap"), x.tap_max_pu, "pu");
-    number(t, tr("Tap step"), x.tap_step_pu, "pu");
+    columns(t, {tr("Lowest"), tr("Highest"), tr("Step")});
+    numbers(t, tr("Tap range"), {{tr("lowest"), &x.tap_min_pu, "pu"}, {tr("highest"), &x.tap_max_pu, "pu"}, {tr("step"), &x.tap_step_pu, "pu"}});
+    const auto enable_regulation = [this, automatic, controlled, regulation] {
+        controlled->setEnabled(automatic->isChecked());
+        for (std::size_t i = regulation; i < regulation + 5; ++i) fields_[i]->edit()->setEnabled(automatic->isChecked());
+    };
+    connect(automatic, &QCheckBox::toggled, this, enable_regulation);
+    enable_regulation();
 
     auto* d = add_tab(tr("Damage Curve"));
     number(d, tr("Self-cooled rating"), x.self_cooled_mva, "MVA");
-    check(d, tr("Through faults are frequent, so mechanical damage counts"), x.frequent_faults);
-    auto* why = new QLabel(tr("Optional. With a rating, the Coordination panel can show how long the transformer withstands a fault. "
+    check(d, tr("Through faults are frequent, so mechanical\ndamage counts"), x.frequent_faults);
+    note(d, tr("Optional. With a rating, the Coordination panel can show how long the transformer withstands a fault. "
                               "The curve is for liquid-immersed three-phase transformers. Above 30 MVA mechanical damage always counts, up to 0.5 MVA never."));
-    why->setProperty("role", "muted");
-    why->setWordWrap(true);
-    d->addRow(why);
 
     checks_.push_back([&x]() -> QString {
         if (x.self_cooled_mva < 0.0) return tr("The self-cooled rating cannot be negative.");
@@ -511,35 +647,41 @@ void EquipmentDialog::build_transformer2(Transformer2W& x) {
         }
         return {};
     });
-    if (is_new_) tabs_->setCurrentIndex(0);
 }
 
 void EquipmentDialog::build_transformer3(Transformer3W& x) {
     setWindowTitle(is_new_ ? tr("Add Three-Winding Transformer") : tr("Three-Winding Transformer"));
     auto* f = add_tab(tr("General"));
-    fixed(f, tr("Primary bus"), bus_name(x.bus_primary));
-    fixed(f, tr("Secondary bus"), bus_name(x.bus_secondary));
-    fixed(f, tr("Tertiary bus"), bus_name(x.bus_tertiary));
-    text(f, tr("Name"), x.name);
-    connection(f, tr("Primary connection"), x.conn_primary);
-    connection(f, tr("Secondary connection"), x.conn_secondary);
-    connection(f, tr("Tertiary connection"), x.conn_tertiary);
-    number(f, tr("Primary tap"), x.tap_primary_pu, "pu");
-    number(f, tr("Secondary tap"), x.tap_secondary_pu, "pu");
-    number(f, tr("Tertiary tap"), x.tap_tertiary_pu, "pu");
-    check(f, tr("In service"), x.in_service);
+    in_service(x.in_service);
+    auto* name = text(f, tr("Name"), x.name);
+    form_section(f, tr("Connections"));
+    auto* primary = connection(f, tr("Primary"), x.conn_primary);
+    auto* secondary = connection(f, tr("Secondary"), x.conn_secondary);
+    auto* tertiary = connection(f, tr("Tertiary"), x.conn_tertiary);
+    form_section(f, tr("Taps"));
+    columns(f, {tr("Primary"), tr("Secondary"), tr("Tertiary")});
+    numbers(f, tr("Tap"), {{tr("primary"), &x.tap_primary_pu, "pu"}, {tr("secondary"), &x.tap_secondary_pu, "pu"}, {tr("tertiary"), &x.tap_tertiary_pu, "pu"}});
+    describe_ = [=, this, &x](EquipmentSketch::Contents& c) {
+        c.name = name->text();
+        c.ends = {end_at(x.bus_primary), end_at(x.bus_secondary), end_at(x.bus_tertiary)};
+        c.ends[0].note = primary->currentText();
+        c.ends[1].note = secondary->currentText();
+        c.ends[2].note = tertiary->currentText();
+    };
 
     // Test reports give impedances between pairs of windings; the model stores the equivalent star.
-    const QString unit = tr("pu on %1 MVA").arg(draft_.network.base_mva());
+    const QString unit = tr("per unit on %1 MVA").arg(draft_.network.base_mva());
     auto* z = add_tab(tr("Impedance"));
     const auto between_windings = [&](const QString& sequence, Complex& p, Complex& s, Complex& t) {
         auto pairs = std::make_shared<std::array<Real, 6>>();
         const Complex ps = p + s, pt = p + t, st = s + t;
         *pairs = {ps.real(), ps.imag(), pt.real(), pt.imag(), st.real(), st.imag()};
         const std::size_t first = fields_.size();
-        impedance(z, sequence + tr(", primary to secondary"), (*pairs)[0], (*pairs)[1], unit);
-        impedance(z, sequence + tr(", primary to tertiary"), (*pairs)[2], (*pairs)[3], unit);
-        impedance(z, sequence + tr(", secondary to tertiary"), (*pairs)[4], (*pairs)[5], unit);
+        form_section(z, tr("%1, %2").arg(sequence, unit));
+        columns(z, {"R", "X"});
+        impedance(z, tr("Primary to secondary"), (*pairs)[0], (*pairs)[1], 1.0, sequence + tr(", primary to secondary"));
+        impedance(z, tr("Primary to tertiary"), (*pairs)[2], (*pairs)[3], 1.0, sequence + tr(", primary to tertiary"));
+        impedance(z, tr("Secondary to tertiary"), (*pairs)[4], (*pairs)[5], 1.0, sequence + tr(", secondary to tertiary"));
         store_.push_back([this, first, pairs, &p, &s, &t] {
             bool changed = false;
             for (std::size_t i = first; i < first + 6; ++i) changed = changed || fields_[i]->changed();
@@ -556,18 +698,20 @@ void EquipmentDialog::build_transformer3(Transformer3W& x) {
             return {};
         });
     };
-    between_windings(tr("Positive"), x.z1_p_pu, x.z1_s_pu, x.z1_t_pu);
-    between_windings(tr("Zero"), x.z0_p_pu, x.z0_s_pu, x.z0_t_pu);
+    between_windings(tr("Positive sequence"), x.z1_p_pu, x.z1_s_pu, x.z1_t_pu);
+    between_windings(tr("Zero sequence"), x.z0_p_pu, x.z0_s_pu, x.z0_t_pu);
 
     auto* g = add_tab(tr("Grounding"));
+    form_section(g, tr("Neutral to ground, %1").arg(unit));
+    columns(g, {"R", "X"});
     const auto neutral = [&](const QString& label, Complex& zg) {
         auto parts = std::make_shared<std::array<Real, 2>>(std::array<Real, 2>{zg.real(), zg.imag()});
-        impedance(g, label, (*parts)[0], (*parts)[1], unit);
+        impedance(g, label, (*parts)[0], (*parts)[1], 1.0, tr("%1 neutral").arg(label));
         store_.push_back([parts, &zg] { zg = {(*parts)[0], (*parts)[1]}; });
     };
-    neutral(tr("Primary neutral to ground"), x.zg_primary_pu);
-    neutral(tr("Secondary neutral to ground"), x.zg_secondary_pu);
-    neutral(tr("Tertiary neutral to ground"), x.zg_tertiary_pu);
+    neutral(tr("Primary"), x.zg_primary_pu);
+    neutral(tr("Secondary"), x.zg_secondary_pu);
+    neutral(tr("Tertiary"), x.zg_tertiary_pu);
 
     checks_.push_back([&x]() -> QString {
         if (x.tap_primary_pu <= 0.0 || x.tap_secondary_pu <= 0.0 || x.tap_tertiary_pu <= 0.0) {
@@ -582,28 +726,37 @@ void EquipmentDialog::build_generator(Generator& g) {
     const Real system = draft_.network.base_mva();
 
     auto* f = add_tab(tr("General"));
-    fixed(f, tr("Bus"), bus_name(g.bus_id));
-    text(f, tr("Name"), g.name);
-    number(f, tr("Machine base"), g.mva_base, "MVA");
+    in_service(g.in_service);
+    auto* name = text(f, tr("Name"), g.name);
+    const NumberField& machine = number(f, tr("Machine base"), g.mva_base, "MVA");
     const std::size_t base_field = fields_.size() - 1;
-    number(f, tr("Real power"), g.p_mw, "MW");
+    form_section(f, tr("Output"));
+    const NumberField& power = number(f, tr("Real power"), g.p_mw, "MW");
     number(f, tr("Reactive power"), g.q_mvar, "Mvar");
-    number(f, tr("Lowest reactive power"), g.q_min_mvar, "Mvar");
-    number(f, tr("Highest reactive power"), g.q_max_mvar, "Mvar");
+    form_section(f, tr("Voltage control"));
     number(f, tr("Holds its bus at"), g.v_set_pu, "pu");
-    check(f, tr("In service"), g.in_service);
+    columns(f, {tr("Lowest"), tr("Highest")});
+    numbers(f, tr("Reactive power limits"), {{tr("lowest"), &g.q_min_mvar, "Mvar"}, {tr("highest"), &g.q_max_mvar, "Mvar"}});
+    describe_ = [=, this, &g, &machine, &power](EquipmentSketch::Contents& c) {
+        c.name = name->text();
+        c.note = tr("%1, %2 base").arg(quantity(power, "MW"), quantity(machine, "MVA"));
+        c.ends = {end_at(g.bus_id)};
+    };
 
-    const QString unit = tr("pu on machine base");
     const Real k = system / g.mva_base;
     auto* z = add_tab(tr("Impedance"));
     const std::size_t first = fields_.size();
-    impedance(z, tr("Subtransient"), g.ra_pu, g.xd_sub_pu, unit, k);
-    number(z, tr("Transient reactance"), g.xd_tran_pu, unit, k);
-    number(z, tr("Synchronous reactance"), g.xd_sync_pu, unit, k);
-    impedance(z, tr("Negative sequence"), g.r2_pu, g.x2_pu, unit, k);
-    impedance(z, tr("Zero sequence"), g.r0_pu, g.x0_pu, unit, k);
+    form_section(z, tr("Positive sequence, per unit on the machine base"));
+    columns(z, {"R", "X"});
+    impedance(z, tr("Subtransient"), g.ra_pu, g.xd_sub_pu, k);
+    numbers(z, tr("Transient"), {{}, {"X", &g.xd_tran_pu, {}, k}});
+    numbers(z, tr("Synchronous"), {{}, {"X", &g.xd_sync_pu, {}, k}});
+    form_section(z, tr("Other sequences"));
+    impedance(z, tr("Negative sequence"), g.r2_pu, g.x2_pu, k);
+    impedance(z, tr("Zero sequence"), g.r0_pu, g.x0_pu, k);
+    form_section(z, tr("Neutral"));
     check(z, tr("Neutral is grounded"), g.grounded);
-    impedance(z, tr("Neutral to ground"), g.rn_pu, g.xn_pu, unit, k);
+    impedance(z, tr("Neutral to ground"), g.rn_pu, g.xn_pu, k);
     const std::size_t end = fields_.size();
     connect(fields_[base_field]->edit(), &QLineEdit::textChanged, this, [=, this] {
         const Real mva = fields_[base_field]->value();
@@ -625,22 +778,29 @@ void EquipmentDialog::build_generator(Generator& g) {
 void EquipmentDialog::build_inverter(InverterBasedResource& i) {
     setWindowTitle(is_new_ ? tr("Add Inverter") : tr("Inverter"));
     auto* f = add_tab(tr("General"));
-    fixed(f, tr("Bus"), bus_name(i.bus_id));
-    text(f, tr("Name"), i.name);
-    number(f, tr("Rating"), i.mva_rating, "MVA");
-    number(f, tr("Real power"), i.p_mw, "MW");
+    in_service(i.in_service);
+    auto* name = text(f, tr("Name"), i.name);
+    const NumberField& rating = number(f, tr("Rating"), i.mva_rating, "MVA");
+    form_section(f, tr("Output"));
+    const NumberField& power = number(f, tr("Real power"), i.p_mw, "MW");
     number(f, tr("Reactive power"), i.q_mvar, "Mvar");
-    number(f, tr("Lowest reactive power"), i.q_min_mvar, "Mvar");
-    number(f, tr("Highest reactive power"), i.q_max_mvar, "Mvar");
+    form_section(f, tr("Voltage control"));
     number(f, tr("Holds its bus at"), i.v_set_pu, "pu");
-    check(f, tr("In service"), i.in_service);
+    columns(f, {tr("Lowest"), tr("Highest")});
+    numbers(f, tr("Reactive power limits"), {{tr("lowest"), &i.q_min_mvar, "Mvar"}, {tr("highest"), &i.q_max_mvar, "Mvar"}});
+    describe_ = [=, this, &i, &rating, &power](EquipmentSketch::Contents& c) {
+        c.name = name->text();
+        c.note = tr("%1, rated %2").arg(quantity(power, "MW"), quantity(rating, "MVA"));
+        c.ends = {end_at(i.bus_id)};
+    };
 
-    auto* s = add_tab(tr("Fault response"));
+    auto* s = add_tab(tr("Fault Response"));
     number(s, tr("Current limit"), i.i_max_pu, tr("pu of rating"));
-    number(s, tr("Positive-sequence reactive gain"), i.k_v1);
+    check(s, tr("Gives reactive current priority"), i.reactive_priority);
+    form_section(s, tr("Support for the voltage"));
+    number(s, tr("Positive-sequence gain"), i.k_v1);
     number(s, tr("Negative-sequence gain"), i.k_v2);
     check(s, tr("Injects negative-sequence current"), i.inject_negative_sequence);
-    check(s, tr("Gives reactive current priority"), i.reactive_priority);
 
     checks_.push_back([&i]() -> QString {
         if (i.mva_rating <= 0.0) return tr("The rating must be greater than zero.");
@@ -654,16 +814,21 @@ void EquipmentDialog::build_inverter(InverterBasedResource& i) {
 void EquipmentDialog::build_load(Load& l) {
     setWindowTitle(is_new_ ? tr("Add Load") : tr("Load"));
     auto* f = add_tab(tr("General"));
-    fixed(f, tr("Bus"), bus_name(l.bus_id));
-    text(f, tr("Name"), l.name);
-    number(f, tr("Real power"), l.p_mw, "MW");
-    number(f, tr("Reactive power"), l.q_mvar, "Mvar");
-    number(f, tr("Constant impedance"), l.zip_z_frac, "%", 0.01);
-    number(f, tr("Constant current"), l.zip_i_frac, "%", 0.01);
-    number(f, tr("Constant power"), l.zip_p_frac, "%", 0.01);
+    in_service(l.in_service);
+    auto* name = text(f, tr("Name"), l.name);
+    const NumberField& power = number(f, tr("Real power"), l.p_mw, "MW");
+    const NumberField& reactive = number(f, tr("Reactive power"), l.q_mvar, "Mvar");
+    form_section(f, tr("How it follows the voltage"));
+    columns(f, {tr("Impedance"), tr("Current"), tr("Power")});
+    numbers(f, tr("Constant"), {{tr("impedance"), &l.zip_z_frac, "%", 0.01}, {tr("current"), &l.zip_i_frac, "%", 0.01}, {tr("power"), &l.zip_p_frac, "%", 0.01}});
+    form_section(f, tr("In fault studies"));
     check(f, tr("Include in short-circuit studies"), l.include_in_short_circuit);
     check(f, tr("Grounded wye"), l.grounded_wye);
-    check(f, tr("In service"), l.in_service);
+    describe_ = [=, this, &l, &power, &reactive](EquipmentSketch::Contents& c) {
+        c.name = name->text();
+        c.note = quantity(power, "MW") + ", " + quantity(reactive, "Mvar");
+        c.ends = {end_at(l.bus_id)};
+    };
     checks_.push_back([&l]() -> QString {
         if (std::abs(l.zip_z_frac + l.zip_i_frac + l.zip_p_frac - 1.0) > 1e-6) {
             return tr("Constant impedance, current and power must add up to 100%.");
@@ -675,12 +840,19 @@ void EquipmentDialog::build_load(Load& l) {
 void EquipmentDialog::build_shunt(Shunt& s) {
     setWindowTitle(is_new_ ? tr("Add Shunt") : tr("Shunt"));
     auto* f = add_tab(tr("General"));
-    fixed(f, tr("Bus"), bus_name(s.bus_id));
-    text(f, tr("Name"), s.name);
-    number(f, tr("Reactive power at 1.0 pu"), s.b_mvar, tr("Mvar, negative for a reactor"));
-    number(f, tr("Losses at 1.0 pu"), s.g_mw, "MW");
+    in_service(s.in_service);
+    auto* name = text(f, tr("Name"), s.name);
+    form_section(f, tr("At 1.0 pu voltage"));
+    const NumberField& reactive = number(f, tr("Reactive power"), s.b_mvar, "Mvar");
+    number(f, tr("Losses"), s.g_mw, "MW");
+    note(f, tr("A capacitor is positive, a reactor negative."));
+    form_section(f, tr("Connection"));
     check(f, tr("Grounded wye"), s.grounded_wye);
-    check(f, tr("In service"), s.in_service);
+    describe_ = [=, this, &s, &reactive](EquipmentSketch::Contents& c) {
+        c.name = name->text();
+        c.note = quantity(reactive, "Mvar") + (reactive.value() < 0.0 ? tr(", reactor") : tr(", capacitor"));
+        c.ends = {end_at(s.bus_id)};
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -688,22 +860,27 @@ void EquipmentDialog::build_shunt(Shunt& s) {
 StudyDialog::StudyDialog(Real base_mva, Real frequency_hz, QWidget* parent)
     : QDialog(parent), base_(base_mva), frequency_(frequency_hz) {
     setWindowTitle(tr("System Settings"));
-    auto* base = new QLineEdit;
-    auto* frequency = new QLineEdit;
+    auto* base = new UnitEdit("MVA");
+    auto* frequency = new UnitEdit("Hz");
     base_field_ = std::make_unique<NumberField>(base, tr("System base"), base_, 1.0);
     frequency_field_ = std::make_unique<NumberField>(frequency, tr("Frequency"), frequency_, 1.0);
     auto* form = new QFormLayout;
-    form->addRow(tr("System base (MVA)"), base);
-    form->addRow(tr("Frequency (Hz)"), frequency);
-    auto* note = new QLabel(tr("Changing the base converts every per-unit value, so the network stays the same."));
-    note->setWordWrap(true);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    connect(buttons, &QDialogButtonBox::accepted, this, &StudyDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    form->setContentsMargins(16, 16, 16, 16);
+    form->setHorizontalSpacing(12);
+    form->setVerticalSpacing(8);
+    form->addRow(form_label(tr("System base")), base);
+    form->addRow(form_label(tr("Frequency")), frequency);
+    auto* why = new QLabel(tr("Changing the base converts every per-unit value, so the network stays the same."));
+    why->setProperty("role", "muted");
+    why->setWordWrap(true);
+    form->addRow(why);
+    problem_ = new QLabel;
     auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
     layout->addLayout(form);
-    layout->addWidget(note);
-    layout->addWidget(buttons);
+    layout->addWidget(foot(this, problem_));
+    setMinimumWidth(380);
 }
 
 void StudyDialog::accept() {
@@ -711,7 +888,7 @@ void StudyDialog::accept() {
     if (problem.isEmpty()) problem = frequency_field_->store();
     if (problem.isEmpty() && (base_ <= 0.0 || frequency_ <= 0.0)) problem = tr("Both values must be greater than zero.");
     if (!problem.isEmpty()) {
-        QMessageBox::warning(this, windowTitle(), problem);
+        problem_->setText(problem);
         return;
     }
     QDialog::accept();

@@ -1,5 +1,7 @@
 #include "curve_plot.hpp"
 
+#include "plot_box.hpp"
+
 #include <QKeyEvent>
 #include <QLocale>
 #include <QMouseEvent>
@@ -37,42 +39,6 @@ qreal distance_to_segment(QPointF p, QPointF a, QPointF b) {
     const QPointF off = p - (a + d * t);
     return std::hypot(off.x(), off.y());
 }
-
-/// Lines of text on a panel of the background color, with a color sample before those that have one.
-struct TextBox {
-    struct Line {
-        QString text;
-        std::optional<QPen> sample{};
-        bool muted{false};
-    };
-    std::vector<Line> lines;
-
-    [[nodiscard]] QSizeF size(const QFontMetricsF& m) const {
-        qreal w = 0.0;
-        for (const auto& l : lines) w = std::max(w, m.horizontalAdvance(l.text) + (l.sample || l.muted ? 26.0 : 0.0));
-        return {w + 16.0, m.height() * static_cast<qreal>(lines.size()) + 10.0};
-    }
-    void draw(QPainter& p, QPointF at, const PlotColors& colors) const {
-        const QFontMetricsF m(p.font());
-        const QRectF box(at, size(m));
-        QColor fill = colors.background;
-        fill.setAlpha(228);
-        p.setPen(QPen(colors.axis, 1.0));
-        p.setBrush(fill);
-        p.drawRoundedRect(box, 4.0, 4.0);
-        qreal y = box.top() + 5.0;
-        for (const auto& l : lines) {
-            const bool indent = l.sample || l.muted;
-            if (l.sample) {
-                p.setPen(*l.sample);
-                p.drawLine(QPointF(box.left() + 8.0, y + 0.5 * m.height()), QPointF(box.left() + 26.0, y + 0.5 * m.height()));
-            }
-            p.setPen(l.muted ? colors.muted : colors.text);
-            p.drawText(QPointF(box.left() + (indent ? 34.0 : 8.0), y + m.ascent()), l.text);
-            y += m.height();
-        }
-    }
-};
 
 } // namespace
 
@@ -176,7 +142,7 @@ void CurvePlot::fit() {
 
 // --- Geometry ---------------------------------------------------------------
 
-QRectF CurvePlot::area(const QRectF& whole) const { return whole.adjusted(56.0, 14.0, -16.0, -46.0); }
+QRectF CurvePlot::area(const QRectF& whole) const { return plot_area(whole); }
 
 QPointF CurvePlot::place(const QRectF& a, Real amps, Real seconds) const {
     const Real x = (std::log10(std::max(amps, 1e-9)) - view_.x0) / (view_.x1 - view_.x0);

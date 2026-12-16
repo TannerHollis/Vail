@@ -1,0 +1,42 @@
+#pragma once
+
+#include "theme.hpp"
+
+#include <vale/core/equipment_ref.hpp>
+
+#include <QWidget>
+
+#include <vector>
+
+namespace vale::app {
+
+/// A piece of equipment between its buses, as on the diagram, in the colors of their voltages.
+class EquipmentSketch : public QWidget {
+public:
+    struct End {
+        QString bus;
+        Real kv{0.0};
+        QString note;             // such as how the winding is connected
+        bool breaker_open{false}; // only drawn for lines
+    };
+    struct Contents {
+        Kind kind{Kind::Bus};
+        QString name;
+        QString note;
+        std::vector<End> ends; // one bus, two, or three for a three-winding transformer
+        bool in_service{true};
+    };
+
+    explicit EquipmentSketch(QWidget* parent = nullptr);
+
+    void set_contents(Contents contents);
+    [[nodiscard]] const Contents& contents() const { return contents_; }
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+
+private:
+    Contents contents_;
+};
+
+} // namespace vale::app

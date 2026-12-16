@@ -121,12 +121,15 @@ if(VALE_BUILD_APP)
             src/app/one_line_items.cpp src/app/one_line_items.hpp
             src/app/one_line_scene.cpp src/app/one_line_scene.hpp
             src/app/equipment_dialog.cpp src/app/equipment_dialog.hpp
+            src/app/equipment_sketch.cpp src/app/equipment_sketch.hpp
+            src/app/form_kit.hpp
             src/app/main_window.cpp src/app/main_window.hpp
             src/app/panels.cpp src/app/panels.hpp
             src/app/message_pipe.hpp
             src/app/script_assist.cpp src/app/script_assist.hpp
             src/app/script_editor.cpp src/app/script_editor.hpp
             src/app/script_host.cpp src/app/script_host.hpp
+            src/app/plot_box.hpp
             src/app/reach_plot.cpp src/app/reach_plot.hpp
             src/app/results_panel.cpp src/app/results_panel.hpp
             src/app/scripts_panel.cpp src/app/scripts_panel.hpp

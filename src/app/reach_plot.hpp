@@ -22,6 +22,7 @@ public:
         bool ground{false};           // drawn dashed
         bool operates{false};         // in the fault on screen
         Real delay_sec{0.0};
+        int slot{0}; // picks the color. The phase and ground zone of a pair share one
     };
     struct Loop {
         QString name; // such as AG
@@ -44,7 +45,7 @@ public:
     void fit();
     void print(QPainter& p, const QRectF& area) const;
 
-    [[nodiscard]] QPointF to_screen(Complex ohms) const { return place(rect(), ohms); }
+    [[nodiscard]] QPointF to_screen(Complex ohms) const;
 
     [[nodiscard]] QSize sizeHint() const override { return {560, 520}; }
     [[nodiscard]] QSize minimumSizeHint() const override { return {240, 220}; }
@@ -61,8 +62,9 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
 
 private:
-    [[nodiscard]] qreal scale(const QRectF& whole) const; // pixels per ohm
-    [[nodiscard]] QPointF place(const QRectF& whole, Complex ohms) const;
+    // `a` is the frame of the chart.
+    [[nodiscard]] qreal scale(const QRectF& a) const; // pixels per ohm
+    [[nodiscard]] QPointF place(const QRectF& a, Complex ohms) const;
     [[nodiscard]] Complex from_screen(QPointF at) const;
     void draw(QPainter& p, const QRectF& whole, const PlotColors& colors, bool live) const;
 

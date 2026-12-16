@@ -1,6 +1,7 @@
 #include "coordination_panel.hpp"
 
 #include "cases.hpp"
+#include "form_kit.hpp"
 #include "panels.hpp"
 
 #include <vale/core/units.hpp>
@@ -14,6 +15,7 @@
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QFrame>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
@@ -29,7 +31,9 @@
 #include <QSettings>
 #include <QSplitter>
 #include <QSvgGenerator>
-#include <QTabWidget>
+#include <QStackedWidget>
+#include <QStyledItemDelegate>
+#include <QTabBar>
 #include <QTableWidget>
 #include <QTimer>
 #include <QToolButton>
@@ -57,6 +61,7 @@ using protection::TCCCurveType;
 using Part = RelayRef::Part;
 
 constexpr int kMostAtFirst = 8; // curves shown when a study opens
+constexpr const char* kBetween = " &nbsp;&middot;&nbsp; ";
 enum Page { kCurves, kReach, kFault, kPairs };
 
 template <class List>
@@ -72,9 +77,12 @@ const T* find_id(const std::vector<T>& items, int id) {
 }
 
 QString seconds(Real s) { return QString("%1 s").arg(s, 0, 'f', 3); }
+/// Long times need no thousandths.
+QString brief(Real s) { return s < 100.0 ? seconds(s) : QString("%1 s").arg(s, 0, 'f', 0); }
 
 QTableWidget* table(const QStringList& headers) {
     auto* t = new QTableWidget(0, static_cast<int>(headers.size()));
+    t->setObjectName("roomy");
     t->setHorizontalHeaderLabels(headers);
     t->verticalHeader()->hide();
     t->setShowGrid(false);
@@ -95,23 +103,81 @@ QLabel* muted(const QString& text = {}) {
     return l;
 }
 
-/// A color sample for the list, like the line on the chart.
-QIcon sample(const std::optional<QPen>& pen) {
-    QPixmap pixmap(32, 32);
-    pixmap.setDevicePixelRatio(2.0);
-    pixmap.fill(Qt::transparent);
-    if (!pen) return pixmap; // keeps the names in line
-    QPainter p(&pixmap);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(*pen);
-    p.drawLine(QPointF(0.5, 8.0), QPointF(15.5, 8.0));
-    return pixmap;
+/// A message below a page.
+QLabel* strip(const QString& text = {}) {
+    auto* l = new QLabel(text);
+    l->setObjectName("strip");
+    l->setWordWrap(true);
+    l->setTextFormat(Qt::RichText);
+    return l;
 }
-QIcon sample(std::optional<int> slot) {
-    return sample(slot ? std::optional(curve_pen(ThemeManager::instance().current().plot, *slot, 3.0)) : std::optional<QPen>());
+
+/// A bar along the top of a part of the panel. They all have the same height, so they read as one.
+QFrame* bar(QHBoxLayout*& row) {
+    auto* frame = new QFrame;
+    frame->setObjectName("bar");
+    frame->setFixedHeight(40);
+    row = new QHBoxLayout(frame);
+    row->setContentsMargins(12, 0, 8, 0);
+    row->setSpacing(2);
+    return frame;
 }
-QIcon damage_sample(bool shown) {
-    return sample(shown ? std::optional(damage_pen(ThemeManager::instance().current().plot, 3.0)) : std::optional<QPen>());
+
+QLabel* titled(const QString& text) {
+    auto* l = new QLabel(text);
+    l->setProperty("role", "title");
+    return l;
+}
+
+constexpr int kMark = Qt::UserRole + 1; // the color something has on its chart
+
+/// Fills the box of a ticked row with the color on the chart. The list is then also the legend.
+class ElementRow : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
+        QStyledItemDelegate::paint(p, option, index);
+        const QColor mark = index.data(kMark).value<QColor>();
+        if (!mark.isValid() || index.data(Qt::CheckStateRole).toInt() != Qt::Checked || !option.widget) return;
+        QStyleOptionViewItem row = option;
+        initStyleOption(&row, index);
+        const QRectF box = option.widget->style()->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &row, option.widget);
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        p->setPen(Qt::NoPen);
+        p->setBrush(mark);
+        p->drawRoundedRect(box, 3.5, 3.5);
+        p->setPen(QPen(mark.lightnessF() > 0.7 ? Qt::black : Qt::white, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p->drawPolyline(QPolygonF{box.topLeft() + QPointF(0.25 * box.width(), 0.52 * box.height()), box.topLeft() + QPointF(0.43 * box.width(), 0.70 * box.height()),
+                                  box.topLeft() + QPointF(0.76 * box.width(), 0.32 * box.height())});
+        p->restore();
+    }
+};
+
+void set_mark(QTreeWidgetItem* row, bool on, const QColor& color) {
+    row->setData(0, kMark, color);
+    row->setCheckState(0, on ? Qt::Checked : Qt::Unchecked);
+}
+QColor slot_color(int slot) { return curve_pen(ThemeManager::instance().current().plot, slot, 1.0).color(); }
+
+/// Colors of a relay's zones. The phase and ground zone with the same number share one.
+std::vector<int> zone_slots(const RelayGroup& rg) {
+    std::vector<int> colors_at;
+    std::vector<bool> paired;
+    int next = 0;
+    for (const DistanceZone& z : rg.distance_zones) {
+        int slot = -1;
+        for (std::size_t i = 0; i < colors_at.size() && slot < 0; ++i) {
+            const DistanceZone& o = rg.distance_zones[i];
+            if (paired[i] || o.zone_number != z.zone_number || o.loop_type == z.loop_type) continue;
+            slot = colors_at[i];
+            paired[i] = true;
+        }
+        paired.push_back(slot >= 0);
+        colors_at.push_back(slot >= 0 ? slot : next++);
+    }
+    return colors_at;
 }
 
 } // namespace
@@ -145,20 +211,32 @@ QString curve_name(TCCCurveType type) {
 }
 
 CoordinationPanel::CoordinationPanel(QWidget* parent)
-    : QWidget(parent), tree_(new QTreeWidget), add_(new QToolButton), add_menu_(new QMenu(this)), delete_(new QToolButton), note_(muted()),
-      form_area_(new QScrollArea), pages_(new QTabWidget), curves_(new CurvePlot), order_(muted()), reach_(new ReachPlot),
-      fault_table_(table({tr("Relay"), tr("Element"), tr("Sees"), tr("Relay time"), tr("Breaker open")})), fault_note_(muted()),
-      margin_(new QDoubleSpinBox), pairs_note_(muted()),
+    : QWidget(parent), tree_(new QTreeWidget), add_(new QToolButton), add_menu_(new QMenu(this)), delete_(new QToolButton), title_(titled({})),
+      in_use_(new QCheckBox), note_(muted()), form_area_(new QScrollArea), tabs_(new QTabBar), pages_(new QStackedWidget), curves_(new CurvePlot),
+      order_(strip()), reach_(new ReachPlot), reach_note_(strip()),
+      fault_table_(table({tr("Relay"), tr("Element"), tr("Sees"), tr("Relay time"), tr("Breaker open")})), fault_note_(strip()),
+      margin_(new QDoubleSpinBox), pairs_note_(strip()),
       pairs_table_(table({tr("Result"), tr("Primary"), tr("Time"), tr("Backup"), tr("Time"), tr("Margin"), tr("Fault")})),
       voltage_(new QComboBox), fit_(new QToolButton), cursors_(new QToolButton), copy_(new QToolButton), save_(new QToolButton) {
+    for (auto* b : {add_, delete_, fit_, copy_, save_, cursors_}) {
+        b->setProperty("tool", true);
+        b->setIconSize({18, 18});
+    }
+    QHBoxLayout* row = nullptr;
+
     // Left: the relays, and the settings of the selected one.
     tree_->setHeaderHidden(true);
     tree_->setIndentation(14);
-    add_->setText(tr("Add"));
+    tree_->setColumnCount(3); // name, main settings, time in this fault
+    tree_->header()->setStretchLastSection(false);
+    tree_->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    tree_->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+    tree_->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    tree_->setItemDelegate(new ElementRow(tree_));
+    add_->setToolTip(tr("Add a relay, element or damage curve"));
     add_->setPopupMode(QToolButton::InstantPopup);
     add_->setMenu(add_menu_);
-    delete_->setText(tr("Delete"));
-    for (auto* b : {add_, delete_, fit_, copy_, save_, cursors_}) b->setProperty("segment", true);
+    delete_->setToolTip(tr("Delete the selected relay or element"));
     connect(add_menu_, &QMenu::aboutToShow, this, &CoordinationPanel::fill_add_menu);
     fill_add_menu();
     connect(delete_, &QToolButton::clicked, this, &CoordinationPanel::delete_selected);
@@ -167,74 +245,41 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
     auto* lt = new QVBoxLayout(left_top);
     lt->setContentsMargins(0, 0, 0, 0);
     lt->setSpacing(0);
-    auto* buttons = new QHBoxLayout;
-    buttons->setContentsMargins(8, 8, 8, 8);
-    buttons->addWidget(add_);
-    buttons->addWidget(delete_);
-    buttons->addStretch();
-    lt->addLayout(buttons);
+    lt->addWidget(bar(row));
+    row->addWidget(titled(tr("Relays")), 1);
+    row->addWidget(add_);
+    row->addWidget(delete_);
     lt->addWidget(tree_, 1);
 
     auto* left_bottom = new QWidget;
     auto* lb = new QVBoxLayout(left_bottom);
     lb->setContentsMargins(0, 0, 0, 0);
     lb->setSpacing(0);
-    note_->setContentsMargins(12, 8, 12, 4);
+    lb->addWidget(bar(row));
+    title_->setMinimumWidth(40); // a long name is cut off rather than widening the panel
+    row->addWidget(title_, 1);
+    row->addWidget(in_use_);
+    note_->setContentsMargins(12, 10, 12, 4);
     lb->addWidget(note_);
     form_area_->setWidgetResizable(true);
     form_area_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     lb->addWidget(form_area_, 1);
     auto* left = new QSplitter(Qt::Vertical);
+    left->setObjectName("panes");
+    left->setHandleWidth(1);
     left->addWidget(left_top);
     left->addWidget(left_bottom);
-    left->setSizes({260, 400});
+    left->setSizes({320, 400});
     left->setChildrenCollapsible(false);
 
-    // Right: the pages, with the buttons that act on the charts.
-    auto* tools = new QHBoxLayout;
-    tools->setContentsMargins(8, 8, 8, 8);
+    // Right: the pages. Their bar only holds the tools that work on the open page.
     voltage_->setToolTip(tr("Currents on the chart are for this voltage"));
     voltage_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
-    fit_->setText(tr("Fit"));
     fit_->setToolTip(tr("Show everything (double-click an empty place on the chart)"));
-    cursors_->setText(tr("Cursors"));
     cursors_->setCheckable(true);
     cursors_->setToolTip(tr("Two lines to measure the time between. Drag the labels on the right"));
-    copy_->setText(tr("Copy"));
     copy_->setToolTip(tr("Copy the chart as a picture"));
-    save_->setText(tr("Save..."));
     save_->setToolTip(tr("Save the chart as PDF, SVG or PNG"));
-    tools->addWidget(new QLabel(tr("Amps at")));
-    tools->addWidget(voltage_);
-    tools->addWidget(cursors_);
-    tools->addWidget(fit_);
-    tools->addStretch();
-    tools->addWidget(copy_);
-    tools->addWidget(save_);
-
-    auto* curve_page = new QWidget;
-    auto* cp = new QVBoxLayout(curve_page);
-    cp->setContentsMargins(0, 0, 0, 0);
-    cp->setSpacing(0);
-    cp->addWidget(curves_, 1);
-    order_->setTextFormat(Qt::RichText);
-    auto* below = new QVBoxLayout;
-    below->setContentsMargins(12, 6, 12, 8);
-    below->addWidget(order_);
-    cp->addLayout(below);
-
-    auto* fault_page = new QWidget;
-    auto* fp = new QVBoxLayout(fault_page);
-    fp->setContentsMargins(0, 0, 0, 0);
-    fault_note_->setContentsMargins(12, 8, 12, 4);
-    fp->addWidget(fault_note_);
-    fp->addWidget(fault_table_, 1);
-
-    auto* pair_page = new QWidget;
-    auto* pp = new QVBoxLayout(pair_page);
-    pp->setContentsMargins(0, 0, 0, 0);
-    auto* pair_tools = new QHBoxLayout;
-    pair_tools->setContentsMargins(12, 8, 12, 0);
     auto* run = new QPushButton(tr("Check Pairs"));
     margin_->setButtonSymbols(QAbstractSpinBox::NoButtons);
     margin_->setRange(0.01, 5.0);
@@ -242,38 +287,62 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
     margin_->setSuffix(" s");
     margin_->setKeyboardTracking(false);
     margin_->setValue(QSettings().value("coordination_margin", 0.3).toDouble());
-    pair_tools->addWidget(new QLabel(tr("Required margin")));
-    pair_tools->addWidget(margin_);
-    pair_tools->addWidget(run);
-    pair_tools->addStretch();
-    pp->addLayout(pair_tools);
-    pairs_note_->setContentsMargins(12, 2, 12, 2);
-    pp->addWidget(pairs_note_);
-    pp->addWidget(pairs_table_, 1);
+    auto* pair_tools = new QWidget;
+    auto* pt = new QHBoxLayout(pair_tools);
+    pt->setContentsMargins(0, 0, 0, 0);
+    pt->setSpacing(8);
+    pt->addWidget(muted(tr("Margin")));
+    pt->addWidget(margin_);
+    pt->addWidget(run);
 
-    pages_->setDocumentMode(true);
-    pages_->addTab(curve_page, tr("Curves"));
-    pages_->addTab(reach_, tr("Reach"));
-    pages_->addTab(fault_page, tr("This Fault"));
-    pages_->addTab(pair_page, tr("Pairs"));
     auto* right = new QWidget;
     auto* rl = new QVBoxLayout(right);
     rl->setContentsMargins(0, 0, 0, 0);
     rl->setSpacing(0);
-    rl->addLayout(tools);
+    rl->addWidget(bar(row));
+    row->setContentsMargins(4, 0, 8, 0);
+    tabs_->setDrawBase(false);
+    tabs_->setExpanding(false);
+    tabs_->setUsesScrollButtons(false); // every page stays in sight
+    row->addWidget(tabs_, 0, Qt::AlignBottom);
+    row->addStretch();
+    row->addWidget(voltage_);
+    row->addSpacing(6);
+    for (QWidget* w : std::initializer_list<QWidget*>{cursors_, fit_, copy_, save_, pair_tools}) row->addWidget(w);
     rl->addWidget(pages_, 1);
+    const std::tuple<QString, QWidget*, QLabel*> pages[] = {{tr("Curves"), curves_, order_},
+                                                            {tr("Reach"), reach_, reach_note_},
+                                                            {tr("This Fault"), fault_table_, fault_note_},
+                                                            {tr("Pairs"), pairs_table_, pairs_note_}};
+    for (const auto& [name, contents, message] : pages) {
+        auto* page = new QWidget;
+        auto* column = new QVBoxLayout(page);
+        column->setContentsMargins(0, 0, 0, 0);
+        column->setSpacing(0);
+        column->addWidget(contents, 1);
+        column->addWidget(message);
+        pages_->addWidget(page);
+        tabs_->addTab(name);
+    }
 
     auto* both = new QSplitter(Qt::Horizontal);
+    both->setObjectName("panes");
+    both->setHandleWidth(1);
     both->addWidget(left);
     both->addWidget(right);
     both->setStretchFactor(1, 1);
     left->setMinimumWidth(250);
-    both->setSizes({280, 560});
+    both->setSizes({310, 560});
     both->setChildrenCollapsible(false);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(both);
 
+    connect(in_use_, &QCheckBox::toggled, this, [this](bool on) {
+        if (quiet_ || !selected_) return;
+        in_use() = on;
+        commit(tr("Change %1").arg(in_use_->text()));
+    });
     connect(tree_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) {
         if (quiet_ || !item) return;
         for (const auto& [branch, row] : damage_rows_) {
@@ -281,7 +350,7 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
             const Ref chosen = branch;
             selected_.reset();
             follow_selection(true);
-            pages_->setCurrentIndex(kCurves);
+            tabs_->setCurrentIndex(kCurves);
             emit branch_chosen(chosen);
             return;
         }
@@ -301,11 +370,12 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
             return;
         }
         for (const auto& [ref, row] : rows_) {
-            if (row == item && ref.part == Part::Overcurrent) {
-                const RelayRef r = ref;
-                show_curve(r, item->checkState(0) == Qt::Checked);
-                return;
-            }
+            if (row != item || ref.part == Part::Relay) continue;
+            const RelayRef r = ref;
+            const bool on = item->checkState(0) == Qt::Checked;
+            if (r.part == Part::Overcurrent) show_curve(r, on);
+            else show_zone(r, on);
+            return;
         }
     });
     connect(curves_, &CurvePlot::chosen, this, &CoordinationPanel::select);
@@ -323,7 +393,7 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
     connect(voltage_, &QComboBox::currentIndexChanged, this, [this] {
         if (!quiet_) update_plots();
     });
-    connect(fit_, &QToolButton::clicked, this, [this] { pages_->currentIndex() == kReach ? reach_->fit() : curves_->fit(); });
+    connect(fit_, &QToolButton::clicked, this, [this] { tabs_->currentIndex() == kReach ? reach_->fit() : curves_->fit(); });
     connect(cursors_, &QToolButton::toggled, curves_, &CurvePlot::show_cursors);
     connect(copy_, &QToolButton::clicked, this, &CoordinationPanel::copy_picture);
     connect(save_, &QToolButton::clicked, this, &CoordinationPanel::save_picture);
@@ -349,20 +419,33 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
         emit fault_chosen(c.fault);
         curves_->fit();
     });
-    const auto enable_tools = [this](int page) {
+    const auto open_page = [this, pair_tools](int page) {
+        pages_->setCurrentIndex(page);
         const bool chart = page == kCurves || page == kReach;
-        for (QWidget* w : std::initializer_list<QWidget*>{fit_, copy_, save_}) w->setEnabled(chart);
-        voltage_->setEnabled(page == kCurves);
-        cursors_->setEnabled(page == kCurves);
+        for (QWidget* w : std::initializer_list<QWidget*>{fit_, copy_, save_}) w->setVisible(chart);
+        voltage_->setVisible(page == kCurves);
+        cursors_->setVisible(page == kCurves);
+        pair_tools->setVisible(page == kPairs);
     };
-    connect(pages_, &QTabWidget::currentChanged, this, enable_tools);
-    enable_tools(kCurves);
+    connect(tabs_, &QTabBar::currentChanged, this, open_page);
+    open_page(kCurves);
+    update_icons();
     connect(&ThemeManager::instance(), &ThemeManager::changed, this, [this] {
+        update_icons();
         if (!study_) return;
         fill_tree(); // color samples
         update_order();
         fill_pairs();
     });
+}
+
+void CoordinationPanel::update_icons() {
+    add_->setIcon(themed_icon("add"));
+    delete_->setIcon(themed_icon("delete"));
+    cursors_->setIcon(themed_icon("cursors"));
+    fit_->setIcon(themed_icon("zoom_fit"));
+    copy_->setIcon(themed_icon("copy"));
+    save_->setIcon(themed_icon("save"));
 }
 
 // --- Looking things up ------------------------------------------------------
@@ -415,6 +498,7 @@ void CoordinationPanel::set_study(const Document& doc, const shortcircuit::Fault
         opened_ = doc.opened();
         shown_.clear();
         damage_shown_.clear();
+        zones_hidden_.clear();
         selected_.reset();
         std::vector<RelayRef> phase;
         for (const auto& rg : study.relay_groups) {
@@ -464,6 +548,7 @@ void CoordinationPanel::set_fault(const shortcircuit::FaultResult* fault) {
     update_plots();
     update_reach();
     update_fault_table();
+    update_times();
 }
 
 void CoordinationPanel::set_branch(const std::optional<Ref>& branch) {
@@ -500,13 +585,13 @@ void CoordinationPanel::follow_selection(bool from_tree) {
     reach_->select(selected_ && selected_->part == Part::Zone ? selected_->element : std::string());
     update_reach();
     if (from_tree && rg) {
-        if (selected_->part == Part::Zone) pages_->setCurrentIndex(kReach);
-        if (selected_->part == Part::Overcurrent && pages_->currentIndex() == kReach) pages_->setCurrentIndex(kCurves);
+        if (selected_->part == Part::Zone) tabs_->setCurrentIndex(kReach);
+        if (selected_->part == Part::Overcurrent && tabs_->currentIndex() == kReach) tabs_->setCurrentIndex(kCurves);
         emit branch_chosen({rg->is_transformer ? Kind::Transformer2W : Kind::Line, rg->branch_id});
     }
 }
 
-void CoordinationPanel::show_page(int page) const { pages_->setCurrentIndex(page); }
+void CoordinationPanel::show_page(int page) const { tabs_->setCurrentIndex(page); }
 
 void CoordinationPanel::show_curve(const RelayRef& ref, bool on) {
     if (!on) {
@@ -521,8 +606,7 @@ void CoordinationPanel::show_curve(const RelayRef& ref, bool on) {
     }
     if (const auto row = rows_.find(ref); row != rows_.end()) {
         quiet_ = true;
-        row->second->setCheckState(0, on ? Qt::Checked : Qt::Unchecked);
-        row->second->setIcon(0, sample(on ? std::optional(shown_[ref]) : std::nullopt));
+        set_mark(row->second, on, on ? slot_color(shown_[ref]) : QColor());
         quiet_ = false;
     }
     update_plots();
@@ -533,11 +617,21 @@ void CoordinationPanel::show_damage(Ref branch, bool on) {
     else damage_shown_.erase(branch);
     if (const auto row = damage_rows_.find(branch); row != damage_rows_.end()) {
         quiet_ = true;
-        row->second->setCheckState(0, on ? Qt::Checked : Qt::Unchecked);
-        row->second->setIcon(0, damage_sample(on));
+        set_mark(row->second, on, ThemeManager::instance().current().plot.text);
         quiet_ = false;
     }
     update_plots();
+}
+
+void CoordinationPanel::show_zone(const RelayRef& ref, bool on) {
+    if (on) zones_hidden_.erase(ref);
+    else zones_hidden_.insert(ref);
+    if (const auto row = rows_.find(ref); row != rows_.end()) {
+        quiet_ = true;
+        row->second->setCheckState(0, on ? Qt::Checked : Qt::Unchecked);
+        quiet_ = false;
+    }
+    update_reach();
 }
 
 void CoordinationPanel::show_curves(const std::vector<RelayRef>& refs, const std::set<Ref>& damage) {
@@ -549,15 +643,18 @@ void CoordinationPanel::show_curves(const std::vector<RelayRef>& refs, const std
     fill_tree();
     follow_selection(false);
     update_plots();
-    pages_->setCurrentIndex(kCurves);
+    tabs_->setCurrentIndex(kCurves);
 }
 
 void CoordinationPanel::show_element(const RelayRef& ref) {
     select(ref);
-    if (ref.part == Part::Zone) pages_->setCurrentIndex(kReach);
+    if (ref.part == Part::Zone) {
+        show_zone(ref, true);
+        tabs_->setCurrentIndex(kReach);
+    }
     if (ref.part != Part::Overcurrent) return;
     show_curve(ref, true);
-    pages_->setCurrentIndex(kCurves);
+    tabs_->setCurrentIndex(kCurves);
 }
 
 // --- The list ---------------------------------------------------------------
@@ -576,20 +673,38 @@ void CoordinationPanel::fill_tree() {
     for (const auto& rg : study_->relay_groups) {
         auto* top = new QTreeWidgetItem(tree_, {QString::fromStdString(rg.name)});
         top->setToolTip(0, place_text(rg));
+        QFont bold = top->font(0);
+        bold.setWeight(QFont::DemiBold);
+        top->setFont(0, bold);
+        if (const Bus* bus = bus_of(rg)) top->setText(1, QString::fromStdString(bus->name));
+        top->setForeground(1, faint);
         if (!rg.in_service) top->setForeground(0, faint);
         rows_[{rg.id, Part::Relay, {}}] = top;
         for (const auto& e : rg.oc_elements) {
             const RelayRef ref{rg.id, Part::Overcurrent, e.id};
             auto* row = new QTreeWidgetItem(top, {QString::fromStdString(e.id)});
             const auto shown = shown_.find(ref);
-            row->setCheckState(0, shown != shown_.end() ? Qt::Checked : Qt::Unchecked);
-            row->setIcon(0, sample(shown != shown_.end() ? std::optional(shown->second) : std::nullopt));
+            set_mark(row, shown != shown_.end(), shown != shown_.end() ? slot_color(shown->second) : QColor());
+            const Real pickup = e.pickup_sec_amps * rg.transformers.ct_ratio();
+            QStringList about;
+            if (pickup > 0.0) about << tr("%1 A").arg(pickup, 0, 'f', 0);
+            if (pickup > 0.0 && e.curve != TCCCurveType::CustomTabular) {
+                about << (e.curve == TCCCurveType::DefiniteTime ? tr("%1 s") : tr("dial %1")).arg(e.time_dial, 0, 'g', 4);
+            }
+            row->setText(1, about.join(", "));
+            row->setForeground(1, faint);
             row->setToolTip(0, tr("Tick to draw its curve"));
             if (!e.enabled || !rg.in_service) row->setForeground(0, faint);
             rows_[ref] = row;
         }
-        for (const auto& z : rg.distance_zones) {
-            auto* row = new QTreeWidgetItem(top, {QString::fromStdString(z.id)});
+        const std::vector<int> colors_at = zone_slots(rg);
+        for (std::size_t i = 0; i < rg.distance_zones.size(); ++i) {
+            const DistanceZone& z = rg.distance_zones[i];
+            const QString reach = z.reach_ohms > 0.0 ? tr("%1 Ω%2, %3 s").arg(z.reach_ohms, 0, 'g', 4).arg(z.in_primary_ohms ? "" : tr(" sec")).arg(z.delay_sec, 0, 'g', 3) : QString();
+            auto* row = new QTreeWidgetItem(top, {QString::fromStdString(z.id), reach});
+            set_mark(row, !zones_hidden_.contains({rg.id, Part::Zone, z.id}), slot_color(colors_at[i]));
+            row->setToolTip(0, tr("Tick to draw it on the Reach page"));
+            row->setForeground(1, faint);
             if (!z.enabled || !rg.in_service) row->setForeground(0, faint);
             rows_[{rg.id, Part::Zone, z.id}] = row;
         }
@@ -601,14 +716,38 @@ void CoordinationPanel::fill_tree() {
         for (const auto& [branch, curve] : damage_) {
             auto* row = new QTreeWidgetItem(top, {equipment_name(study_->network, branch)});
             const bool shown = damage_shown_.contains(branch);
-            row->setCheckState(0, shown ? Qt::Checked : Qt::Unchecked);
-            row->setIcon(0, damage_sample(shown));
+            set_mark(row, shown, ThemeManager::instance().current().plot.text);
             row->setToolTip(0, tr("Tick to draw how long it withstands a fault"));
             damage_rows_[branch] = row;
         }
         top->setExpanded(true);
     }
     if (const auto row = selected_ ? rows_.find(*selected_) : rows_.end(); row != rows_.end()) tree_->setCurrentItem(row->second);
+    quiet_ = false;
+    update_times();
+}
+
+void CoordinationPanel::update_times() {
+    quiet_ = true;
+    for (const auto& [ref, row] : rows_) {
+        QString time;
+        if (const auto* ev = ref.part == Part::Relay ? nullptr : seen(ref.relay)) {
+            for (const auto& op : ev->element_ops) {
+                if (op.element_id != ref.element || op.element_type != (ref.part == Part::Zone ? "DIST" : "OC")) continue;
+                if (op.picked_up && op.relay_operate_time_sec) time = brief(*op.relay_operate_time_sec);
+            }
+        }
+        row->setText(2, time);
+        row->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
+    }
+    for (const auto& [branch, row] : damage_rows_) {
+        QString time;
+        for (const DamageLine& d : curves_->damage()) {
+            if (d.branch == branch && d.fault_sec) time = brief(*d.fault_sec);
+        }
+        row->setText(2, time);
+        row->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
+    }
     quiet_ = false;
 }
 
@@ -755,6 +894,7 @@ void CoordinationPanel::update_plots() {
     curves_->set_curves(std::move(curves), std::move(damage), kv);
     curves_->select(selected_);
     update_order();
+    update_times();
 }
 
 void CoordinationPanel::update_order() {
@@ -772,11 +912,11 @@ void CoordinationPanel::update_order() {
         if (!d.fault_sec) continue;
         const bool late = std::none_of(times.begin(), times.end(), [&d](const auto& t) { return t.first < *d.fault_sec; });
         damage << tr("%1 is damaged after %2%3")
-                      .arg(d.name.toHtmlEscaped(), late ? QString("<b style=\"color:%1\">%2</b>").arg(colors.fault.name(), seconds(*d.fault_sec)) : QString("<b>%1</b>").arg(seconds(*d.fault_sec)),
+                      .arg(d.name.toHtmlEscaped(), late ? QString("<b style=\"color:%1\">%2</b>").arg(colors.fault.name(), brief(*d.fault_sec)) : QString("<b>%1</b>").arg(brief(*d.fault_sec)),
                            late ? tr(", and no curve here operates before that") : QString());
     }
     if (times.empty()) {
-        order_->setText((QStringList{tr("None of these curves operates for this fault.")} + damage).join(" &nbsp; "));
+        order_->setText((QStringList{tr("None of these curves operates for this fault.")} + damage).join(kBetween));
         return;
     }
     std::stable_sort(times.begin(), times.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -792,7 +932,7 @@ void CoordinationPanel::update_order() {
     QStringList parts;
     for (const auto& [t, c] : times) {
         parts << QString("<span style=\"color:%1\">&#9632;</span> %2 <b>%3</b>")
-                     .arg(curve_pen(colors, c->slot, 1.0).color().name(), c->name.toHtmlEscaped(), seconds(t));
+                     .arg(curve_pen(colors, c->slot, 1.0).color().name(), c->name.toHtmlEscaped(), brief(t));
     }
     for (std::size_t i = 0; i < times.size(); ++i) {
         for (std::size_t k = 0; k < times.size(); ++k) {
@@ -802,11 +942,11 @@ void CoordinationPanel::update_order() {
             if (margin < 0.0 && backs_up(*times[i].second, *times[k].second)) continue; // looked at the other way around
             parts << tr("%1 behind %2: %3%4%5")
                          .arg(times[k].second->name.toHtmlEscaped(), times[i].second->name.toHtmlEscaped(),
-                              short_one ? QString("<b style=\"color:%1\">").arg(colors.fault.name()) : QString("<b>"), seconds(margin),
+                              short_one ? QString("<b style=\"color:%1\">").arg(colors.fault.name()) : QString("<b>"), brief(margin),
                               short_one ? tr(", too short</b>") : QString("</b>"));
         }
     }
-    order_->setText((parts + damage).join(" &nbsp; "));
+    order_->setText((parts + damage).join(kBetween));
 }
 
 void CoordinationPanel::update_reach() {
@@ -814,33 +954,48 @@ void CoordinationPanel::update_reach() {
     const RelayGroup* rg = selected_ ? relay(selected_->relay) : nullptr;
     if (!rg) {
         c.empty = tr("Select a relay in the list to see its distance zones.");
+        reach_note_->setText(tr("Distance zones of the selected relay."));
         reach_->set_contents(std::move(c));
         return;
     }
     c.title = QString::fromStdString(rg->name);
-    c.empty = tr("%1 has no distance zones with a reach.").arg(c.title);
+    c.empty = tr("%1 has no distance zones to show. Add one, or tick it in the list.").arg(c.title);
     const Bus* bus = bus_of(*rg);
     if (const auto* line = rg->is_transformer ? nullptr : find_id(study_->network.lines(), rg->branch_id); line && bus) {
         c.line = Complex{line->r1_pu, line->x1_pu} * units::base_impedance_ohms(study_->network.base_mva(), bus->base_kv);
     }
     const auto* ev = seen(rg->id);
     const Real to_secondary = rg->transformers.z_ohms_pri_to_sec_factor();
-    for (const auto& z : rg->distance_zones) {
+    const std::vector<int> colors_at = zone_slots(*rg);
+    QStringList operating;
+    for (std::size_t i = 0; i < rg->distance_zones.size(); ++i) {
+        const DistanceZone& z = rg->distance_zones[i];
         if (!z.enabled) continue;
         const Real to_primary = z.in_primary_ohms || to_secondary <= 0.0 ? 1.0 : 1.0 / to_secondary;
-        ReachPlot::Zone shape{z.id, protection::zone_outline(z), z.loop_type == DistanceLoopType::Ground21G, false, z.delay_sec};
+        ReachPlot::Zone shape{z.id, protection::zone_outline(z), z.loop_type == DistanceLoopType::Ground21G, false, z.delay_sec, colors_at[i]};
         if (shape.outline.empty()) continue;
         for (Complex& p : shape.outline) p *= to_primary;
         if (ev) {
             for (const auto& op : ev->element_ops) {
                 if (op.element_type != "DIST" || op.element_id != z.id) continue;
                 shape.operates = op.picked_up;
+                if (op.picked_up && op.relay_operate_time_sec) {
+                    operating << QString("<span style=\"color:%1\">&#9632;</span> %2 <b>%3</b>")
+                                     .arg(slot_color(colors_at[i]).name(), QString::fromStdString(z.id).toHtmlEscaped(), brief(*op.relay_operate_time_sec));
+                }
                 const QString loop = QString::fromStdString(op.active_loop);
                 const bool listed = std::any_of(c.loops.begin(), c.loops.end(), [&](const auto& l) { return l.name == loop; });
                 if (!loop.isEmpty() && op.operating_quantity < 1e5 && !listed) c.loops.push_back({loop, op.apparent_impedance_ohms * to_primary});
             }
         }
-        c.zones.push_back(std::move(shape));
+        if (!zones_hidden_.contains({rg->id, Part::Zone, z.id})) c.zones.push_back(std::move(shape));
+    }
+    if (!has_fault_) {
+        reach_note_->setText(tr("Place a fault on the diagram to see what the relay measures."));
+    } else {
+        if (operating.isEmpty()) operating << tr("No zone of %1 operates for this fault.").arg(c.title.toHtmlEscaped());
+        for (const auto& l : c.loops) operating << tr("%1 measures %2 Ω ∠%3°").arg(l.name).arg(std::abs(l.ohms), 0, 'f', 2).arg(angle_deg(l.ohms), 0, 'f', 1);
+        reach_note_->setText(operating.join(kBetween));
     }
     reach_->set_contents(std::move(c));
 }
@@ -975,7 +1130,8 @@ void CoordinationPanel::build_form() {
     auto* form = new QFormLayout(page);
     form->setContentsMargins(12, 6, 12, 12);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    form->setHorizontalSpacing(12);
+    form->setHorizontalSpacing(8);
+    form->setVerticalSpacing(8);
     if (selected_) {
         if (selected_->part == Part::Relay) relay_form(form);
         else if (selected_->part == Part::Overcurrent) overcurrent_form(form);
@@ -994,8 +1150,19 @@ void CoordinationPanel::build_form() {
 void CoordinationPanel::refresh_form() {
     quiet_ = true;
     for (const auto& r : refresh_) r();
+    title_->setText(selected_ ? label_of(*selected_) : tr("Settings"));
+    title_->setToolTip(title_->text());
+    in_use_->setVisible(selected_.has_value());
+    in_use_->setText(selected_ && selected_->part == Part::Relay ? tr("In service") : tr("In use"));
+    in_use_->setChecked(selected_ && in_use());
     quiet_ = false;
     update_note();
+}
+
+bool& CoordinationPanel::in_use() {
+    if (selected_->part == Part::Overcurrent) return oc().enabled;
+    if (selected_->part == Part::Zone) return zone().enabled;
+    return draft_.in_service;
 }
 
 void CoordinationPanel::update_note() {
@@ -1030,19 +1197,11 @@ void CoordinationPanel::commit(const QString& what) {
 }
 
 void CoordinationPanel::number(QFormLayout* form, const QString& label, const QString& unit, const Number& value, Real lowest, const QString& tip) {
-    auto* edit = new QLineEdit;
+    auto* edit = new UnitEdit(unit);
     edit->setToolTip(tip);
     edit->setObjectName(label);
-    auto* row = new QHBoxLayout;
-    row->setSpacing(6);
-    row->addWidget(edit, 1);
-    if (!unit.isEmpty()) {
-        auto* after = new QLabel(unit);
-        after->setProperty("role", "muted");
-        row->addWidget(after);
-    }
     edit->setMinimumWidth(50);
-    form->addRow(label, row);
+    form->addRow(form_label(label), edit);
     const auto show = [edit, value] {
         const QString text = QString::number(value(), 'g', 7);
         if (edit->text() != text) edit->setText(text);
@@ -1070,7 +1229,7 @@ void CoordinationPanel::choice(QFormLayout* form, const QString& label, const st
     box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     box->setMinimumContentsLength(4);
     for (const auto& [text, value] : options) box->addItem(text, value);
-    form->addRow(label, box);
+    form->addRow(form_label(label), box);
     refresh_.push_back([box, get] { box->setCurrentIndex(box->findData(get())); });
     connect(box, &QComboBox::activated, this, [this, box, label, get, set] {
         const int v = box->currentData().toInt();
@@ -1083,7 +1242,7 @@ void CoordinationPanel::choice(QFormLayout* form, const QString& label, const st
 void CoordinationPanel::check(QFormLayout* form, const QString& label, const std::function<bool&()>& value) {
     auto* box = new QCheckBox(label);
     box->setObjectName(label);
-    form->addRow(QString(), box);
+    form->addRow(box);
     refresh_.push_back([box, value] { box->setChecked(value()); });
     connect(box, &QCheckBox::toggled, this, [this, label, value](bool on) {
         if (quiet_) return;
@@ -1095,7 +1254,7 @@ void CoordinationPanel::check(QFormLayout* form, const QString& label, const std
 void CoordinationPanel::name(QFormLayout* form, const std::function<std::string&()>& value) {
     auto* edit = new QLineEdit;
     edit->setObjectName("name");
-    form->addRow(tr("Name"), edit);
+    form->addRow(form_label(tr("Name")), edit);
     if (selected_->part != Part::Relay) edit->setToolTip(tr("Pilot schemes look for Z1, Z2, Z3 and 67 in the names of elements"));
     refresh_.push_back([edit, value] { edit->setText(QString::fromStdString(value())); });
     connect(edit, &QLineEdit::editingFinished, this, [this, edit, value] {
@@ -1125,10 +1284,12 @@ void CoordinationPanel::name(QFormLayout* form, const std::function<std::string&
 
 void CoordinationPanel::relay_form(QFormLayout* form) {
     name(form, [this]() -> std::string& { return draft_.name; });
+    form_section(form, tr("Current and voltage transformers"));
     number(form, tr("CT primary"), "A", [this]() -> Real& { return draft_.transformers.ct_primary_amps; }, 0.0);
     number(form, tr("CT secondary"), "A", [this]() -> Real& { return draft_.transformers.ct_secondary_amps; }, 0.001);
     number(form, tr("VT primary"), "kV", [this]() -> Real& { return draft_.transformers.vt_primary_kv_ll; }, 0.001, tr("Between phases"));
     number(form, tr("VT secondary"), "V", [this]() -> Real& { return draft_.transformers.vt_secondary_v_ll; }, 0.001, tr("Between phases"));
+    form_section(form, tr("Tripping"));
     number(form, tr("Breaker time"), "s", [this]() -> Real& { return draft_.breaker_interrupt_time_sec; }, 0.0);
     choice(form, tr("Pilot scheme"),
            {{tr("None"), static_cast<int>(PilotSchemeType::StepDistanceAndOC)},
@@ -1150,7 +1311,6 @@ void CoordinationPanel::relay_form(QFormLayout* form) {
             number(form, tr("Wait for block"), "s", [this]() -> Real& { return draft_.pilot_scheme.dcb_coord_delay_sec; }, 0.0);
         }
     }
-    check(form, tr("In service"), [this]() -> bool& { return draft_.in_service; });
 }
 
 void CoordinationPanel::overcurrent_form(QFormLayout* form) {
@@ -1174,6 +1334,7 @@ void CoordinationPanel::overcurrent_form(QFormLayout* form) {
         curves.emplace_back(curve_name(c), static_cast<int>(c));
     }
     if (now == TCCCurveType::US_CO8_Duplicate) curves.emplace_back(curve_name(now), static_cast<int>(now));
+    form_section(form, tr("Time-current curve"));
     choice(form, tr("Curve"), curves, [this] { return static_cast<int>(oc().curve); }, [this](int v) { oc().curve = static_cast<TCCCurveType>(v); });
     number(form, tr("Pickup"), tr("A sec"), [this]() -> Real& { return oc().pickup_sec_amps; }, 0.0, tr("Secondary amps"));
     if (now == TCCCurveType::CustomTabular) {
@@ -1182,7 +1343,7 @@ void CoordinationPanel::overcurrent_form(QFormLayout* form) {
         points->setFixedHeight(96);
         points->setPlaceholderText(tr("Multiple of pickup and seconds, one point on each line:\n2  4.0\n8  1.0"));
         auto* apply = new QPushButton(tr("Use These Points"));
-        form->addRow(tr("Points"), points);
+        form->addRow(form_label(tr("Points")), points);
         form->addRow(QString(), apply);
         refresh_.push_back([this, points] {
             QStringList lines;
@@ -1222,6 +1383,7 @@ void CoordinationPanel::overcurrent_form(QFormLayout* form) {
     if (now != TCCCurveType::DefiniteTime) {
         number(form, tr("Shortest time"), "s", [this]() -> Real& { return oc().min_definite_time_sec; }, 0.0, tr("The curve never operates faster than this"));
     }
+    form_section(form, tr("Instantaneous and direction"));
     check(form, tr("Instantaneous"), [this]() -> bool& { return oc().inst_enabled; });
     if (oc().inst_enabled) {
         number(form, tr("Instant pickup"), tr("A sec"), [this]() -> Real& { return oc().inst_pickup_sec_amps; }, 0.0, tr("Secondary amps"));
@@ -1234,7 +1396,6 @@ void CoordinationPanel::overcurrent_form(QFormLayout* form) {
     if (oc().direction != DirectionMode::NonDirectional) {
         number(form, tr("Torque angle"), "°", [this]() -> Real& { return oc().mta_deg; }, -360.0);
     }
-    check(form, tr("In use"), [this]() -> bool& { return oc().enabled; });
 }
 
 void CoordinationPanel::zone_form(QFormLayout* form) {
@@ -1246,13 +1407,17 @@ void CoordinationPanel::zone_form(QFormLayout* form) {
     choice(form, tr("Shape"),
            {{tr("Circle (mho)"), static_cast<int>(DistanceZoneShape::Mho)}, {tr("Quadrilateral"), static_cast<int>(DistanceZoneShape::Quadrilateral)}},
            [this] { return static_cast<int>(zone().shape); }, [this](int v) { zone().shape = static_cast<DistanceZoneShape>(v); });
-    number(form, tr("Reach"), ohm, [this]() -> Real& { return zone().reach_ohms; }, 0.0);
-    number(form, tr("Angle"), "°", [this]() -> Real& { return zone().line_angle_deg; }, -360.0);
     number(form, tr("Delay"), "s", [this]() -> Real& { return zone().delay_sec; }, 0.0);
     choice(form, tr("Direction"),
            {{tr("Forward, into the branch"), static_cast<int>(DirectionMode::Forward)}, {tr("Reverse"), static_cast<int>(DirectionMode::Reverse)},
             {tr("Both"), static_cast<int>(DirectionMode::NonDirectional)}},
            [this] { return static_cast<int>(zone().direction); }, [this](int v) { zone().direction = static_cast<DirectionMode>(v); });
+    form_section(form, tr("Reach"));
+    choice(form, tr("Ohms are"), {{tr("Primary"), 1}, {tr("Secondary"), 0}}, [this] { return zone().in_primary_ohms ? 1 : 0; }, [this](int v) {
+        edit::convert_zone_ohms(zone(), draft_.transformers, v == 1); // same zone, other units
+    });
+    number(form, tr("Reach"), ohm, [this]() -> Real& { return zone().reach_ohms; }, 0.0);
+    number(form, tr("Angle"), "°", [this]() -> Real& { return zone().line_angle_deg; }, -360.0);
     number(form, tr("Reach behind"), ohm, [this]() -> Real& { return zone().reverse_offset_ohms; }, 0.0);
     if (zone().shape == DistanceZoneShape::Quadrilateral) {
         number(form, tr("R, right"), ohm, [this]() -> Real& { return zone().quad_r_right_ohms; }, 0.0);
@@ -1260,9 +1425,10 @@ void CoordinationPanel::zone_form(QFormLayout* form) {
         number(form, tr("Tilt of the top"), "°", [this]() -> Real& { return zone().quad_tilt_deg; }, -60.0);
     }
     if (zone().loop_type == DistanceLoopType::Ground21G) {
+        form_section(form, tr("Ground compensation"));
         auto* k0 = new QLabel;
         k0->setToolTip(tr("Zero-sequence compensation, taken from the line when the zone was added"));
-        form->addRow("k0", k0);
+        form->addRow(form_label("k0"), k0);
         refresh_.push_back([this, k0] { k0->setText(QString("%1 ∠%2°").arg(std::abs(zone().k0_factor), 0, 'f', 3).arg(angle_deg(zone().k0_factor), 0, 'f', 1)); });
         auto* from_line = new QPushButton(tr("k0 from the Line"));
         const auto* line = draft_.is_transformer ? nullptr : find_id(study_->network.lines(), draft_.branch_id);
@@ -1277,21 +1443,18 @@ void CoordinationPanel::zone_form(QFormLayout* form) {
             commit(tr("Change k0"));
         });
     }
+    form_section(form, tr("Load"));
     check(form, tr("Block for load"), [this]() -> bool& { return zone().load_encroachment_enabled; });
     if (zone().load_encroachment_enabled) {
         number(form, tr("Load above"), ohm, [this]() -> Real& { return zone().min_load_impedance_ohms; }, 0.0);
         number(form, tr("Load angle up to"), "°", [this]() -> Real& { return zone().max_load_angle_deg; }, 0.0);
     }
-    choice(form, tr("Ohms are"), {{tr("Primary"), 1}, {tr("Secondary"), 0}}, [this] { return zone().in_primary_ohms ? 1 : 0; }, [this](int v) {
-        edit::convert_zone_ohms(zone(), draft_.transformers, v == 1); // same zone, other units
-    });
-    check(form, tr("In use"), [this]() -> bool& { return zone().enabled; });
 }
 
 // --- Pictures ---------------------------------------------------------------
 
 void CoordinationPanel::draw_page(QPainter& p, const QRectF& area) const {
-    if (pages_->currentIndex() == kReach) reach_->print(p, area);
+    if (tabs_->currentIndex() == kReach) reach_->print(p, area);
     else curves_->print(p, area);
 }
 
@@ -1305,7 +1468,7 @@ void CoordinationPanel::copy_picture() const {
 }
 
 void CoordinationPanel::save_picture() {
-    const QString path = QFileDialog::getSaveFileName(this, tr("Save Chart"), pages_->currentIndex() == kReach ? tr("Reach.pdf") : tr("Curves.pdf"),
+    const QString path = QFileDialog::getSaveFileName(this, tr("Save Chart"), tabs_->currentIndex() == kReach ? tr("Reach.pdf") : tr("Curves.pdf"),
                                                       tr("PDF files (*.pdf);;SVG pictures (*.svg);;PNG pictures (*.png)"));
     if (path.isEmpty()) return;
     bool saved = false;

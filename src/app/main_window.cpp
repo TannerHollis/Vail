@@ -724,12 +724,15 @@ QString MainWindow::run_fault() {
 }
 
 void MainWindow::show_coordination() {
+    const bool was_open = coordination_dock_->isVisible();
     coordination_dock_->show();
     coordination_dock_->raise();
-    // A panel that was hidden comes back as narrow as it can be. Give this one about half the window.
+    if (was_open) return;
+    // A panel that was hidden comes back as narrow as it can be, or pushes others out of the window. Give this one about half.
     QTimer::singleShot(0, this, [this] {
-        if (coordination_dock_->isFloating() || coordination_dock_->width() >= width() * 45 / 100) return;
-        resizeDocks({coordination_dock_, inspector_dock_}, {width() * 50 / 100, 330}, Qt::Horizontal);
+        if (coordination_dock_->isFloating()) return;
+        const int wide = std::clamp(coordination_dock_->width(), width() / 2, width() * 6 / 10);
+        resizeDocks({coordination_dock_, inspector_dock_}, {wide, 330}, Qt::Horizontal);
     });
 }
 

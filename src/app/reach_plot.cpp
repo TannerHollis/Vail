@@ -1,6 +1,7 @@
 #include "reach_plot.hpp"
 
 #include "curve_plot.hpp"
+#include "plot_box.hpp"
 
 #include <QMouseEvent>
 #include <QPainter>
@@ -68,15 +69,18 @@ void ReachPlot::fit() {
     update();
 }
 
-qreal ReachPlot::scale(const QRectF& whole) const { return std::max(std::min(whole.width(), whole.height()) - 40.0, 10.0) / span_; }
+qreal ReachPlot::scale(const QRectF& a) const { return std::max(std::min(a.width(), a.height()), 10.0) / span_; }
 
-QPointF ReachPlot::place(const QRectF& whole, Complex ohms) const {
-    const Complex d = (ohms - center_) * scale(whole);
-    return whole.center() + QPointF(d.real(), -d.imag());
+QPointF ReachPlot::place(const QRectF& a, Complex ohms) const {
+    const Complex d = (ohms - center_) * scale(a);
+    return a.center() + QPointF(d.real(), -d.imag());
 }
 
+QPointF ReachPlot::to_screen(Complex ohms) const { return place(plot_area(rect()), ohms); }
+
 Complex ReachPlot::from_screen(QPointF at) const {
-    const QPointF d = (at - QRectF(rect()).center()) / scale(rect());
+    const QRectF a = plot_area(rect());
+    const QPointF d = (at - a.center()) / scale(a);
     return center_ + Complex{d.x(), -d.y()};
 }
 
@@ -102,7 +106,7 @@ void ReachPlot::mousePressEvent(QMouseEvent* event) {
 void ReachPlot::mouseMoveEvent(QMouseEvent* event) {
     pointer_ = event->position();
     if (event->buttons() & (Qt::LeftButton | Qt::MiddleButton)) {
-        const QPointF d = (event->position() - last_) / scale(rect());
+        const QPointF d = (event->position() - last_) / scale(plot_area(rect()));
         center_ -= Complex{d.x(), -d.y()};
         last_ = event->position();
     }
@@ -138,72 +142,87 @@ void ReachPlot::draw(QPainter& p, const QRectF& whole, const PlotColors& colors,
     font.setPixelSize(11);
     p.setFont(font);
     const QFontMetricsF m(p.font());
-    p.save();
-    p.setClipRect(whole);
+    const QRectF a = plot_area(whole);
+    if (a.width() < 40.0 || a.height() < 40.0) return;
 
-    // Grid, labelled along the axes.
-    const qreal s = scale(whole);
-    const Real step = round_step(whole.width() / s, whole.width() / 70.0);
-    const QPointF origin = place(whole, {0.0, 0.0});
-    const Real half_w = 0.5 * whole.width() / s;
-    const Real half_h = 0.5 * whole.height() / s;
-    const qreal label_y = std::clamp(origin.y(), whole.top(), whole.bottom() - m.height() - 6.0);
-    const qreal label_x = std::clamp(origin.x(), whole.left() + 34.0, whole.right());
+    // Grid, labelled outside the frame.
+    const qreal s = scale(a);
+    const Real step = round_step(a.width() / s, a.width() / 70.0);
+    const Real half_w = 0.5 * a.width() / s;
+    const Real half_h = 0.5 * a.height() / s;
+    const auto grid_pen = [&](Real v) { return std::abs(v) < 0.5 * step ? QPen(colors.axis, 1.5) : QPen(colors.grid_minor, 1.0); };
+    const auto tick = [&](Real v) { return QString::number(std::abs(v) < 0.5 * step ? 0.0 : v, 'g', 4); };
     for (Real r = std::ceil((center_.real() - half_w) / step) * step; r <= center_.real() + half_w; r += step) {
-        const qreal x = place(whole, {r, 0.0}).x();
-        const bool axis = std::abs(r) < 0.5 * step;
-        p.setPen(QPen(axis ? colors.axis : colors.grid_minor, axis ? 1.5 : 1.0));
-        p.drawLine(QPointF(x, whole.top()), QPointF(x, whole.bottom()));
+        const qreal x = place(a, {r, 0.0}).x();
+        p.setPen(grid_pen(r));
+        p.drawLine(QPointF(x, a.top()), QPointF(x, a.bottom()));
         p.setPen(colors.muted);
-        if (!axis) p.drawText(QPointF(x + 3.0, label_y + m.ascent() + 2.0), QString::number(r, 'g', 4));
+        p.drawText(QPointF(x - 0.5 * m.horizontalAdvance(tick(r)), a.bottom() + 6.0 + m.ascent()), tick(r));
     }
     for (Real x = std::ceil((center_.imag() - half_h) / step) * step; x <= center_.imag() + half_h; x += step) {
-        const qreal y = place(whole, {0.0, x}).y();
-        const bool axis = std::abs(x) < 0.5 * step;
-        p.setPen(QPen(axis ? colors.axis : colors.grid_minor, axis ? 1.5 : 1.0));
-        p.drawLine(QPointF(whole.left(), y), QPointF(whole.right(), y));
-        const QString text = QString::number(x, 'g', 4);
+        const qreal y = place(a, {0.0, x}).y();
+        p.setPen(grid_pen(x));
+        p.drawLine(QPointF(a.left(), y), QPointF(a.right(), y));
         p.setPen(colors.muted);
-        if (!axis) p.drawText(QPointF(label_x - 4.0 - m.horizontalAdvance(text), y - 2.0), text);
+        p.drawText(QPointF(a.left() - 8.0 - m.horizontalAdvance(tick(x)), y + 0.35 * m.ascent()), tick(x));
     }
-    p.drawText(QPointF(whole.right() - m.horizontalAdvance("R") - 8.0, label_y - 5.0), "R");
-    p.drawText(QPointF(label_x + 6.0, whole.top() + m.ascent() + 6.0), "X");
+    p.setPen(QPen(colors.axis, 1.0));
+    p.setBrush(Qt::NoBrush);
+    p.drawRect(a);
+    p.setPen(colors.muted);
+    const QString across = tr("R, primary ohms");
+    const QString up = tr("X, primary ohms");
+    p.drawText(QPointF(a.center().x() - 0.5 * m.horizontalAdvance(across), a.bottom() + 24.0 + m.ascent()), across);
+    p.save();
+    p.translate(a.left() - 42.0, a.center().y() + 0.5 * m.horizontalAdvance(up));
+    p.rotate(-90.0);
+    p.drawText(QPointF(0.0, 0.0), up);
+    p.restore();
 
     if (contents_.zones.empty()) {
-        p.setPen(colors.muted);
-        p.drawText(whole.adjusted(30, 30, -30, -30), Qt::AlignCenter | Qt::TextWordWrap, contents_.empty);
-        p.restore();
+        p.drawText(a.adjusted(20, 20, -20, -20), Qt::AlignCenter | Qt::TextWordWrap, contents_.empty);
         return;
     }
+    p.save();
+    p.setClipRect(a);
 
-    // Large zones first, so that small ones stay visible on top.
-    const auto pen_of = [&](std::size_t i, qreal width) {
-        QPen pen = curve_pen(colors, static_cast<int>(i), width);
-        if (contents_.zones[i].ground) pen.setDashPattern({5.0, 3.0});
+    // A ground zone often has the same outline as the phase zone of its pair. They are then drawn and listed as one.
+    std::vector<std::vector<const Zone*>> groups;
+    for (const Zone& z : contents_.zones) {
+        const auto same = std::find_if(groups.begin(), groups.end(), [&z](const auto& g) {
+            const Zone& o = *g.front();
+            return o.slot == z.slot && o.delay_sec == z.delay_sec &&
+                   std::equal(o.outline.begin(), o.outline.end(), z.outline.begin(), z.outline.end(), [](Complex x, Complex y) { return std::abs(x - y) < 1e-6; });
+        });
+        if (same == groups.end()) groups.push_back({&z});
+        else same->push_back(&z);
+    }
+    const auto pen_of = [&](const std::vector<const Zone*>& g, qreal width) {
+        QPen pen = curve_pen(colors, g.front()->slot, width);
+        if (g.size() == 1 && g.front()->ground) pen.setDashPattern({5.0, 3.0});
         return pen;
     };
-    // Dashed outlines last: a ground zone often has the same shape as the phase zone, which shows through the gaps.
-    for (const bool ground : {false, true}) {
-        for (std::size_t i = contents_.zones.size(); i-- > 0;) {
-            const Zone& z = contents_.zones[i];
-            if (z.ground != ground) continue;
-            QPolygonF shape;
-            for (const Complex c : z.outline) shape << place(whole, c);
-            const bool selected = live && z.id == selected_;
-            QColor fill = pen_of(i, 1.0).color();
-            fill.setAlpha(z.operates ? 30 : 10);
-            p.setPen(pen_of(i, selected ? 3.2 : 1.8));
-            p.setBrush(fill);
-            p.drawPolygon(shape);
-        }
+    // Large zones first, so that small ones stay visible on top.
+    for (auto g = groups.rbegin(); g != groups.rend(); ++g) {
+        QPolygonF shape;
+        for (const Complex c : g->front()->outline) shape << place(a, c);
+        const bool selected = live && std::any_of(g->begin(), g->end(), [this](const Zone* z) { return z->id == selected_; });
+        QColor fill = pen_of(*g, 1.0).color();
+        fill.setAlpha(std::any_of(g->begin(), g->end(), [](const Zone* z) { return z->operates; }) ? 36 : 10);
+        p.setPen(pen_of(*g, selected ? 3.2 : 1.8));
+        p.setBrush(fill);
+        p.drawPolygon(shape);
     }
+
     if (contents_.line != Complex{}) {
-        const QPointF end = place(whole, contents_.line);
+        const QPointF end = place(a, contents_.line);
         QPen pen(colors.text, 3.0);
         pen.setCapStyle(Qt::RoundCap);
         p.setPen(pen);
-        p.drawLine(origin, end);
-        p.drawText(end + QPointF(7.0, 4.0), tr("line end"));
+        p.drawLine(place(a, {0.0, 0.0}), end);
+        // On the left, because what the relay measures is written on the right.
+        const QString text = tr("line end");
+        p.drawText(end + QPointF(-10.0 - m.horizontalAdvance(text), 4.0), text);
     }
     // Loops that measure the same share a label.
     std::vector<Loop> loops;
@@ -213,10 +232,12 @@ void ReachPlot::draw(QPainter& p, const QRectF& whole, const PlotColors& colors,
         else same->name += ", " + l.name;
     }
     QStringList outside;
+    std::vector<QRectF> written;
     for (const auto& l : loops) {
-        const QPointF at = place(whole, l.ohms);
-        if (!whole.contains(at)) {
-            outside << QString("%1 %2").arg(l.name, ohms_text(l.ohms));
+        const QPointF at = place(a, l.ohms);
+        const QString text = QString("%1 %2").arg(l.name, ohms_text(l.ohms));
+        if (!a.contains(at)) {
+            outside << text;
             continue;
         }
         p.setPen(QPen(colors.background, 5.0));
@@ -225,45 +246,36 @@ void ReachPlot::draw(QPainter& p, const QRectF& whole, const PlotColors& colors,
             p.drawLine(at + QPointF(-5, 5), at + QPointF(5, -5));
             p.setPen(QPen(colors.fault, 2.5));
         }
-        const QString text = QString("%1 %2").arg(l.name, ohms_text(l.ohms));
+        QRectF label(at + QPointF(12.0, -0.5 * m.height()), QSizeF(m.horizontalAdvance(text) + 2.0, m.height()));
+        while (std::any_of(written.begin(), written.end(), [&label](const QRectF& w) { return w.intersects(label); })) label.translate(0.0, m.height());
+        written.push_back(label);
         p.setPen(colors.text);
-        p.drawText(at + QPointF(10.0, 4.0), text);
+        p.drawText(label, Qt::AlignLeft | Qt::AlignVCenter, text);
     }
-
-    // What is what.
-    qreal y = whole.top() + 10.0;
-    const auto row = [&](const QString& text, const QPen* sample) {
-        const qreal w = m.horizontalAdvance(text);
-        const qreal x = whole.right() - w - 12.0;
-        QColor back = colors.background;
-        back.setAlpha(210);
-        p.fillRect(QRectF(x - 34.0, y, w + 46.0, m.height()), back);
-        if (sample) {
-            p.setPen(*sample);
-            p.drawLine(QPointF(x - 28.0, y + 0.5 * m.height()), QPointF(x - 8.0, y + 0.5 * m.height()));
-        }
-        p.setPen(colors.text);
-        p.drawText(QPointF(x, y + m.ascent()), text);
-        y += m.height() + 2.0;
-    };
-    row(contents_.title, nullptr);
-    for (std::size_t i = 0; i < contents_.zones.size(); ++i) {
-        const Zone& z = contents_.zones[i];
-        const QPen pen = pen_of(i, 2.5);
-        QString text = QString("%1  %2 s").arg(QString::fromStdString(z.id)).arg(z.delay_sec, 0, 'f', 2);
-        if (z.operates) text += tr(", operates");
-        row(text, &pen);
-    }
-    if (!outside.isEmpty()) row(tr("Fault outside the chart: %1").arg(outside.join(", ")), nullptr);
-
-    p.setPen(colors.muted);
-    QString foot = tr("Primary ohms");
-    if (live && pointer_) {
-        const Complex z = from_screen(*pointer_);
-        foot = tr("R %1, X %2, %3").arg(z.real(), 0, 'f', 2).arg(z.imag(), 0, 'f', 2).arg(ohms_text(z));
-    }
-    p.drawText(QPointF(whole.left() + 10.0, whole.bottom() - 8.0), foot);
     p.restore();
+
+    TextBox legend;
+    legend.lines.push_back({contents_.title});
+    for (const auto& g : groups) {
+        QStringList names;
+        QStringList operating;
+        for (const Zone* z : g) {
+            names << QString::fromStdString(z->id);
+            if (z->operates) operating << names.back();
+        }
+        legend.lines.push_back({QString("%1  %2 s").arg(names.join(", ")).arg(g.front()->delay_sec, 0, 'f', 2), pen_of(g, 2.5)});
+        if (!operating.isEmpty()) legend.lines.push_back({tr("%1 operates").arg(operating.join(", ")), std::nullopt, true});
+    }
+    if (!outside.isEmpty()) legend.lines.push_back({tr("Not on the chart: %1").arg(outside.join(", ")), std::nullopt, true});
+    legend.draw(p, {a.right() - legend.size(m).width() - 8.0, a.top() + 8.0}, colors);
+
+    if (!live || !pointer_ || !a.contains(*pointer_)) return;
+    const Complex z = from_screen(*pointer_);
+    TextBox readout;
+    readout.lines.push_back({tr("R %1, X %2").arg(z.real(), 0, 'f', 2).arg(z.imag(), 0, 'f', 2)});
+    readout.lines.push_back({ohms_text(z)});
+    // In a corner, as it would hide the zones next to the pointer.
+    readout.draw(p, {a.left() + 8.0, a.bottom() - readout.size(m).height() - 8.0}, colors);
 }
 
 } // namespace vale::app

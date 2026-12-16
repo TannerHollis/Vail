@@ -102,6 +102,13 @@ QLineEdit, QAbstractSpinBox { background: @field; border: 1px solid @border; bor
 QLineEdit:focus, QAbstractSpinBox:focus { border-color: @accent; }
 QLineEdit:disabled, QAbstractSpinBox:disabled { color: @muted; background: @window; }
 
+QComboBox { background: @field; border: 1px solid @border; border-radius: 4px; padding: 4px 6px; }
+QComboBox:focus, QComboBox:on { border-color: @accent; }
+QComboBox:disabled { color: @muted; background: @window; }
+QComboBox::drop-down { border: none; width: 20px; }
+QComboBox::down-arrow { image: url(:/icons/chevron.svg); width: 12px; height: 12px; }
+QComboBox QAbstractItemView { background: @surface; border: 1px solid @border; padding: 4px; }
+
 QCheckBox::indicator, QAbstractItemView::indicator { width: 14px; height: 14px; border: 1px solid @muted; border-radius: 3px; background: @field; }
 QCheckBox::indicator:checked, QAbstractItemView::indicator:checked { background: @accent; border-color: @accent; image: url(:/icons/@tick.svg); }
 QCheckBox::indicator:disabled { border-color: @border; }
@@ -114,6 +121,21 @@ QPushButton:disabled { color: @muted; }
 QToolButton[segment="true"] { background: @raised; border: 1px solid @border; border-radius: 4px; padding: 5px 4px; }
 QToolButton[segment="true"]:hover { background: @hover; }
 QToolButton[segment="true"]:checked { background: @selection; border-color: @accent; }
+QToolButton[tool="true"] { background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 4px; }
+QToolButton[tool="true"]:hover { background: @hover; }
+QToolButton[tool="true"]:checked { background: @selection; border-color: @accent; }
+QToolButton[tool="true"]::menu-indicator { image: none; }
+QFrame#bar { background: @surface; border: none; border-bottom: 1px solid @border; }
+QFrame#bar QTabBar::tab { padding: 10px 10px; }
+QTabWidget#sheet { background: @surface; border-top: 1px solid @border; }
+QTabWidget#sheet > QStackedWidget, QTabWidget#sheet > QStackedWidget > QWidget { background: @window; }
+QTabWidget#sheet QTabBar::tab { padding: 10px 14px; }
+QFrame#foot { background: @surface; border: none; border-top: 1px solid @border; }
+QLabel[role="problem"] { color: @problem; }
+QSplitter#panes::handle { background: @border; }
+QSplitter#panes::handle:hover { background: @accent; }
+QTableWidget#roomy::item { padding: 0 8px; }
+QLabel#strip { background: @surface; border-top: 1px solid @border; color: @muted; padding: 8px 12px; }
 
 QAbstractItemView { background: @window; alternate-background-color: @surface; border: none; selection-background-color: @selection; selection-color: @text; outline: none; }
 QTreeView::item, QListView::item { padding: 4px 2px; }
@@ -124,6 +146,8 @@ QTableView { gridline-color: @border; }
 QTableCornerButton::section { background: @surface; border: none; }
 QScrollArea, QScrollArea > QWidget > QWidget { background: @window; border: none; }
 QLabel[role="heading"] { color: @muted; font-weight: 600; }
+QLabel[role="title"] { font-weight: 600; }
+QLabel[role="section"] { color: @muted; font-weight: 600; border-top: 1px solid @border; margin-top: 8px; padding-top: 10px; }
 QLabel[role="big"] { font-size: 20px; font-weight: 600; }
 QLabel[role="muted"] { color: @muted; }
 
@@ -144,7 +168,7 @@ QToolTip { background: @raised; color: @text; border: 1px solid @border; padding
     const std::pair<const char*, QColor> values[] = {
         {"@window", t.window}, {"@surface", t.surface}, {"@raised", t.raised}, {"@border", t.border}, {"@text", t.text},
         {"@muted", t.muted}, {"@accent", t.accent}, {"@selection", t.selection}, {"@hover", hover}, {"@thumb", thumb},
-        {"@field", t.dark ? t.window.darker(112) : t.surface},
+        {"@problem", t.diagram.fault}, {"@field", t.dark ? t.window.darker(112) : t.surface},
     };
     for (const auto& [key, color] : values) css.replace(key, color.name());
     return css;

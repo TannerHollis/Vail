@@ -1,11 +1,14 @@
 <RCC>
   <qresource prefix="/">
+    <file>icons/add.svg</file>
     <file>icons/bus.svg</file>
     <file>icons/check.svg</file>
+    <file>icons/chevron.svg</file>
     <file>icons/clear.svg</file>
     <file>icons/close.svg</file>
     <file>icons/coordination.svg</file>
     <file>icons/copy.svg</file>
+    <file>icons/cursors.svg</file>
     <file>icons/delete.svg</file>
     <file>icons/fault.svg</file>
     <file>icons/generator.svg</file>

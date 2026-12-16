@@ -13,6 +13,7 @@ fault on screen: place or move a fault, and every time in the panel is for that 
 | Curves | `src/app/curve_plot` | Time-current curves on log-log axes. Draws, measures and drags; stores nothing |
 | Reach | `src/app/reach_plot` | Distance zones and the fault on the R-X plane |
 | Panel | `src/app/coordination_panel` | List of relays, settings, and the Curves, Reach, This Fault and Pairs pages |
+| Boxes of text | `src/app/plot_box.hpp` | Legends, readouts and the frame that both charts share |
 
 Rules:
 
@@ -26,7 +27,9 @@ Rules:
 ## Reading the curves
 
 - Currents are primary amps. With relays at several voltages, each current is multiplied by the ratio of its own
-  voltage to the one chosen in the toolbar.
+  voltage to the one chosen above the chart.
+- The list is also the legend: a ticked box has the color of its curve or zone. The phase and ground zone with the same
+  number share a color. Where they also have the same outline and delay, they are drawn as one.
 - A dot marks each relay's own current and time for the fault on screen. Relays rarely see the same current, so the dots need not line up.
 - Times are relay times, without the breaker. The margin between two relays therefore has to cover breaker time, overtravel and error.
 
