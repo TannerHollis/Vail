@@ -150,6 +150,9 @@ template <> struct Names<protection::PilotSchemeType> {
 template <> struct Names<protection::PairKind> {
     static constexpr const char* list[] = {"time", "blocking"};
 };
+template <> struct Names<study::CoverageVerdict> {
+    static constexpr const char* list[] = {"good", "does not cover its line", "sees nothing", "reaches past its line", "sees all of the next line"};
+};
 template <> struct Names<protection::PairVerdict> {
     static constexpr const char* list[] = {"primary does not operate", "neither operates", "too short", "good", "backup does not operate", "not involved",
                                            "backup overreaches", "backup does not see it"};
@@ -227,6 +230,12 @@ void assign(std::array<bool, 3>& v, PyObject* o, const char* key) {
     const auto parts = items_of(o, key);
     if (parts.size() != 3) wrong(key, "should list three values, for phases A, B and C");
     for (std::size_t i = 0; i < 3; ++i) assign(v[i], parts[i].get(), key);
+}
+
+void assign(study::ByFault<bool>& v, PyObject* o, const char* key) {
+    const auto parts = items_of(o, key);
+    if (parts.size() != v.size()) wrong(key, "should list four values, for 3LG, LL, 2LG and 1LG");
+    for (std::size_t i = 0; i < v.size(); ++i) assign(v[i], parts[i].get(), key);
 }
 
 void assign(DiagramPoint& v, PyObject* o, const char* key) {
@@ -315,6 +324,7 @@ struct Getter {
         else if constexpr (is_element_list<T>) take(key, list_of(v, [](const auto& e) { return to_dict(e); }));
         else if constexpr (std::is_same_v<T, std::vector<std::pair<Real, Real>>>) take(key, list_of(v, [](const auto& p) { return tuple(Real{p.first}, Real{p.second}); }));
         else if constexpr (std::is_same_v<T, std::array<bool, 3>>) take(key, tuple(bool{v[0]}, bool{v[1]}, bool{v[2]}));
+        else if constexpr (std::is_same_v<T, study::ByFault<bool>>) take(key, tuple(bool{v[0]}, bool{v[1]}, bool{v[2]}, bool{v[3]}));
         else if constexpr (std::is_same_v<T, std::vector<DiagramPoint>>) take(key, list_of(v, [](DiagramPoint p) { return to_py(p); }));
         else if constexpr (std::is_same_v<T, std::vector<Ref>>) take(key, list_of(v, [](const Ref& r) { return to_py(r); }));
         else take(key, to_py(v));
@@ -417,6 +427,7 @@ struct Model {
     Study study;
     std::array<std::unordered_map<int, std::size_t>, kKindCount> index; // rebuilt when found to be out of date
     std::map<study::PairKey, study::PairSearch> searches; // the last one of each pair
+    std::map<int, study::CoverageSearch> coverage;        // and of each relay
 };
 
 int kind_number(const std::string& name) {
@@ -1420,7 +1431,7 @@ Owned pair_row(int case_id, const std::string& problem, const study::ElementPair
                  list_of(changes, [](const std::string& w) { return to_py(w); }));
 }
 
-/// [(key, problem, search again, rows)], with a row for each check and type of fault in the base model and then one for each case.
+/// [(key, problem, has to be searched, rows)], with a row for each case.
 PyObject* study_evaluate_pairs(PyObject* self, PyObject* args) {
     return guarded([&] {
         PyObject* keys = nullptr;
@@ -1436,16 +1447,11 @@ PyObject* study_evaluate_pairs(PyObject* self, PyObject* args) {
             const auto add = [&rows](const Owned& row) {
                 if (PyList_Append(rows.get(), row.get()) < 0) throw PythonError{};
             };
-            for (const auto& check : o.checks) {
-                for (const auto& n : check.normal) {
-                    if (n) add(pair_row(0, {}, check.check, *n, n->result, {}));
-                }
-            }
             for (const auto& c : o.cases) {
                 const auto of = std::find_if(copy.cases.pair_cases.begin(), copy.cases.pair_cases.end(), [&c](const auto& e) { return e.id == c.case_id; });
                 add(pair_row(c.case_id, c.problem, of->check, {of->outages, *of, {}, {}, {}, c.share}, c.result, c.changes));
             }
-            return tuple(to_py(o.key), o.problem, bool{o.search_again}, std::move(rows));
+            return tuple(to_py(o.key), o.problem, bool{o.problem.empty() && (!o.searched || o.search_again)}, std::move(rows));
         });
     });
 }
@@ -1501,6 +1507,7 @@ PyObject* study_choose_worst(PyObject* self, PyObject* args) {
         std::size_t type = 0; // the phases do not matter for which row it is
         const auto name = [](shortcircuit::FaultType t) { return std::string(Names<shortcircuit::FaultType>::list[static_cast<int>(t)]).substr(0, 3); };
         while (type < study::kPairFaults.size() && name(study::kPairFaults[type]) != name(from.type)) ++type;
+        if (type < study::kPairFaults.size() && !m.study.cases.coordination.fault_types[type]) throw StudyError("This type of fault is turned off. See study.pairs.fault_types.");
         if (type == study::kPairFaults.size() || !study::faults_of(m.study, pair->key(), from.check)[type]) throw StudyError("This type of fault does not test this check.");
         const auto key = pair->key();
         std::erase_if(m.study.cases.pair_cases, [id](const auto& c) { return c.id == id; });
@@ -1549,6 +1556,96 @@ PyObject* study_rule_out(PyObject* self, PyObject* args) {
     });
 }
 
+std::vector<int> read_relays(const Study& study, PyObject* items) {
+    std::vector<int> ids;
+    for (const auto& i : items_of(items, "relays")) {
+        int id = 0;
+        assign(id, i.get(), "relays");
+        if (std::none_of(study.relay_groups.begin(), study.relay_groups.end(), [id](const auto& r) { return r.id == id; })) throw StudyError("There is no relay " + std::to_string(id) + ".");
+        ids.push_back(id);
+    }
+    return ids;
+}
+
+Owned coverage_row(study::CoverageRow row, const study::Reach& reach) {
+    row.worst = reach;
+    return tuple(row.element, bool{row.high_set}, int{row.line.line.id}, bool{row.line.own}, Real{reach.percent}, Names<study::CoverageVerdict>::list[static_cast<int>(reach.verdict)], bool{row.good()},
+                 Names<shortcircuit::FaultType>::list[static_cast<int>(reach.fault.type)], Real{reach.fault.percent}, refs_of(reach.outages));
+}
+
+/// [(relay, problem, has to be searched, the worst row of each element and line, [(element, percent of the maximum load, its amperes, good)])].
+PyObject* study_evaluate_coverage(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        PyObject* items = nullptr;
+        parse(args, "O", &items);
+        const Study copy = model(self).study;
+        const auto ids = read_relays(copy, items);
+        std::vector<study::CoverageOutcome> all;
+        unlocked([&] { all = study::evaluate_coverage(copy, ids); });
+        return list_of(all, [](const study::CoverageOutcome& o) {
+            std::vector<study::CoverageRow> known;
+            for (const auto& r : o.rows) {
+                if (r.worst) known.push_back(r);
+            }
+            return tuple(int{o.relay_id}, o.problem, bool{o.problem.empty() && (!o.searched || o.search_again)}, list_of(known, [](const auto& r) { return coverage_row(r, *r.worst); }),
+                         list_of(o.load, [](const auto& l) { return tuple(l.element, l.percent, Real{l.amps}, bool{l.good()}); }));
+        });
+    });
+}
+
+/// Search, and keep the worst outages. Returns [(relay, problem, [every outage tried, the worst first, for each element and line])].
+PyObject* study_find_coverage(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        PyObject* items = nullptr;
+        parse(args, "O", &items);
+        Model& m = model(self);
+        const Study copy = m.study;
+        const auto ids = read_relays(copy, items);
+        std::vector<study::CoverageSearch> found;
+        unlocked([&] { found = study::find_coverage(copy, ids); });
+        for (const auto& s : found) {
+            study::store_coverage(m.study, s);
+            m.coverage[s.relay_id] = s;
+        }
+        return list_of(found, [](const study::CoverageSearch& s) {
+            Owned rows = own(PyList_New(0));
+            for (const auto& [row, tried] : s.rows) {
+                for (const auto& reach : tried) {
+                    if (PyList_Append(rows.get(), coverage_row(row, reach).get()) < 0) throw PythonError{};
+                }
+            }
+            return tuple(int{s.relay_id}, s.problem, std::move(rows));
+        });
+    });
+}
+
+/// Rule an outage out for how far a relay sees, or bring it back with None for the note. Without outages, only returns those that
+/// are ruled out: [(outages, note)].
+PyObject* study_rule_out_coverage(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        int id = 0;
+        PyObject* items = nullptr;
+        const char* note = nullptr;
+        parse(args, "i|Oz", &id, &items, &note);
+        Model& m = model(self);
+        need(m, kRelay, m.study.relay_groups, id);
+        if (items) {
+            std::vector<Ref> outages;
+            assign(outages, items, "outages");
+            if (outages.empty()) throw StudyError("Name the equipment that is out.");
+            const auto* now = study::coverage_of(m.study.cases, id);
+            if (note) study::rule_out(m.study.cases, id, outages, note);
+            else if (!now || !study::ruled_out(*now, outages)) throw StudyError("This outage is not ruled out.");
+            else study::bring_back(m.study.cases, id, outages);
+            // As with pairs: the next worst takes its place if the last search still holds.
+            const auto search = m.coverage.find(id);
+            if (search != m.coverage.end() && search->second.signature == study::coverage_signature(m.study, id)) study::store_coverage(m.study, search->second);
+        }
+        const auto* now = study::coverage_of(m.study.cases, id);
+        return list_of(now ? now->ruled_out : std::vector<study::RuledOut>(), [](const study::RuledOut& r) { return tuple(refs_of(r.outages), r.note); });
+    });
+}
+
 /// [(branch, at its first end, keys of the pairs that are listed under it)] for a coordination study.
 PyObject* study_terminal_pairs(PyObject* self, PyObject* args) {
     return guarded([&] {
@@ -1574,6 +1671,7 @@ PyObject* study_coordination(PyObject* self, PyObject* args) {
             if (!(draft.min_margin_sec > 0.0)) throw StudyError("min_margin_sec should be greater than zero.");
             if (draft.buses_out < 0) throw StudyError("buses_out should not be negative.");
             if (!(draft.ground_r_ohm >= 0.0)) throw StudyError("ground_r_ohm should not be negative.");
+            if (draft.fault_types == study::ByFault<bool>{}) throw StudyError("fault_types should have at least one type of fault.");
             setup = draft;
         }
         return to_dict(setup);
@@ -1693,6 +1791,9 @@ PyMethodDef study_methods[] = {
     {"evaluate_pairs", study_evaluate_pairs, METH_VARARGS, nullptr},
     {"find_worst", study_find_worst, METH_VARARGS, nullptr},
     {"rule_out", study_rule_out, METH_VARARGS, nullptr},
+    {"evaluate_coverage", study_evaluate_coverage, METH_VARARGS, nullptr},
+    {"find_coverage", study_find_coverage, METH_VARARGS, nullptr},
+    {"rule_out_coverage", study_rule_out_coverage, METH_VARARGS, nullptr},
     {"choose_worst", study_choose_worst, METH_VARARGS, nullptr},
     {"release_worst", study_release_worst, METH_VARARGS, nullptr},
     {"terminal_pairs", study_terminal_pairs, METH_VARARGS, nullptr},

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Iterator, Literal, NamedTuple
 
 from ._base import Changes, Equipment, FaultType, LinePoint, RelayBase
 from ._core import StudyError
-from .results import Coordination, PairResult
+from .results import Coordination, Coverage, CoverageResult, LoadResult, PairResult
 from .table import Table
 
 if TYPE_CHECKING:
@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from ._study import Study
 
 PairKind = Literal["time", "blocking"]
+PairFault = Literal["3LG", "LL", "2LG", "1LG"]
 
 ANY = "*"
 """Any element of a relay: whichever trips first."""
@@ -21,6 +22,17 @@ WHOLE_RELAY = (ANY, ANY)
 """The check of everything in one relay against everything in the other."""
 BACKUP_SEES = ("", ANY)
 """The check that the backup operates at all, for every fault on the primary's line."""
+
+
+_FAULTS: tuple[PairFault, ...] = ("3LG", "LL", "2LG", "1LG")
+
+
+def _switches(types: Iterable[str]) -> tuple[bool, ...]:
+    chosen = [types] if isinstance(types, str) else list(types)
+    for name in chosen:
+        if name not in _FAULTS:
+            raise StudyError(f"{name!r} is not one of {', '.join(_FAULTS)}.")
+    return tuple(name in chosen for name in _FAULTS)
 
 
 class Check(NamedTuple):
@@ -35,7 +47,7 @@ class Check(NamedTuple):
 
 
 class RuledOut(NamedTuple):
-    """An outage that does not count for a pair."""
+    """An outage that does not count for a pair, or for how far a relay sees."""
 
     outages: tuple[Equipment, ...]
     note: str
@@ -202,7 +214,7 @@ class Pair:
         return self.study._item("pair_case", made)
 
     def results(self) -> Coordination:
-        """Work out how the two do now: normally, in the worst cases and in your own."""
+        """Work out how the two do now, in the worst cases and in your own. Run find_worst() first."""
         return self.study.pairs.results([self])
 
     def accept(self) -> None:
@@ -212,9 +224,10 @@ class Pair:
     # --- Worst cases ---
 
     def find_worst(self, *, buses_out: int | None = None, two_out: bool | None = None, far_end_open: bool | None = None,
-                   ground_r_ohm: float | None = None) -> Coordination:
+                   ground_r_ohm: float | None = None, fault_types: Iterable[PairFault] | None = None) -> Coordination:
         """Try nearby outages for this pair and keep the worst for each check and type of fault. See study.pairs.find_worst()."""
-        return self.study.pairs.find_worst([self], buses_out=buses_out, two_out=two_out, far_end_open=far_end_open, ground_r_ohm=ground_r_ohm)
+        return self.study.pairs.find_worst([self], buses_out=buses_out, two_out=two_out, far_end_open=far_end_open, ground_r_ohm=ground_r_ohm,
+                                           fault_types=fault_types)
 
     @property
     def ruled_out(self) -> list[RuledOut]:
@@ -368,6 +381,27 @@ class Pairs:
     def ground_r_ohm(self, value: float) -> None:
         self._setup(ground_r_ohm=value)
 
+    @property
+    def fault_types(self) -> tuple[PairFault, ...]:
+        """The types of fault that pairs are searched with and report. Cases of your own can have any type.
+
+            study.pairs.fault_types = ["3LG", "1LG"]
+        """
+        return tuple(name for name, on in zip(_FAULTS, self.study._core.coordination()["fault_types"]) if on)
+
+    @fault_types.setter
+    def fault_types(self, value: Iterable[PairFault]) -> None:
+        self._setup(fault_types=_switches(value))
+
+    @property
+    def check_load(self) -> bool:
+        """True when relay.coverage() also looks at the maximum load of lines that have one: line.max_load_mva."""
+        return self.study._core.coordination()["check_load"]
+
+    @check_load.setter
+    def check_load(self, value: bool) -> None:
+        self._setup(check_load=value)
+
     def _setup(self, **values: Any) -> None:
         self.study._core.coordination(values)
         self.study._changed()
@@ -380,7 +414,10 @@ class Pairs:
         return [p._key for p in chosen]
 
     def results(self, pairs: Iterable[Pair] | None = None) -> Coordination:
-        """Work out how pairs do now, or every pair that is on: normally, in their worst cases and in your own."""
+        """Work out how pairs do now, or every pair that is on, in their worst cases and in your own.
+
+        Run find_worst() first: search_again lists the pairs whose worst cases are not known.
+        """
         return self._evaluate(self._keys(pairs), False)
 
     def accept(self, pairs: Iterable[Pair] | None = None) -> None:
@@ -392,23 +429,25 @@ class Pairs:
         rows: list[PairResult] = []
         again: list[Pair] = []
         unchecked: dict[Pair, str] = {}
-        for key, problem, search_again, results in self.study._core.evaluate_pairs(keys, keep):
+        for key, problem, to_search, results in self.study._core.evaluate_pairs(keys, keep):
             pair = Pair(self.study, key)
             if problem:
                 unchecked[pair] = problem
-            if search_again:
+            if to_search:
                 again.append(pair)
             rows += [self._result(pair, row) for row in results]
         return Coordination(rows, again, unchecked)
 
     def find_worst(self, pairs: Iterable[Pair] | None = None, *, buses_out: int | None = None, two_out: bool | None = None,
-                   far_end_open: bool | None = None, ground_r_ohm: float | None = None) -> Coordination:
+                   far_end_open: bool | None = None, ground_r_ohm: float | None = None,
+                   fault_types: Iterable[PairFault] | None = None) -> Coordination:
         """Try the outages near pairs, or near every pair that is on, using all processor cores.
 
         The worst outage for each check and type of fault is kept with the pair, unless it is ruled out or you chose another
         worst case. Returns every outage that was tried, the worst first. What to try is kept for the next search too.
         """
-        wanted = {"buses_out": buses_out, "two_out": two_out, "far_end_open": far_end_open, "ground_r_ohm": ground_r_ohm}
+        wanted = {"buses_out": buses_out, "two_out": two_out, "far_end_open": far_end_open, "ground_r_ohm": ground_r_ohm,
+                  "fault_types": None if fault_types is None else _switches(fault_types)}
         setup = {name: value for name, value in wanted.items() if value is not None}
         if setup:
             self._setup(**setup)
@@ -438,6 +477,47 @@ class Pairs:
 
     def __repr__(self) -> str:
         return f"<Pairs: {len(self)}>"
+
+
+def relay_numbers(study: Study, relays: Relay | Iterable[Relay] | None) -> list[int]:
+    if relays is None:
+        return [relay.id for relay in study.relays]
+    return [study._number("relay", relay) for relay in ([relays] if isinstance(relays, (Equipment, int, str)) else relays)]
+
+
+def coverage(study: Study, relays: list[int]) -> Coverage:
+    results: list[CoverageResult] = []
+    load: list[LoadResult] = []
+    again: list[Relay] = []
+    unchecked: dict[Relay, str] = {}
+    for number, problem, to_search, rows, loads in study._core.evaluate_coverage(relays):
+        relay: Relay = study._item("relay", number)
+        if problem:
+            unchecked[relay] = problem
+        if to_search:
+            again.append(relay)
+        results += [_reach(relay, row) for row in rows]
+        load += [LoadResult(relay, *row) for row in loads]
+    return Coverage(results, load, again, unchecked)
+
+
+def find_coverage(study: Study, relays: list[int]) -> Coverage:
+    results: list[CoverageResult] = []
+    unchecked: dict[Relay, str] = {}
+    for number, problem, rows in study._core.find_coverage(relays):
+        relay: Relay = study._item("relay", number)
+        if problem:
+            unchecked[relay] = problem
+        results += [_reach(relay, row) for row in rows]
+    study._changed()
+    return Coverage(results, [], [], unchecked)
+
+
+def _reach(relay: Relay, row: tuple[Any, ...]) -> CoverageResult:
+    element, instantaneous, line, own, percent, result, good, type, point, refs = row
+    item = relay.study._item
+    return CoverageResult(relay, element, instantaneous, item("line", line), own, percent, result, good, type, LinePoint(item("line", line), point),
+                          tuple(item(kind, id) for kind, id in refs))
 
 
 class Terminal(NamedTuple):

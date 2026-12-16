@@ -97,7 +97,8 @@ bool MainWindow::follow_contingency(bool network_changed) {
         const auto& cases = doc_.study().cases;
         const auto* stored = look_->entry.custom ? find_case(cases.pair_cases, look_->entry.id) : nullptr;
         if (stored) look_->entry = *stored;
-        const bool gone = other_file || (look_->entry.custom && !stored) || !study::pair_of(doc_.study(), look_->key) ||
+        const bool there = look_->key.backup_id == 0 ? find_number(doc_.study().relay_groups, look_->key.primary_id) != nullptr : study::pair_of(doc_.study(), look_->key).has_value();
+        const bool gone = other_file || (look_->entry.custom && !stored) || !there ||
                           study::conditions_problem(doc_.network(), look_->entry) || !edit::exists(doc_.network(), look_->entry.at());
         if (gone) look_.reset();
     }
@@ -274,7 +275,7 @@ void MainWindow::update_shown() {
     coordination_->set_fault(scene_->fault());
     relays_->set_fault(scene_->fault());
     save_fault_->setEnabled(fault_panel_->has_location());
-    save_fault_->setText(look_ ? tr("Add &Fault to Pair") : tr("Save Fault as &Case..."));
+    save_fault_->setText(look_ && look_->key.backup_id != 0 ? tr("Add &Fault to Pair") : tr("Save Fault as &Case..."));
     if (changed) name += tr(" (changed)");
 
     // With other conditions open the banner says all this.
@@ -418,7 +419,7 @@ void MainWindow::new_power_flow_case() {
 
 void MainWindow::save_fault() {
     if (!fault_panel_->has_location()) return;
-    if (look_) save_pair_case();
+    if (look_ && look_->key.backup_id != 0) save_pair_case();
     else save_fault_case();
 }
 

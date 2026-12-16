@@ -142,6 +142,7 @@ QString pair_name(const Study& study, const study::PairKey& key) {
         const auto* rg = find_by(study.relay_groups, &protection::RelayGroup::id, id);
         return rg ? QString::fromStdString(rg->name) : QObject::tr("Relay %1").arg(id);
     };
+    if (key.backup_id == 0) return QObject::tr("%1 coverage").arg(name(key.primary_id)); // one relay by itself
     return (key.kind == PairKind::Time ? QObject::tr("%1, then %2") : QObject::tr("%1 blocks %2")).arg(name(key.primary_id), name(key.backup_id));
 }
 
@@ -175,29 +176,24 @@ Verdict verdict_of(PairKind kind, const study::PairCaseOutcome& r, bool accepted
 
 WorstResult worst_result(const study::PairOutcome& pair, const study::ElementPair* only) {
     WorstResult worst;
-    const auto look = [&worst](const study::PairResult& r, const study::ElementPair& check, const study::Tried* normal, int case_id) {
-        if (r.verdict != study::PairVerdict::NotInvolved && (!worst.result || protection::worse(r, *worst.result))) worst = {&r, check, normal, case_id};
-    };
     // Whether the backup sees a fault is not a time, so it cannot be ranked among the others.
     const auto wanted = [only](const study::ElementPair& check) { return only ? check == *only : check != protection::kBackupSees; };
-    for (const auto& c : pair.checks) {
-        if (!wanted(c.check)) continue;
-        for (const auto& n : c.normal) {
-            if (n) look(n->result, c.check, &*n, 0);
-        }
-    }
     for (const auto& c : pair.cases) {
-        if (c.result && wanted(c.check)) look(*c.result, c.check, nullptr, c.case_id);
+        if (!c.result || !wanted(c.check) || c.result->verdict == study::PairVerdict::NotInvolved) continue;
+        if (!worst.result || protection::worse(*c.result, *worst.result)) worst = {&*c.result, c.check, c.case_id};
     }
     return worst;
 }
 
-Verdict verdict_of(const study::PairOutcome& pair, bool searched, const study::ElementPair* check) {
+Verdict verdict_of(const study::PairOutcome& pair, const study::ElementPair* check) {
     if (!pair.problem.empty()) return {Verdict::Level::Problem, QObject::tr("Problem"), QString::fromStdString(pair.problem), {}};
     for (const auto& c : pair.cases) {
         if (!c.result && (!check || c.check == *check)) return {Verdict::Level::Problem, QObject::tr("Problem"), QObject::tr("A case cannot be solved"), QString::fromStdString(c.problem)};
     }
     const auto worst = worst_result(pair, check);
+    const QString old = pair.search_again ? QObject::tr("The model, a relay, the pair or the types of fault have changed since the search. Another outage may be the worst one now.") : QString();
+    if (!worst.result && !pair.searched) return {Verdict::Level::Note, QObject::tr("not searched"), QObject::tr("Find the worst cases to see how it does"), {}};
+    if (!worst.result && pair.search_again) return {Verdict::Level::Note, QObject::tr("search again"), QObject::tr("Search again"), old};
     Verdict v = worst.result ? verdict_of(pair.key.kind, worst.check, *worst.result) : Verdict{Verdict::Level::Good, {}, QObject::tr("No fault involves both"), {}};
     const auto note = [&v](const QString& also) {
         v.text += ", " + also;
@@ -207,9 +203,51 @@ Verdict verdict_of(const study::PairOutcome& pair, bool searched, const study::E
         const auto seen = worst_result(pair, &protection::kBackupSees);
         if (seen.result && seen.result->verdict == study::PairVerdict::Unseen) note(QObject::tr("the backup does not see every fault"));
     }
-    if (pair.search_again || !searched) note(pair.search_again ? QObject::tr("search again") : QObject::tr("not searched"));
-    if (pair.search_again) v.details = QObject::tr("The model, a relay or the pair has changed since the search. Another outage may be the worst one now.");
+    if (pair.search_again || !pair.searched) note(pair.search_again ? QObject::tr("search again") : QObject::tr("not searched"));
+    v.details = old;
     return v;
+}
+
+Verdict verdict_of(const study::CoverageRow& row) {
+    using V = study::CoverageVerdict;
+    using Level = Verdict::Level;
+    if (!row.worst) return {Level::Good, {}, QObject::tr("No type of fault that is on tests it here"), {}};
+    const QString percent = QString("%1%").arg(row.worst->percent, 0, 'f', 0);
+    const Level short_of = row.good() ? Level::Note : Level::Problem;
+    switch (row.worst->verdict) {
+        case V::Partly: return {short_of, percent, QObject::tr("Covers only %1 of the line it protects").arg(percent), {}};
+        case V::Nothing: return {short_of, percent, QObject::tr("Sees no fault on the line it protects"), {}};
+        case V::PastLine: return {Level::Problem, percent, row.line.own ? QObject::tr("Sees all of the line it protects, and trips without a delay for faults past its end") : QObject::tr("Reaches %1 into this line, and trips without a delay").arg(percent), {}};
+        case V::Beyond: return {Level::Note, percent, QObject::tr("Reaches past the far end of this line"), {}};
+        case V::Good: break;
+    }
+    if (row.line.own) return {Level::Good, percent, row.worst->percent >= 100.0 ? QObject::tr("Covers the whole line") : QObject::tr("Covers %1 of the line").arg(percent), {}};
+    return {Level::Good, percent, row.worst->percent <= 0.0 ? QObject::tr("Does not reach into this line") : QObject::tr("Reaches %1 into this line").arg(percent), {}};
+}
+
+Verdict verdict_of(const study::LoadRow& row) {
+    if (!row.percent) return {Verdict::Level::Good, QObject::tr("Clear"), QObject::tr("Load never gets near it"), {}};
+    const QString percent = QString("%1%").arg(*row.percent, 0, 'f', 0);
+    const QString text = QObject::tr("Picks up at %1 of the maximum load, which is %2 A").arg(percent).arg(row.amps, 0, 'f', 0);
+    return {row.good() ? Verdict::Level::Good : Verdict::Level::Problem, percent, text, {}};
+}
+
+Verdict verdict_of(const study::CoverageOutcome& relay) {
+    using Level = Verdict::Level;
+    if (!relay.problem.empty()) return {Level::Good, {}, QString::fromStdString(relay.problem), {}};
+    QStringList wrong;
+    for (const auto& r : relay.rows) {
+        const Verdict v = verdict_of(r);
+        if (v.level == Level::Problem) wrong << QString::fromStdString(r.element) + ": " + v.text;
+    }
+    for (const auto& r : relay.load) {
+        if (!r.good()) wrong << QString::fromStdString(r.element) + ": " + verdict_of(r).text;
+    }
+    const QString old = relay.search_again ? QObject::tr("The model, the relay or the types of fault have changed since the search. Another outage may be the worst one now.") : QString();
+    if (!wrong.isEmpty()) return {Level::Problem, wrong.size() == 1 ? QObject::tr("1 problem") : QObject::tr("%1 problems").arg(wrong.size()), wrong.join("\n"), old};
+    if (!relay.searched) return {Level::Note, QObject::tr("not searched"), QObject::tr("Find the worst cases to see how far it reaches"), {}};
+    if (relay.search_again) return {Level::Note, QObject::tr("search again"), QObject::tr("Search again"), old};
+    return {Level::Good, QObject::tr("Good"), QObject::tr("Every element reaches as far as it should"), {}};
 }
 
 Verdict verdict_of(const study::FlowOutcome& r, bool accepted) {
@@ -252,7 +290,7 @@ CaseList::CaseList(QWidget* parent) : QWidget(parent), tree_(new QTreeWidget), e
     duplicate_ = add(tr("Duplicate"), tr("Duplicate, with everything in it"), &CaseList::duplicate_requested);
     delete_ = add(tr("Delete"), tr("Delete"), &CaseList::delete_requested);
 
-    empty_->setText(tr("No studies yet.\n\nA coordination study shows the relay pairs of the terminals you choose, with their normal and worst cases.\n\n"
+    empty_->setText(tr("No studies yet.\n\nA coordination study shows the relay pairs of the terminals you choose, with their worst cases.\n\n"
                        "A power flow study solves the model under different contingencies: lines out, other load levels, other taps."));
     empty_->setWordWrap(true);
     empty_->setProperty("role", "muted");
@@ -347,6 +385,7 @@ void CaseList::show_cases(const Study& study) {
         if (!study.cases.studies.empty()) add(tree_, {Type::Base, 0}, tr("Base model"), "bus", tr("The model without any contingency"));
         const auto pairs = study::pairs_of(study);
         pairs_in_.clear();
+        relays_in_.clear();
         for (const auto& s : study.cases.studies) {
             const bool coordination = s.type == study::StudyType::Coordination;
             QStringList about{coordination ? tr("Coordination study") : tr("Power flow study")};
@@ -355,6 +394,7 @@ void CaseList::show_cases(const Study& study) {
                 for (const auto& at : study::pairs_in(study, s, pairs)) {
                     about << terminal_text(study, at.terminal);
                     for (const auto& p : at.pairs) keys.push_back(p.key());
+                    for (const int id : study::relays_at(study, at.terminal)) relays_in_[s.id].push_back(id);
                 }
             }
             auto* top = add(tree_, {Type::Study, s.id}, QString::fromStdString(s.name), coordination ? "coordination" : "solve", with_notes(about.join("\n"), s.notes));
@@ -402,14 +442,24 @@ void CaseList::mark_results() {
         if (const auto keys = pairs_in_.find(ref.id); ref.type == Type::Study && keys != pairs_in_.end()) {
             int problems = 0;
             int known = 0;
+            int unsearched = 0;
             for (const auto& key : keys->second) {
                 const auto r = std::find_if(results_.pairs.begin(), results_.pairs.end(), [&key](const auto& o) { return o.key == key; });
                 if (r == results_.pairs.end()) continue;
                 ++known;
-                problems += verdict_of(*r, true).level == Verdict::Level::Problem;
+                problems += verdict_of(*r).level == Verdict::Level::Problem;
+                unsearched += r->problem.empty() && (!r->searched || r->search_again);
             }
-            if (problems) v = Verdict{Verdict::Level::Problem, problems == 1 ? tr("1 problem") : tr("%1 problems").arg(problems), tr("%1 of %2 pairs need attention").arg(problems).arg(known), {}};
-            else if (known) v = Verdict{Verdict::Level::Good, tr("Good"), tr("%1 pairs without problems").arg(known), {}};
+            for (const int id : relays_in_[ref.id]) {
+                const auto r = std::find_if(results_.coverage.begin(), results_.coverage.end(), [id](const auto& o) { return o.relay_id == id; });
+                if (r == results_.coverage.end() || !r->problem.empty()) continue;
+                ++known;
+                problems += verdict_of(*r).level == Verdict::Level::Problem;
+                unsearched += !r->searched || r->search_again;
+            }
+            if (problems) v = Verdict{Verdict::Level::Problem, problems == 1 ? tr("1 problem") : tr("%1 problems").arg(problems), tr("%1 of %2 pairs and relays need attention").arg(problems).arg(known), {}};
+            else if (unsearched) v = Verdict{Verdict::Level::Note, tr("to search"), tr("%1 of %2 pairs and relays have to be searched for their worst cases").arg(unsearched).arg(known), {}};
+            else if (known) v = Verdict{Verdict::Level::Good, tr("Good"), tr("%1 pairs and relays without problems").arg(known), {}};
         } else if (ref.type == Type::Contingency) {
             const auto* c = find_by(cases_.contingencies, &study::Contingency::id, ref.id);
             if (const auto* r = find_by(results_.flows, &study::FlowOutcome::contingency_id, ref.id); r && c) v = verdict_of(*r, c->accepted.has_value());

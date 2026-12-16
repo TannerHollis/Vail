@@ -53,17 +53,20 @@ struct Verdict {
 [[nodiscard]] Verdict verdict_of(study::PairKind kind, const study::ElementPair& check, const study::PairResult& result);
 [[nodiscard]] Verdict verdict_of(study::PairKind kind, const study::PairCaseOutcome& result, bool accepted);
 /// The whole pair, or one of its checks: the worst result, and whether its worst cases are known.
-[[nodiscard]] Verdict verdict_of(const study::PairOutcome& pair, bool searched, const study::ElementPair* check = nullptr);
+[[nodiscard]] Verdict verdict_of(const study::PairOutcome& pair, const study::ElementPair* check = nullptr);
 
-/// The worst of everything that is known about a pair, or about one of its checks.
+/// The worst of the cases of a pair, or of one of its checks.
 struct WorstResult {
-    const study::PairResult* result{nullptr}; // null if no fault says anything
+    const study::PairResult* result{nullptr}; // null if there is none, or if no fault says anything
     study::ElementPair check;
-    const study::Tried* normal{nullptr}; // where it is from: the model as it is,
-    int case_id{0};                      // or a case
+    int case_id{0};
 };
 [[nodiscard]] WorstResult worst_result(const study::PairOutcome& pair, const study::ElementPair* check = nullptr);
 [[nodiscard]] Verdict verdict_of(const study::FlowOutcome& result, bool accepted);
+/// How far one element sees along one line, and whether load stays clear of it.
+[[nodiscard]] Verdict verdict_of(const study::CoverageRow& row);
+[[nodiscard]] Verdict verdict_of(const study::LoadRow& row);
+[[nodiscard]] Verdict verdict_of(const study::CoverageOutcome& relay);
 
 /// The studies with their contingencies, then the single cases. It changes nothing itself: the signals ask
 /// the window to.
@@ -109,6 +112,7 @@ private:
     QList<QAction*> more_;
     study::Cases cases_;
     std::map<int, std::vector<study::PairKey>> pairs_in_; // of each coordination study
+    std::map<int, std::vector<int>> relays_in_;
     study::StudyResults results_;
     bool waiting_{false};
     int opened_{0}; // the open contingency

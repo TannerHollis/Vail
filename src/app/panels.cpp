@@ -84,6 +84,7 @@ Rows describe(const NetworkModel& net, Ref ref) {
             add(QObject::tr("Z1 (ohm)"), complex_text(l.z1_pu() * units::base_impedance_ohms(net.base_mva(), net.bus_by_id(l.bus_from).base_kv)));
             add(QObject::tr("Length"), number(l.length_miles) + " mi");
             add(QObject::tr("Rating"), number(l.rate_a_mva) + " MVA");
+            if (l.max_load_mva > 0.0) add(QObject::tr("Maximum load"), number(l.max_load_mva) + " MVA");
             status(l.in_service);
             break;
         }

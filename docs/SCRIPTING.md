@@ -131,9 +131,11 @@ vale.view.show_curves(relay, study.relays[2])       # draws these curves there a
 Coordination (see COORDINATION_STUDY.md):
 
 ```python
+study.pairs.min_margin_sec = 0.3                    # for every pair without one of its own
+study.pairs.fault_types = ["3LG", "LL", "1LG"]      # leaves out 2LG
+study.pairs.find_worst()                            # results are those of the worst cases
 for pair in study.pairs.of(relay):                  # Vale finds the pairs
     print(pair, pair.on, pair.results().problems)
-study.pairs.min_margin_sec = 0.3                    # for every pair without one of its own
 
 pair = study.pairs["RG1_SUBA_L1", "RG4_SUBB_L2"]    # the one that operates first comes first
 for check in pair.checks:                           # one for every tick of the trip matrix
@@ -150,6 +152,14 @@ mine = pair.choose_worst(ground, line.point(90), "1LG", name="Unit 1 off", outag
 mine.remove()                                       # back to what a search finds
 pair.add_case("Weak source", line.point(40), "1LG", check=ground, outages=study.generators[1])
 pair.accept()
+
+study.find_coverage(relay)                          # how far its elements see; without a relay, all of them
+for r in relay.coverage():                          # the least of its own line, the farthest into the next ones
+    print(r.element, r.line, r.own, round(r.percent), r.result, r.outages)
+line.max_load_mva = 220                             # what relays have to let through
+line.update(max_load_angle_deg=30, max_load_v_pu=0.85)
+print(relay.coverage().load_table())                # where each phase element picks up, in percent of that
+relay.rule_out(study.lines["LINE_4_5_230"], "Bus tie closes")  # for how far it sees, not for its pairs
 
 upgrade = study.case_studies.add("Line upgrade", terminals=line)  # both ends, or (line, "from") for one
 print(upgrade.results().problems)                   # every pair at those terminals

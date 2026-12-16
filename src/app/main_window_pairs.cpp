@@ -111,7 +111,7 @@ void MainWindow::build_pair_panel() {
     connect(relays_, &RelaysPanel::search_requested, this, [this](const std::vector<PairKey>& keys) {
         if (keys.empty()) return;
         show_pair_cases(keys.front());
-        find_worst(keys);
+        find_worst(keys, {});
     });
     connect(relays_, &RelaysPanel::margin_changed, this, [this](double seconds) {
         Study edited = doc_.study();
@@ -122,9 +122,10 @@ void MainWindow::build_pair_panel() {
 
 /// Drop searches that no longer say how the pairs do.
 void MainWindow::follow_pairs(Document::Change change) {
-    if (change == Document::Change::Drawing || searches_.empty()) return;
+    if (change == Document::Change::Drawing) return;
     const Study& study = doc_.study();
-    std::erase_if(searches_, [&study](const auto& entry) {
+    std::erase_if(searches_.coverage, [&study](const auto& entry) { return study::coverage_signature(study, entry.first) != entry.second.signature; });
+    std::erase_if(searches_.pairs, [&study](const auto& entry) {
         const auto pair = study::pair_of(study, entry.first);
         return !pair || study::signature_of(study, pair->settings) != entry.second.signature;
     });
@@ -214,18 +215,18 @@ void MainWindow::edit_matrix(const PairKey& key) {
 
 // --- Worst cases ------------------------------------------------------------
 
-void MainWindow::find_worst(const std::vector<PairKey>& keys) {
+void MainWindow::find_worst(const std::vector<PairKey>& keys, const std::vector<int>& relays) {
     if (searcher_->busy()) return;
     std::vector<study::Pair> pairs;
     for (const auto& key : keys) {
         if (auto pair = study::pair_of(doc_.study(), key)) pairs.push_back(std::move(*pair));
     }
-    if (pairs.empty()) return;
+    if (pairs.empty() && relays.empty()) return;
     pair_cases_->set_searching(true);
-    searcher_->start(doc_.shared_study(), std::move(pairs));
+    searcher_->start(doc_.shared_study(), std::move(pairs), relays);
 }
 
-void MainWindow::worst_found(const std::vector<study::PairSearch>& found) {
+void MainWindow::worst_found(const std::vector<study::PairSearch>& found, const std::vector<study::CoverageSearch>& coverage) {
     pair_cases_->set_searching(false);
     Study edited = doc_.study();
     int outdated = 0;
@@ -236,28 +237,45 @@ void MainWindow::worst_found(const std::vector<study::PairSearch>& found) {
         if (!search.problem.empty()) problem = QString::fromStdString(search.problem);
         else if (!pair || study::signature_of(edited, pair->settings) != search.signature) ++outdated; // changed while it ran
         else {
-            searches_[search.key] = search;
+            searches_.pairs[search.key] = search;
             study::store_worst(edited, search);
             any = true;
         }
     }
+    for (const auto& search : coverage) {
+        if (!search.problem.empty()) continue; // its row says so
+        if (study::coverage_signature(edited, search.relay_id) != search.signature) {
+            ++outdated;
+            continue;
+        }
+        searches_.coverage[search.relay_id] = search;
+        study::store_coverage(edited, search);
+        any = true;
+    }
     if (any) doc_.commit(tr("Find Worst Cases"), std::move(edited), Document::Change::Cases);
-    tell(found.empty()          ? tr("The search was stopped. Nothing was changed.")
+    tell(found.empty() && coverage.empty() ? tr("The search was stopped. Nothing was changed.")
                              : !problem.isEmpty()   ? problem
-                             : outdated > 0         ? tr("The model changed during the search. Search again for %1 pairs.").arg(outdated)
+                             : found.empty()        ? tr("Found how far it reaches. Rule out what cannot happen.")
+                             : outdated > 0         ? tr("The model changed during the search. Search again for %1 pairs or relays.").arg(outdated)
                                                     : tr("Found the worst cases. Rule out what cannot happen, then accept the rest."));
 }
 
 void MainWindow::rule_out(const PairCasesPanel::Row& row, const std::vector<Ref>& outages) {
     const PairKey key = row.key;
+    const bool alone = row.what == What::Line;
     bool ok = false;
     const QString note = QInputDialog::getText(front(), tr("Rule Out"),
-                                               tr("%1\n\nThis no longer counts for this pair, for any check or type of fault.\nWhy not? (optional)").arg(QString::fromStdString(study::outages_name(doc_.network(), outages))),
+                                               (alone ? tr("%1\n\nThis no longer counts for how far this relay reaches, for any element.\nWhy not? (optional)") : tr("%1\n\nThis no longer counts for this pair, for any check or type of fault.\nWhy not? (optional)")).arg(QString::fromStdString(study::outages_name(doc_.network(), outages))),
                                                QLineEdit::Normal, {}, &ok);
     if (!ok) return;
     Study edited = doc_.study();
-    study::rule_out(edited.cases, key, outages, note.trimmed().toStdString());
-    if (const auto search = searches_.find(key); search != searches_.end()) study::store_worst(edited, search->second);
+    if (alone) {
+        study::rule_out(edited.cases, key.primary_id, outages, note.trimmed().toStdString());
+        if (const auto search = searches_.coverage.find(key.primary_id); search != searches_.coverage.end()) study::store_coverage(edited, search->second);
+    } else {
+        study::rule_out(edited.cases, key, outages, note.trimmed().toStdString());
+        if (const auto search = searches_.pairs.find(key); search != searches_.pairs.end()) study::store_worst(edited, search->second);
+    }
     doc_.commit(tr("Rule Out"), std::move(edited), Document::Change::Cases);
     pair_cases_->select(row); // the next worst one
 }
@@ -265,8 +283,13 @@ void MainWindow::rule_out(const PairCasesPanel::Row& row, const std::vector<Ref>
 void MainWindow::bring_back(const PairCasesPanel::Row& row, const std::vector<Ref>& outages) {
     const PairKey key = row.key;
     Study edited = doc_.study();
-    study::bring_back(edited.cases, key, outages);
-    if (const auto search = searches_.find(key); search != searches_.end()) study::store_worst(edited, search->second);
+    if (row.what == What::Line) {
+        study::bring_back(edited.cases, key.primary_id, outages);
+        if (const auto search = searches_.coverage.find(key.primary_id); search != searches_.coverage.end()) study::store_coverage(edited, search->second);
+    } else {
+        study::bring_back(edited.cases, key, outages);
+        if (const auto search = searches_.pairs.find(key); search != searches_.pairs.end()) study::store_worst(edited, search->second);
+    }
     study::tidy_pairs(edited.cases);
     doc_.commit(tr("Bring Back"), std::move(edited), Document::Change::Cases);
     pair_cases_->select(row);
@@ -297,7 +320,7 @@ void MainWindow::set_worst(const PairCasesPanel::Row& row) {
 void MainWindow::release_worst(const PairCasesPanel::Row& row, int case_id) {
     Study edited = doc_.study();
     study::release_worst(edited.cases, case_id);
-    if (const auto search = searches_.find(row.key); search != searches_.end()) study::store_worst(edited, search->second);
+    if (const auto search = searches_.pairs.find(row.key); search != searches_.pairs.end()) study::store_worst(edited, search->second);
     study::tidy_pairs(edited.cases);
     doc_.commit(tr("Use the Worst Case Found"), std::move(edited), Document::Change::Cases);
     pair_cases_->select(row);

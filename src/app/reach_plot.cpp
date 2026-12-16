@@ -63,6 +63,7 @@ void ReachPlot::fit() {
     for (const auto& l : contents_.loops) {
         if (std::abs(l.ohms) < 1.5 * size) use(l.ohms);
     }
+    if (contents_.load && contents_.load->ohms < 1.2 * size) use({1.1 * contents_.load->ohms, 0.0});
     center_ = 0.5 * (low + high);
     span_ = std::max(1.15 * std::max(high.real() - low.real(), high.imag() - low.imag()), 1e-3);
     if (contents_.zones.empty() && contents_.lines.empty()) span_ = 20.0;
@@ -185,6 +186,20 @@ void ReachPlot::draw(QPainter& p, const QRectF& whole, const PlotColors& colors,
     }
     p.save();
     p.setClipRect(a);
+
+    if (contents_.load) { // a wedge to either side, open towards the edge
+        const auto& load = *contents_.load;
+        const Real far = load.ohms + 2.0 * (std::abs(center_) + (a.width() + a.height()) / s);
+        for (const Real side : {1.0, -1.0}) {
+            QPolygonF wedge;
+            for (int i = -12; i <= 12; ++i) wedge << place(a, side * phasor_deg(load.ohms, load.angle_deg * i / 12.0));
+            for (int i = 12; i >= -12; --i) wedge << place(a, side * phasor_deg(far, load.angle_deg * i / 12.0));
+            p.setPen(QPen(colors.muted, 1.2));
+            p.setBrush(QBrush(colors.grid_minor, Qt::BDiagPattern));
+            p.drawPolygon(wedge);
+        }
+        p.drawText(place(a, {load.ohms, 0.0}) + QPointF(8.0, -6.0), tr("load"));
+    }
 
     // A ground zone often has the same outline as the phase zone of its pair. They are then drawn and listed as one.
     std::vector<std::vector<const Zone*>> groups;

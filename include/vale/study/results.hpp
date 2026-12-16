@@ -1,5 +1,6 @@
 #pragma once
 
+#include <vale/study/coverage.hpp>
 #include <vale/study/pairs.hpp>
 #include <vale/study/run.hpp>
 
@@ -27,13 +28,14 @@ struct FlowOutcome {
 struct StudyResults {
     std::vector<FlowOutcome> flows;
     std::vector<PairOutcome> pairs;
+    std::vector<CoverageOutcome> coverage; // of the relays in coordination studies, and of those asked for
 };
 
 /// What to solve: one study, one contingency, or everything: all studies and every pair with cases.
 struct Scope {
     int study{0};
     int contingency{0};
-    std::vector<int> relays; // the pairs of these relays as well
+    std::vector<int> relays; // the pairs and the coverage of these relays as well
 };
 
 /// Stops early, with what it has, once `stop` is set.

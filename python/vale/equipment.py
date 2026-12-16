@@ -970,7 +970,7 @@ class Line(LineBase):
 
     __slots__ = ()
     kind = "line"
-    _fields = ('name', 'ckt', 'bus_from', 'bus_to', 'r1_pu', 'x1_pu', 'b1_pu', 'r2_pu', 'x2_pu', 'b2_pu', 'r0_pu', 'x0_pu', 'b0_pu', 'length_miles', 'long_line_correction', 'rate_a_mva', 'rate_b_mva', 'rate_c_mva', 'conductor_metal', 'conductor_kcmil', 'conductors_per_phase', 'conductor_start_c', 'conductor_limit_c', 'breaker_from_closed', 'breaker_to_closed', 'in_service', 'graphic')
+    _fields = ('name', 'ckt', 'bus_from', 'bus_to', 'r1_pu', 'x1_pu', 'b1_pu', 'r2_pu', 'x2_pu', 'b2_pu', 'r0_pu', 'x0_pu', 'b0_pu', 'length_miles', 'long_line_correction', 'rate_a_mva', 'rate_b_mva', 'rate_c_mva', 'max_load_mva', 'max_load_angle_deg', 'max_load_v_pu', 'conductor_metal', 'conductor_kcmil', 'conductors_per_phase', 'conductor_start_c', 'conductor_limit_c', 'breaker_from_closed', 'breaker_to_closed', 'in_service', 'graphic')
 
     @property
     def name(self) -> str:
@@ -1135,6 +1135,33 @@ class Line(LineBase):
         self._set("rate_c_mva", value)
 
     @property
+    def max_load_mva(self) -> float:
+        """The most load that relays have to let through, MVA at rated voltage. 0 means it has not been entered yet."""
+        return self._get("max_load_mva")
+
+    @max_load_mva.setter
+    def max_load_mva(self, value: float) -> None:
+        self._set("max_load_mva", value)
+
+    @property
+    def max_load_angle_deg(self) -> float:
+        """Largest angle between voltage and current at that load, leading or lagging, degrees."""
+        return self._get("max_load_angle_deg")
+
+    @max_load_angle_deg.setter
+    def max_load_angle_deg(self, value: float) -> None:
+        self._set("max_load_angle_deg", value)
+
+    @property
+    def max_load_v_pu(self) -> float:
+        """Lowest voltage at that load, per unit."""
+        return self._get("max_load_v_pu")
+
+    @max_load_v_pu.setter
+    def max_load_v_pu(self, value: float) -> None:
+        self._set("max_load_v_pu", value)
+
+    @property
     def conductor_metal(self) -> Metal:
         """Metal that carries the current. Use aluminum for a conductor with a steel core."""
         return self._get("conductor_metal")
@@ -1241,6 +1268,9 @@ class Lines(Collection[Line]):
             rate_a_mva: float | None = None,
             rate_b_mva: float | None = None,
             rate_c_mva: float | None = None,
+            max_load_mva: float | None = None,
+            max_load_angle_deg: float | None = None,
+            max_load_v_pu: float | None = None,
             conductor_metal: Metal | None = None,
             conductor_kcmil: float | None = None,
             conductors_per_phase: int | None = None,
@@ -1251,7 +1281,7 @@ class Lines(Collection[Line]):
             in_service: bool | None = None,
             graphic: dict | None = None) -> Line:
         """Add a Line and return it. Anything left out keeps its usual starting value."""
-        return self._add({"id": id, "bus_from": bus_from, "bus_to": bus_to, "name": name, "ckt": ckt, "r1_pu": r1_pu, "x1_pu": x1_pu, "b1_pu": b1_pu, "r2_pu": r2_pu, "x2_pu": x2_pu, "b2_pu": b2_pu, "r0_pu": r0_pu, "x0_pu": x0_pu, "b0_pu": b0_pu, "length_miles": length_miles, "long_line_correction": long_line_correction, "rate_a_mva": rate_a_mva, "rate_b_mva": rate_b_mva, "rate_c_mva": rate_c_mva, "conductor_metal": conductor_metal, "conductor_kcmil": conductor_kcmil, "conductors_per_phase": conductors_per_phase, "conductor_start_c": conductor_start_c, "conductor_limit_c": conductor_limit_c, "breaker_from_closed": breaker_from_closed, "breaker_to_closed": breaker_to_closed, "in_service": in_service, "graphic": graphic})
+        return self._add({"id": id, "bus_from": bus_from, "bus_to": bus_to, "name": name, "ckt": ckt, "r1_pu": r1_pu, "x1_pu": x1_pu, "b1_pu": b1_pu, "r2_pu": r2_pu, "x2_pu": x2_pu, "b2_pu": b2_pu, "r0_pu": r0_pu, "x0_pu": x0_pu, "b0_pu": b0_pu, "length_miles": length_miles, "long_line_correction": long_line_correction, "rate_a_mva": rate_a_mva, "rate_b_mva": rate_b_mva, "rate_c_mva": rate_c_mva, "max_load_mva": max_load_mva, "max_load_angle_deg": max_load_angle_deg, "max_load_v_pu": max_load_v_pu, "conductor_metal": conductor_metal, "conductor_kcmil": conductor_kcmil, "conductors_per_phase": conductors_per_phase, "conductor_start_c": conductor_start_c, "conductor_limit_c": conductor_limit_c, "breaker_from_closed": breaker_from_closed, "breaker_to_closed": breaker_to_closed, "in_service": in_service, "graphic": graphic})
 
 
 class Transformer(BranchBase):

@@ -14,8 +14,8 @@ from .table import Table
 if TYPE_CHECKING:
     from .equipment import (Bus, CaseStudy, Contingency, DifferentialElements, DistanceZones, Line, OvercurrentElement,
                             OvercurrentElements, PilotScheme, Relay, Transformer)
-    from ._pairs import Pair, Terminal
-    from .results import Coordination, Fault, PowerFlow, StudyResults
+    from ._pairs import Pair, RuledOut, Terminal
+    from .results import Coordination, Coverage, Fault, PowerFlow, StudyResults
     from ._study import Study
 
 T = TypeVar("T", bound="Equipment")
@@ -589,6 +589,45 @@ class RelayBase(Equipment):
         with self.study.edit(f"Change Ratios of {self}"):
             for where in ("oc_elements", "distance_zones", "diff_elements"):
                 self._set(where, [{**element, **ratios} for element in self._get(where)])
+
+    def coverage(self) -> Coverage:
+        """How far each zone and overcurrent element sees, with the worst outage for each line.
+
+        On the line that the relay protects, the worst is the least it covers. On every line that leaves the far end, it is the
+        farthest it reaches. Run find_coverage() first. If the line has a maximum load, .load says how close that comes.
+        """
+        from ._pairs import coverage
+
+        return coverage(self.study, [self.id])
+
+    def find_coverage(self) -> Coverage:
+        """Try nearby outages for how far it sees, and keep the worst ones. Returns all of them, the worst first.
+
+        What to try is set for all searches: study.pairs.buses_out, two_out and fault_types.
+        """
+        from ._pairs import find_coverage
+
+        return find_coverage(self.study, [self.id])
+
+    @property
+    def ruled_out(self) -> list[RuledOut]:
+        """Outages that do not count for how far it sees."""
+        from ._pairs import RuledOut
+
+        return [RuledOut(tuple(self.study._item(kind, id) for kind, id in refs), note) for refs, note in self.study._core.rule_out_coverage(self.id)]
+
+    def rule_out(self, outages: Equipment | Iterable[Equipment], note: str = "") -> None:
+        """Say that an outage does not count for how far this relay sees. The next worst one takes its place.
+
+        Equipment given together is one outage of all of it. If anything has changed since the last find_coverage(), run it again.
+        """
+        self.study._core.rule_out_coverage(self.id, self.study._refs(outages), note)
+        self.study._changed()
+
+    def bring_back(self, outages: Equipment | Iterable[Equipment]) -> None:
+        """Let an outage count again that was ruled out."""
+        self.study._core.rule_out_coverage(self.id, self.study._refs(outages), None)
+        self.study._changed()
 
     def plot_reach(self, fault: Fault | None = None) -> Any:
         """Plot its distance zones on the R-X plane in primary ohms, with what it sees of a fault. Returns the matplotlib axes."""

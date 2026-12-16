@@ -43,19 +43,36 @@ bool has(const std::vector<PairKey>& all, PairKey key) { return std::find(all.be
 Pair get(const edit::Study& s, PairKey key) { return pair_of(s, key).value(); }
 
 const ElementPair kWhole = protection::kWholeRelay;
-/// The normal result of a check, by type of fault: 0 is 3LG and 3 is 1LG.
-std::optional<Tried> normal(const PairOutcome& o, const ElementPair& check, std::size_t type = 0) {
-    for (const auto& c : o.checks) {
-        if (c.check == check) return c.normal[type];
+/// How the pair does, and what a search says with nothing out.
+struct Seen : PairOutcome {
+    PairSearch search;
+};
+Seen look(const edit::Study& study, const Pair& pair) {
+    Seen out{evaluate_pairs(study, {pair}).front(), {}};
+    auto s = study;
+    s.cases.coordination.far_end_open = s.cases.coordination.two_out = false;
+    s.cases.coordination.buses_out = 0;
+    Pair alone = pair;
+    for (const Ref& r : outages_near(s, pair.key(), 0)) alone.settings.ruled_out.push_back({{r}, ""});
+    out.search = find_worst(s, {alone}).front();
+    return out;
+}
+Seen only(const edit::Study& s) { return look(s, pairs_of(s).front()); }
+
+/// The result of a check with nothing out, by type of fault: 0 is 3LG and 3 is 1LG.
+std::optional<Tried> base(const Seen& o, const ElementPair& check, std::size_t type = 0) {
+    const auto* c = o.search.of(check);
+    if (!c) return std::nullopt;
+    for (const auto& t : c->tried[type]) {
+        if (t.outages.empty()) return t;
     }
     return std::nullopt;
 }
-PairResult result(const PairOutcome& o, const ElementPair& check, std::size_t type = 0) {
-    const auto t = normal(o, check, type);
+PairResult result(const Seen& o, const ElementPair& check, std::size_t type = 0) {
+    const auto t = base(o, check, type);
     if (!t) throw std::runtime_error("no result for " + check.primary + "/" + check.backup);
     return t->result;
 }
-PairOutcome only(const edit::Study& s) { return evaluate_pairs(s, pairs_of(s)).front(); }
 
 /// Directional, and for ground faults only if it is for ground.
 protection::DistanceZone zone(int number, bool ground, Real ohms, Real seconds) {
@@ -198,12 +215,12 @@ void judging() {
     const ElementPair curves{"51", "51"};
     VALE_CHECK(protection::find_pairs(s.network, s.relay_groups) == std::vector<PairKey>{key});
     auto r = only(s);
-    VALE_CHECK(r.problem.empty() && r.checks.size() == 3);
+    VALE_CHECK(r.problem.empty() && r.search.checks.size() == 3);
     for (const auto& check : {kWhole, curves}) {
         VALE_CHECK(result(r, check).verdict == PairVerdict::Good);
         VALE_CHECK_NEAR(*result(r, check).margin, 0.4, 1e-9);
     }
-    VALE_CHECK(normal(r, kWhole, 3) && !normal(r, curves, 3)); // a phase element is not for faults of one phase to ground
+    VALE_CHECK(base(r, kWhole, 3) && !base(r, curves, 3)); // a phase element is not for faults of one phase to ground
     s.cases.coordination.min_margin_sec = 0.45;
     VALE_CHECK(result(only(s), kWhole).verdict == PairVerdict::Short);
     settings_for(s.cases, key).min_margin_sec = 0.35; // its own comes first
@@ -212,12 +229,12 @@ void judging() {
     // Each check is about its own two elements. The whole relay goes by the first of them.
     s.relay_groups[1].oc_elements.push_back(timed("51B", 5.0, 0.3));
     r = only(s);
-    VALE_CHECK(r.checks.size() == 4);
+    VALE_CHECK(r.search.checks.size() == 4);
     VALE_CHECK_NEAR(*result(r, kWhole).margin, 0.4, 1e-9);
     VALE_CHECK_NEAR(*result(r, {"51B", "51"}).margin, 0.2, 1e-9);
     set_matrix(s, s.cases.pairs[0], {{"51B", "*"}});
     r = only(s);
-    VALE_CHECK(r.checks.size() == 1 && result(r, {"51B", "*"}).primary_element == "51B" && result(r, {"51B", "*"}).backup_element == "51");
+    VALE_CHECK(r.search.checks.size() == 1 && result(r, {"51B", "*"}).primary_element == "51B" && result(r, {"51B", "*"}).backup_element == "51");
     set_matrix(s, s.cases.pairs[0], {});
     VALE_CHECK(!only(s).problem.empty());
     s.cases.pairs[0].matrix.clear();
@@ -242,17 +259,19 @@ void judging() {
     auto half = s;
     for (auto& l : half.network.lines_mut()) l.x0_pu = l.r0_pu = 0.0;
     r = only(half);
-    VALE_CHECK(normal(r, kWhole, 0) && !normal(r, kWhole, 3));
+    VALE_CHECK(base(r, kWhole, 0) && !base(r, kWhole, 3));
 
     // Every check of the sample gives what solving its fault with all relays does.
     auto all = sample();
-    for (const auto& o : evaluate_pairs(all, pairs_of(all))) {
+    for (const auto& o : find_worst(all, pairs_of(all))) {
         for (const auto& check : o.checks) {
-            for (const auto& n : check.normal) {
-                if (!n) continue;
-                const auto fault = shortcircuit::ShortCircuitSolver::simulate_fault(all.network, spec_of(n->fault));
-                const auto seen = protection::ProtectionEngine::evaluate_relays(all.network, all.relay_groups, fault);
-                VALE_CHECK(protection::judge(o.key, {check.check}, 0.3, all.network, all.relay_groups, fault, seen).front() == n->result);
+            for (const auto& type : check.tried) {
+                for (const auto& n : type) {
+                    if (!n.outages.empty()) continue;
+                    const auto fault = shortcircuit::ShortCircuitSolver::simulate_fault(all.network, spec_of(n.fault));
+                    const auto seen = protection::ProtectionEngine::evaluate_relays(all.network, all.relay_groups, fault);
+                    VALE_CHECK(protection::judge(o.key, {check.check}, 0.3, all.network, all.relay_groups, fault, seen).front() == n.result);
+                }
             }
         }
     }
@@ -271,8 +290,8 @@ void zones() {
     // The backup's zone 2 ends halfway down the line, well within zone 1.
     backup = {zone(2, false, 1.5 * line, 0.3)};
     auto o = only(s);
-    VALE_CHECK_NEAR(*normal(o, one_two)->primary_reach, 80.0, 1.0);
-    VALE_CHECK_NEAR(*normal(o, one_two)->backup_reach, 50.0, 1.0);
+    VALE_CHECK_NEAR(*base(o, one_two)->primary_reach, 80.0, 1.0);
+    VALE_CHECK_NEAR(*base(o, one_two)->backup_reach, 50.0, 1.0);
     VALE_CHECK(result(o, one_two).verdict == PairVerdict::Good);
     VALE_CHECK_NEAR(*result(o, one_two).margin, 0.3, 1e-9);
     VALE_CHECK(result(o, two_two).verdict == PairVerdict::BackupSilent); // zone 1 trips first wherever the backup sees
@@ -282,7 +301,7 @@ void zones() {
     backup = {zone(2, false, 1.84 * line, 0.3)};
     o = only(s);
     VALE_CHECK(result(o, one_two).verdict == PairVerdict::Overreach && result(o, one_two).primary_element == "Z2P");
-    VALE_CHECK(normal(o, one_two)->fault.percent > 79.5 && normal(o, one_two)->fault.percent < 84.5);
+    VALE_CHECK(base(o, one_two)->fault.percent > 79.5 && base(o, one_two)->fault.percent < 84.5);
     VALE_CHECK(result(o, two_two).verdict == PairVerdict::Short);
     VALE_CHECK_NEAR(*result(o, two_two).margin, 0.0, 1e-9);
     VALE_CHECK(result(o, kWhole).verdict == PairVerdict::Short);
@@ -304,7 +323,7 @@ void zones() {
     const PairKey key{2, 1, PairKind::Time};
     o = only(s);
     VALE_CHECK(result(o, one_two).verdict == PairVerdict::Good);
-    VALE_CHECK_NEAR(*normal(o, kWhole)->share, 0.5, 0.01);
+    VALE_CHECK_NEAR(*base(o, kWhole)->share, 0.5, 0.01);
     const auto search = find_worst(s, {get(s, key)}).front();
     store_worst(s, search);
     const auto* worst = worst_of(s.cases, key, one_two, FaultType::LLLG);
@@ -344,7 +363,7 @@ void zones() {
     s.cases.pair_cases.push_back(own);
     set_matrix(s, settings_for(s.cases, key), {kWhole});
     o = only(s);
-    VALE_CHECK(o.checks.size() == 1);
+    VALE_CHECK(o.search.checks.size() == 1);
     VALE_CHECK(std::any_of(o.cases.begin(), o.cases.end(), [](const auto& c) { return c.case_id == 900 && c.result; }));
     store_worst(s, find_worst(s, {get(s, key)}).front());
     for (const auto& c : s.cases.pair_cases) VALE_CHECK(c.custom || c.check == kWhole);
@@ -414,7 +433,7 @@ void blocking() {
     const ElementPair check{"67R", "67P"};
     VALE_CHECK(protection::find_pairs(s.network, s.relay_groups).empty());
     settings_for(s.cases, key).added = true;
-    const auto now = [&] { return evaluate_pairs(s, {get(s, key)}).front(); };
+    const auto now = [&] { return look(s, get(s, key)); };
     VALE_CHECK((matrix_of(s, get(s, key).settings) == std::vector<ElementPair>{check}));
     VALE_CHECK(result(now(), check).verdict == PairVerdict::Good);
     VALE_CHECK_NEAR(*result(now(), check).margin, 2.0, 0.02); // the same current, half the pickup
@@ -512,6 +531,25 @@ void searching() {
     o = outcome();
     VALE_CHECK(o.search_again && std::any_of(o.cases.begin(), o.cases.end(), [](const auto& c) { return !c.changes.empty(); }));
 
+    // A type of fault that is off is not searched or reported, and says so when it is turned on again.
+    auto few = sample();
+    few.cases.coordination.fault_types = {true, true, false, false};
+    const auto some = find_worst(few, {get(few, key)}).front();
+    VALE_CHECK(!some.of(kWhole)->tried[0].empty() && some.of(kWhole)->tried[2].empty());
+    store_worst(few, some);
+    const auto seen = [&] { return evaluate_pairs(few, {get(few, key)}).front(); };
+    VALE_CHECK(seen().searched && !seen().search_again && seen().cases.size() == few.cases.pair_cases.size());
+    few.cases.coordination.fault_types = {true, true, true, false};
+    VALE_CHECK(seen().search_again);
+    store_worst(few, find_worst(few, {get(few, key)}).front());
+    VALE_CHECK(!seen().search_again);
+    const auto all_types = seen().cases.size();
+    few.cases.coordination.fault_types = {true, false, false, false};
+    VALE_CHECK(seen().cases.size() < all_types && !seen().search_again && !faults_of(few, key, kWhole)[2]);
+    store_worst(few, find_worst(few, {get(few, key)}).front()); // the others are still known
+    few.cases.coordination.fault_types = {true, true, true, false};
+    VALE_CHECK(seen().cases.size() == all_types && !seen().search_again);
+
     // Two at a time is every single outage and every combination.
     s.cases.coordination.two_out = true;
     const int n = static_cast<int>(near.size());
@@ -519,6 +557,116 @@ void searching() {
     VALE_CHECK(static_cast<int>(find_worst(s, one).front().of(kWhole)->tried[0].size()) == 1 + n + n * (n - 1) / 2);
     progress.stop = true;
     VALE_CHECK(find_worst(s, one, &progress).empty());
+}
+
+/// How far one relay sees, without a second one to compare with.
+void covering() {
+    auto s = feeder(); // line 1 from bus 1 to 2, line 2 from 2 to 3, and an infeed at bus 2 over line 3
+    const Real line = 0.1 * 138.0 * 138.0 / 100.0;
+    s.relay_groups.pop_back(); // no relay is needed beyond
+    auto& relay = s.relay_groups[0];
+    relay.oc_elements[0].pickup_sec_amps = 2.0;
+    relay.distance_zones = {zone(1, false, 0.8 * line, 0.0), zone(2, false, 1.5 * line, 0.3)};
+    const auto lines = covered_lines(s, 1);
+    VALE_CHECK(lines.size() == 3 && lines[0].own && lines[0].line == Ref(Kind::Line, 1) && !lines[1].own && lines[1].line == Ref(Kind::Line, 2));
+    const auto now = [&] { return evaluate_coverage(s, {1}).front(); };
+    const auto row = [](const CoverageOutcome& o, const char* id, int at, bool high_set = false) {
+        for (const auto& r : o.rows) {
+            if (r.element == id && r.line.line.id == at && r.high_set == high_set) return r.worst.value();
+        }
+        throw std::runtime_error("no such row");
+    };
+    const auto search = [&] { store_coverage(s, find_coverage(s, {1}).front()); };
+    VALE_CHECK(!now().searched && !now().rows.front().worst);
+    search();
+    auto o = now();
+    VALE_CHECK(o.searched && !o.search_again && o.rows.size() == 9);
+    // A fault in this line has no infeed between it and the relay.
+    VALE_CHECK_NEAR(row(o, "Z2P", 1).percent, 100.0, 1e-9);
+    VALE_CHECK(row(o, "Z1P", 2).percent == 0.0 && row(o, "Z1P", 2).verdict == CoverageVerdict::Good);
+    // The farthest into the next line is without the infeed, so that is the outage.
+    VALE_CHECK_NEAR(row(o, "Z2P", 2).percent, 50.0, 1.0);
+    const auto out = row(o, "Z2P", 2).outages;
+    VALE_CHECK(out.size() == 1 && (out[0] == Ref(Kind::Line, 3) || out[0] == Ref(Kind::Generator, 2)));
+
+    // What was found is kept in the file, follows names, and goes out of date with the relay.
+    VALE_CHECK(io::JsonModelIO::from_json_string(io::JsonModelIO::to_json_string(s)).cases == s.cases);
+    auto renamed = s;
+    rename_element(renamed, 1, "Z2P", "Second");
+    const auto other = evaluate_coverage(renamed, {1}).front();
+    VALE_CHECK(!other.search_again && row(other, "Second", 2).percent == row(o, "Z2P", 2).percent);
+    relay.distance_zones[0].reach_ohms = 1.2 * line;
+    relay.distance_zones[1].reach_ohms = 0.9 * line;
+    VALE_CHECK(now().search_again);
+    search();
+    o = now();
+    VALE_CHECK(row(o, "Z1P", 2).verdict == CoverageVerdict::PastLine && row(o, "Z2P", 1).verdict == CoverageVerdict::Partly);
+    VALE_CHECK_NEAR(row(o, "Z2P", 1).percent, 90.0, 1.0);
+
+    // An outage that is ruled out gives way to the next one.
+    const auto found = find_coverage(s, {1}).front();
+    const auto first = row(o, "Z1P", 2).outages;
+    rule_out(s.cases, 1, first, "Never");
+    VALE_CHECK(now().search_again);
+    store_coverage(s, found);
+    VALE_CHECK(!now().search_again && row(now(), "Z1P", 2).outages != first);
+    bring_back(s.cases, 1, first);
+    store_coverage(s, found);
+    VALE_CHECK(row(now(), "Z1P", 2).outages == first);
+
+    // The instantaneous part of an overcurrent element is listed by itself.
+    relay.oc_elements[0].inst_enabled = true;
+    relay.oc_elements[0].inst_pickup_sec_amps = 1e6;
+    search();
+    VALE_CHECK(row(now(), "51", 2, true).percent == 0.0 && row(now(), "51", 2).percent > 0.0);
+    relay.oc_elements[0].inst_pickup_sec_amps = 2.0;
+    search();
+    VALE_CHECK(row(now(), "51", 2, true).percent == row(now(), "51", 2).percent && row(now(), "51", 2, true).verdict == CoverageVerdict::PastLine);
+
+    // Deleting equipment or the relay takes what is stored along.
+    auto fewer = s;
+    edit::remove(fewer, {{Kind::Line, 2}});
+    VALE_CHECK(!fewer.cases.coverage[0].worst.empty());
+    for (const auto& w : fewer.cases.coverage[0].worst) VALE_CHECK(w.line != Ref(Kind::Line, 2));
+    fewer.relay_groups.clear();
+    forget_missing_relays(fewer);
+    VALE_CHECK(fewer.cases.coverage.empty() && !evaluate_coverage(fewer, {1}).front().problem.empty());
+}
+
+/// Elements have to let the most that the line may carry through.
+void loading() {
+    auto s = feeder();
+    auto& relay = s.relay_groups[0];
+    auto& line = s.network.lines_mut()[0];
+    VALE_CHECK(evaluate_coverage(s, {1}).front().load.empty()); // no maximum entered
+    line.max_load_mva = 239.023;                                // 1000 A
+    line.max_load_v_pu = 1.0;
+    line.max_load_angle_deg = 0.0;
+    auto z = zone(1, false, 100.0, 0.0);
+    z.line_angle_deg = 60.0;
+    z.min_current_pct = 0.0;
+    relay.distance_zones = {z};
+    const auto at = [&](std::size_t i) { return evaluate_coverage(s, {1}).front().load.at(i); };
+    // The load is 79.7 ohms, and a circle of 100 ohms at 60 degrees reaches 50 along the R axis. The curve picks up at 1200 A.
+    VALE_CHECK(at(0).element == z.id && at(0).good() && at(1).element == "51" && at(1).good());
+    VALE_CHECK_NEAR(*at(0).percent, 159.3, 0.5);
+    VALE_CHECK_NEAR(*at(1).percent, 120.0, 0.3);
+    line.max_load_angle_deg = 30.0; // 100 * cos 30 = 86.6 ohms
+    VALE_CHECK(!at(0).good());
+    VALE_CHECK_NEAR(*at(0).percent, 92.0, 0.5);
+
+    // Blocking for load, and an element that enables it, keep the zone out of it.
+    relay.distance_zones[0].load_encroachment_enabled = true;
+    relay.distance_zones[0].min_load_impedance_ohms = 40.0;
+    relay.distance_zones[0].max_load_angle_deg = 35.0;
+    VALE_CHECK(at(0).good());
+    relay.distance_zones[0].load_encroachment_enabled = false;
+    relay.distance_zones[0].enabled_by = "51";
+    VALE_CHECK_NEAR(*at(0).percent, 120.0, 0.3);
+    relay.distance_zones[0].loop_type = protection::DistanceLoopType::Ground21G;
+    VALE_CHECK(evaluate_coverage(s, {1}).front().load.size() == 1);
+    s.cases.coordination.check_load = false;
+    VALE_CHECK(evaluate_coverage(s, {1}).front().load.empty());
 }
 
 /// Another name for an element changes nothing else.
@@ -567,9 +715,10 @@ void studies() {
     VALE_CHECK(groups[0].pairs.size() + groups[1].pairs.size() == count - 1);
 
     // The file.
-    s.cases.coordination = {0.25, 3, true, false, 12.5};
+    s.cases.coordination = {0.25, 3, true, false, 12.5, false, {true, false, false, true}};
     auto& pair = settings_for(s.cases, {4, 1, PairKind::Time});
     pair.min_margin_sec = 0.2;
+    pair.searched_types = {true, false, true, false};
     pair.matrix = {{"Z1P", "Z2P", false}};
     pair.ruled_out = {{{{Kind::Line, 3}}, "Radial load"}};
     PairCase c;
@@ -620,6 +769,8 @@ void run_pair_tests() {
     blocking();
     searching();
     renaming();
+    covering();
+    loading();
     studies();
 }
 

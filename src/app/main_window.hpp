@@ -128,8 +128,8 @@ private:
     void edit_matrix(const study::PairKey& key);
     /// Name, trip time and pilot scheme of the relays at one breaker.
     void edit_breaker(int relay_id);
-    void find_worst(const std::vector<study::PairKey>& keys);
-    void worst_found(const std::vector<study::PairSearch>& found);
+    void find_worst(const std::vector<study::PairKey>& keys, const std::vector<int>& relays);
+    void worst_found(const std::vector<study::PairSearch>& found, const std::vector<study::CoverageSearch>& coverage);
     void rule_out(const PairCasesPanel::Row& row, const std::vector<Ref>& outages);
     void bring_back(const PairCasesPanel::Row& row, const std::vector<Ref>& outages);
     /// The user's own worst case for a check and fault type.
@@ -223,7 +223,7 @@ private:
     StudyResultsPanel* study_results_;
     study::StudyResults solved_;                  // of all studies, as last calculated
     int contingency_{0};                          // the open one
-    /// The case of a pair that is on screen. The entry is a copy: normal cases are not stored anywhere.
+    /// The case of a pair that is on screen. The entry is a copy: outages that were only tried are not stored.
     struct PairLook {
         study::PairKey key;
         study::PairCase entry;

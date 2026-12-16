@@ -38,8 +38,11 @@ struct Writer {
     void operator()(const char* key, double& v) { out.emplace_back(key, Value{v}); }
     void operator()(const char* key, std::string& v) { out.emplace_back(key, Value{v}); }
     void operator()(const char* key, Complex& v) { out.emplace_back(key, pair(v.real(), v.imag())); }
-    void operator()(const char* key, std::array<bool, 3>& v) {
-        out.emplace_back(key, Value{Array{Value{v[0]}, Value{v[1]}, Value{v[2]}}});
+    template <std::size_t N>
+    void operator()(const char* key, std::array<bool, N>& v) {
+        Array arr;
+        for (const bool b : v) arr.push_back(Value{b});
+        out.emplace_back(key, Value{std::move(arr)});
     }
     void operator()(const char* key, std::vector<std::pair<Real, Real>>& v) {
         Array arr;
@@ -145,12 +148,13 @@ struct Reader {
             v = {p.first, p.second};
         }
     }
-    void operator()(const char* key, std::array<bool, 3>& v) {
+    template <std::size_t N>
+    void operator()(const char* key, std::array<bool, N>& v) {
         const auto* f = json::find(in, key);
         if (!f) return;
         const Array& a = list(*f, key);
-        if (a.size() != 3) fail(key, "should list three true/false values");
-        for (std::size_t i = 0; i < 3; ++i) v[i] = flag(a[i], key);
+        if (a.size() != N) fail(key, N == 3 ? "should list three true/false values" : "should list four true/false values");
+        for (std::size_t i = 0; i < N; ++i) v[i] = flag(a[i], key);
     }
     void operator()(const char* key, std::vector<std::pair<Real, Real>>& v) {
         const auto* f = json::find(in, key);
@@ -295,6 +299,14 @@ void check_references(const SystemStudyBundle& s) {
             throw std::runtime_error("Coordination pair " + std::to_string(p.id) + " refers to a relay that is not in the file.");
         }
     }
+    for (const auto& c : s.cases.coverage) {
+        const auto gone = [&net](Ref r) { return !edit::exists(net, r); };
+        const auto missing = [&gone](const auto& e) { return std::any_of(e.outages.begin(), e.outages.end(), gone); };
+        if (!relay_ids.count(c.relay_id) || std::any_of(c.ruled_out.begin(), c.ruled_out.end(), missing) ||
+            std::any_of(c.worst.begin(), c.worst.end(), [&](const auto& w) { return gone(w.line) || missing(w); })) {
+            throw std::runtime_error("The coverage of relay " + std::to_string(c.relay_id) + " refers to something that is not in the file.");
+        }
+    }
     unique_ids(s.cases.pair_cases, "coordination case");
     for (const auto& c : s.cases.pair_cases) {
         if (!pairs.count(c.pair_id)) throw std::runtime_error("Case \"" + c.name + "\" belongs to a coordination pair that is not in the file.");
@@ -311,6 +323,7 @@ void read_cases(Reader& r, study::Cases& cases) {
     r("coordination", cases.coordination);
     r("pairs", cases.pairs);
     r("pair_cases", cases.pair_cases);
+    r("coverage", cases.coverage);
 }
 
 std::filesystem::path utf8_path(const std::string& p) {
@@ -352,7 +365,8 @@ std::string JsonModelIO::to_json_string(
     json::write(out, Writer::describe(cases.coordination));
     out += ",\n";
     write_section(out, "pairs", cases.pairs);
-    write_section(out, "pair_cases", cases.pair_cases, true);
+    write_section(out, "pair_cases", cases.pair_cases);
+    write_section(out, "coverage", cases.coverage, true);
     out += "}\n";
     return out;
 }

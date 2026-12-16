@@ -1,0 +1,33 @@
+#pragma once
+
+#include <vale/edit/study_edit.hpp>
+#include <vale/protection/relay_models.hpp>
+#include <vale/shortcircuit/short_circuit_solver.hpp>
+
+#include <set>
+#include <string>
+#include <vector>
+
+/// What the searches for pairs and for coverage share.
+namespace vale::study {
+
+[[nodiscard]] Ref branch_of(const protection::RelayGroup& relay);
+[[nodiscard]] bool same_outage(std::vector<Ref> a, std::vector<Ref> b);
+
+/// Whether the network lacks what this type of fault needs.
+[[nodiscard]] bool data_missing(const NetworkModel& net, shortcircuit::FaultType type);
+
+/// Everything that touches a bus within this many branches of some buses, except `keep`.
+[[nodiscard]] std::vector<Ref> equipment_near(const NetworkModel& net, std::set<int> buses, const std::set<Ref>& keep, int buses_out);
+/// Nothing out, then one at a time, and two if that is asked for.
+[[nodiscard]] std::vector<std::vector<Ref>> outage_sets(const std::vector<Ref>& near, bool two_out);
+[[nodiscard]] std::size_t count_sets(std::size_t near, bool two_out);
+[[nodiscard]] NetworkModel with_outages(const NetworkModel& net, const std::vector<Ref>& outages);
+
+/// The same on every computer.
+[[nodiscard]] std::string hash_of(const std::string& text);
+/// The network without what only matters for the drawing.
+[[nodiscard]] std::string network_text(const NetworkModel& net);
+[[nodiscard]] std::string relays_text(const edit::Study& study, const std::vector<int>& relays);
+
+} // namespace vale::study

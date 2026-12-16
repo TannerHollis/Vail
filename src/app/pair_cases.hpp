@@ -34,31 +34,34 @@ public:
     explicit SearchRunner(QObject* parent = nullptr);
     ~SearchRunner() override;
 
-    void start(std::shared_ptr<const Study> study, std::vector<study::Pair> pairs);
+    /// The worst cases of some pairs, and how far some relays see.
+    void start(std::shared_ptr<const Study> study, std::vector<study::Pair> pairs, std::vector<int> relays);
     void stop();
     [[nodiscard]] bool busy() const { return thread_.joinable(); }
 
 signals:
     void progress(int done, int total);
-    /// Empty if it was stopped.
-    void done(const std::vector<vale::study::PairSearch>& found);
+    /// Both are empty if it was stopped.
+    void done(const std::vector<vale::study::PairSearch>& found, const std::vector<vale::study::CoverageSearch>& coverage);
 
 private:
-    void finished(const std::vector<study::PairSearch>& found);
-
     QTimer poll_;
     std::thread thread_;
     study::Progress progress_;
 };
 
-/// The pairs of a coordination study by terminal, or those of one relay. Each has its checks, and each check its normal,
-/// worst and own cases. A tall column: below the list are the details of the selected row and every outage tried for a
-/// worst case. It changes nothing itself: the signals ask the window to.
+/// The pairs of a coordination study by terminal, or those of one relay. Each has its checks, and each check its
+/// worst case for every type of fault and the user's own cases. Then, for each relay, how far its elements see along every
+/// line, and how close load comes to them. A tall column: below the list are the details of the selected row and every
+/// outage tried for it. It changes nothing itself: the signals ask the window to.
 class PairCasesPanel : public QWidget {
     Q_OBJECT
 
 public:
-    using Searches = std::map<study::PairKey, study::PairSearch>;
+    struct Searches {
+        std::map<study::PairKey, study::PairSearch> pairs;
+        std::map<int, study::CoverageSearch> coverage; // by relay
+    };
 
     explicit PairCasesPanel(QWidget* parent = nullptr);
 
@@ -70,13 +73,24 @@ public:
     [[nodiscard]] int relay_id() const { return relay_id_; }
     [[nodiscard]] std::vector<study::PairKey> pairs() const { return keys_; }
 
+    /// Stands for one relay without a second one.
+    [[nodiscard]] static study::PairKey alone(int relay_id) { return {relay_id, 0, study::PairKind::Time}; }
+
     struct Row {
-        enum class What { Terminal, Pair, Check, Normal, Worst, Custom };
+        enum class What {
+            Terminal, Pair, Check, Worst, Custom,
+            Coverage,   // of one relay: the key is alone() from here on
+            Element,    // `check` has its name, and kHighSet for the instantaneous part
+            Line,       // how far that element sees along one line
+            Load,       // how close the maximum load comes
+            LoadElement
+        };
         What what{What::Terminal};
         study::PairKey key{};
         study::ElementPair check{}; // from Check down
         std::size_t type{0}; // one of study::kPairFaults
         int id{0};           // of a custom case, or the number of the terminal
+        Ref line{};          // of a Line row
         bool operator==(const Row&) const = default;
     };
     /// Open what the row is in and select it. Says so to the window as if the user had.
@@ -95,7 +109,7 @@ signals:
     void relays_requested(int study_id);
     void settings_requested(int relay_id, const std::string& element);
     void matrix_requested(const vale::study::PairKey& key);
-    void find_requested(const std::vector<vale::study::PairKey>& keys);
+    void find_requested(const std::vector<vale::study::PairKey>& keys, const std::vector<int>& relays = {});
     void stop_requested();
     void search_setup_changed(const vale::study::CoordinationSetup& setup);
     /// `row` is the worst case that the outage was listed for.
@@ -117,14 +131,24 @@ private:
     QTreeWidgetItem* add_row(QTreeWidgetItem* parent, const Row& row, const QString& name, const std::optional<Verdict>& verdict = {},
                              QStringList details = {});
     void add_pair(QTreeWidgetItem* parent, const study::Pair& pair);
+    void add_coverage(QTreeWidgetItem* parent, int relay_id);
+    void add_load(QTreeWidgetItem* parent, const study::CoverageOutcome& seen);
     void add_check(QTreeWidgetItem* parent, const study::PairKey& key, const study::ElementPair& check);
     QTreeWidgetItem* add_case(QTreeWidgetItem* parent, const Row& row, const QString& name, const study::PairCase& c);
     void show_menu(const QPoint& global);
     void fill_outages();
+    void fill_reaches(const Row& row, const std::optional<std::vector<Ref>>& kept);
     void update_buttons();
     void row_chosen();
     void outage_chosen();
     [[nodiscard]] const study::PairOutcome* outcome(const study::PairKey& key) const;
+    [[nodiscard]] const study::CoverageOutcome* coverage(int relay_id) const;
+    /// How far it is for a Line row, or for the line of an Element row that needs a look the most.
+    [[nodiscard]] const study::CoverageRow* covered(const Row& row) const;
+    /// Every outage of the last search for a Line row, the worst first.
+    [[nodiscard]] const std::vector<study::Reach>* reaches(const Row& row) const;
+    void look_at(const Row& row, const study::Reach& reach);
+    [[nodiscard]] const study::RuledOut* ruled_out(const Row& row, const std::vector<Ref>& outages) const;
     [[nodiscard]] const study::PairSettings* settings(const study::PairKey& key) const;
     [[nodiscard]] const study::PairCase* worst(const Row& row) const;
     /// Every outage of the last search for a row, the worst first. Null if there was none.
@@ -145,11 +169,13 @@ private:
     int study_id_{0};
     int relay_id_{0};
     std::vector<study::PairKey> keys_;   // of the pairs on show
+    std::vector<int> covered_;           // the relays whose coverage is on show
     std::vector<Row> rows_;              // an item holds its number in here
-    std::set<std::pair<study::PairKey, std::optional<study::ElementPair>>> opened_; // pairs and checks the user expanded
+    std::set<std::pair<study::PairKey, std::optional<study::ElementPair>>> opened_; // what the user expanded
     std::vector<std::vector<Ref>> outages_; // by row of the table
     std::vector<int> unaccepted_;
     int problems_{0};
+    int unsearched_{0}; // or to be searched again
     bool quiet_{false};
 
     std::optional<Row> filled_; // the row that the list of outages is for
@@ -161,6 +187,8 @@ private:
     QCheckBox* two_;
     QCheckBox* far_;
     QDoubleSpinBox* ohms_;
+    QCheckBox* load_;
+    study::ByFault<QCheckBox*> types_{}; // which faults to search and show
     QPushButton* find_;
     QProgressBar* progress_;
     QPushButton* accept_;

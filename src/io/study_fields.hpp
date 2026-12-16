@@ -47,6 +47,7 @@ template <class V> void fields(V& v, TransmissionLine& o) {
     v("r0_pu", o.r0_pu); v("x0_pu", o.x0_pu); v("b0_pu", o.b0_pu);
     v("length_miles", o.length_miles); v("long_line_correction", o.use_long_line_correction);
     v("rate_a_mva", o.rate_a_mva); v("rate_b_mva", o.rate_b_mva); v("rate_c_mva", o.rate_c_mva);
+    v("max_load_mva", o.max_load_mva); v("max_load_angle_deg", o.max_load_angle_deg); v("max_load_v_pu", o.max_load_v_pu);
     v("conductor_metal", o.conductor_metal, ConductorMetal::Copper); v("conductor_kcmil", o.conductor_kcmil);
     v("conductors_per_phase", o.conductors_per_phase);
     v("conductor_start_c", o.conductor_start_c); v("conductor_limit_c", o.conductor_limit_c);
@@ -252,7 +253,7 @@ template <class V> void fields(V& v, study::RuledOut& o) { v("outages", o.outage
 template <class V> void fields(V& v, study::PairSettings& o) {
     v("id", o.id); v("primary_id", o.primary_id); v("backup_id", o.backup_id); v("kind", o.kind, protection::PairKind::Blocking);
     v("added", o.added); v("off", o.off); v("min_margin_sec", o.min_margin_sec); v("matrix", o.matrix);
-    v("ruled_out", o.ruled_out); v("searched", o.searched); v("notes", o.notes);
+    v("ruled_out", o.ruled_out); v("searched", o.searched); v("searched_types", o.searched_types); v("notes", o.notes);
 }
 
 template <class V> void fields(V& v, protection::PairResult& o) {
@@ -267,9 +268,17 @@ template <class V> void fields(V& v, study::PairCase& o) {
     v("notes", o.notes); v("accepted", o.accepted);
 }
 
+template <class V> void fields(V& v, study::CoverageCase& o) {
+    v("element", o.element); v("high_set", o.high_set); v("line", o.line); v("outages", o.outages);
+}
+
+template <class V> void fields(V& v, study::CoverageSettings& o) {
+    v("relay_id", o.relay_id); v("ruled_out", o.ruled_out); v("searched", o.searched); v("worst", o.worst);
+}
+
 template <class V> void fields(V& v, study::CoordinationSetup& o) {
     v("min_margin_sec", o.min_margin_sec); v("buses_out", o.buses_out); v("two_out", o.two_out);
-    v("far_end_open", o.far_end_open); v("ground_r_ohm", o.ground_r_ohm);
+    v("far_end_open", o.far_end_open); v("ground_r_ohm", o.ground_r_ohm); v("check_load", o.check_load); v("fault_types", o.fault_types);
 }
 
 } // namespace vale::io

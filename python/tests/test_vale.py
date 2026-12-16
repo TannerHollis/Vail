@@ -331,11 +331,12 @@ class CoordinationPairs(unittest.TestCase):
         self.assertEqual({p for p in pairs if self.pair.primary in (p.primary, p.backup)}, set(pairs.of(1)))
         self.assertIsNone(pairs.get(1, 2))
         self.assertIsNone(pairs.get(4, 3, "blocking"))  # only when it is asked for
+        self.assertEqual((len(pairs.results()), set(pairs.results().search_again)), (0, set(pairs)))  # nothing to say before a search
         before = self.study._core.to_text()
         self.pair.on = False
         self.pair.notes = "Covered by 87L"
         self.pair.min_margin_sec = 0.4
-        self.assertNotIn(self.pair, [r.pair for r in pairs.results()])
+        self.assertNotIn(self.pair, pairs.results().search_again)
         self.assertEqual((self.pair.on, self.pair.notes, self.pair.min_margin_sec), (False, "Covered by 87L", 0.4))
         self.assertEqual(vale.from_text(self.study._core.to_text()).pairs[1, 4].notes, "Covered by 87L")
         self.pair.remove()  # back to how it was found
@@ -355,6 +356,7 @@ class CoordinationPairs(unittest.TestCase):
         self.assertTrue(self.pair.matrix - {("*", "*"), ("", "*")} <= {(p, b) for p in primary for b in backup})
         near = self.pair.add_case("Close in", self.line.point(1), "LL", check=("Z1P", "Z2P"))
         self.pair.matrix = [("Z1P", "Z2P"), ("Z1G", "Z2P")]
+        self.pair.find_worst()
         now = next(r for r in self.pair.results() if r.case == near)
         self.assertEqual((now.primary_element, now.backup_element), ("Z1P", "Z2P"))
         self.assertEqual({r.check for r in self.pair.results()}, {("Z1P", "Z2P"), ("Z1G", "Z2P")})
@@ -370,7 +372,8 @@ class CoordinationPairs(unittest.TestCase):
         self.assertEqual(set(self.pair.worst["*", "*"]), {"3LG", "LL", "2LG", "1LG"})
         self.assertLessEqual(set(self.pair.worst["Z1P", "Z2P"]), {"3LG", "LL", "2LG"})
         self.assertTrue(all(len(r.outages) <= 1 for r in found))
-        results = {r.case: r for r in self.pair.results() if r.case}
+        results = {r.case: r for r in self.pair.results()}
+        self.assertEqual(set(results), {c for by_type in self.pair.worst.values() for c in by_type.values()})  # one for each type of fault
         for check, by_type in self.pair.worst.items():
             for type, case in by_type.items():
                 first = next(r for r in found if r.check == check and r.type == case.type)
@@ -427,6 +430,85 @@ class CoordinationPairs(unittest.TestCase):
         for r in [r for r in found if r.r_ohm][:3]:
             self.assertGreater(r.fault().amps, 0)
 
+    def test_types_of_fault_can_be_left_out(self):
+        pairs = self.study.pairs
+        self.assertEqual(pairs.fault_types, ("3LG", "LL", "2LG", "1LG"))
+        found = self.pair.find_worst(fault_types=["1LG", "3LG"])
+        self.assertEqual(pairs.fault_types, ("3LG", "1LG"))
+        self.assertEqual({r.type.split("-")[0] for r in found}, {"3LG", "1LG"})
+        self.assertEqual({r.type.split("-")[0] for r in self.pair.results()}, {"3LG", "1LG"})
+        with self.assertRaises(vale.StudyError):
+            self.pair.choose_worst(("67P", "67P"), self.line.point(35), "LL")
+        self.assertEqual(vale.from_text(self.study._core.to_text()).pairs.fault_types, ("3LG", "1LG"))
+
+        # Types that have not been searched say so. Those that have are only hidden, and come back as they were.
+        pairs.fault_types = ["3LG", "2LG", "1LG"]
+        self.assertEqual(self.pair.results().search_again, [self.pair])
+        self.pair.find_worst()
+        self.assertEqual(self.pair.results().search_again, [])
+        count = len(self.pair.results())
+        pairs.fault_types = "3LG"
+        self.assertLess(len(self.pair.results()), count)
+        self.pair.find_worst()
+        pairs.fault_types = ["3LG", "2LG", "1LG"]
+        self.assertEqual((len(self.pair.results()), self.pair.results().search_again), (count, []))
+        for wrong in ([], ["3LG", "LLL"], "2"):
+            with self.subTest(wrong), self.assertRaises(vale.StudyError):
+                pairs.fault_types = wrong
+
+    def test_how_far_a_relay_sees(self):
+        relay = self.pair.primary
+        self.assertEqual((relay.coverage().search_again, len(relay.coverage())), ([relay], 0))
+        tried = relay.find_coverage()
+        now = relay.coverage()
+        self.assertEqual(now.search_again, [])
+        self.assertGreater(len(tried), len(now))
+        rows = {(r.element, r.line): r for r in now}
+        zone1, zone2 = rows["Z1P", self.line], rows["Z2P", self.line]
+        self.assertTrue(zone1.own and zone1.good)
+        self.assertAlmostEqual(zone1.percent, 80, delta=1)
+        self.assertEqual((zone2.good, zone2.result), (False, "does not cover its line"))
+        self.assertIn(zone2, now.problems)
+        # The worst is the least of the protected line, and the farthest into the next ones.
+        for key, row in rows.items():
+            every = [r.percent for r in tried if (r.element, r.line) == key]
+            self.assertAlmostEqual(row.percent, (min if row.own else max)(every), delta=0.6)
+        # Just before the end of its reach it operates, and just after it does not.
+        self.assertTrue(self.study.fault(self.line.point(zone1.percent - 1), zone1.type, outages=zone1.outages).relays[relay]["Z1P"].operates)
+        self.assertFalse(self.study.fault(self.line.point(zone1.percent + 1), zone1.type, outages=zone1.outages).relays[relay]["Z1P"].operates)
+        self.assertGreater(zone1.fault().amps, 0)
+
+        relay.rule_out(zone2.outages, "Never")
+        self.assertEqual([(r.outages, r.note) for r in relay.ruled_out], [(zone2.outages, "Never")])
+        after = next(r for r in relay.coverage() if (r.element, r.line) == ("Z2P", self.line))
+        self.assertNotEqual(after.outages, zone2.outages)
+        self.assertEqual(len(vale.from_text(self.study._core.to_text()).relays[relay.id].ruled_out), 1)
+        relay.bring_back(zone2.outages)
+        self.assertEqual(relay.ruled_out, [])
+        with self.assertRaises(vale.StudyError):
+            relay.bring_back(zone2.outages)
+        relay.zones["Z2P"].reach_ohms *= 1.1
+        self.assertEqual(relay.coverage().search_again, [relay])
+        self.assertIn("percent", relay.coverage().table().columns)
+        self.assertEqual(len(self.study.coverage().search_again) + len(self.study.coverage().unchecked), len(self.study.relays))
+
+    def test_elements_let_load_through(self):
+        relay = self.pair.primary
+        self.assertEqual(relay.coverage().load, [])
+        self.line.max_load_mva = 3 ** 0.5 * 138 * 1.0  # 1000 A; 67P picks up at 800
+        load = {r.element: r for r in relay.coverage().load}
+        self.assertEqual(set(load), {"Z1P", "Z2P", "67P"})
+        self.assertAlmostEqual(load["67P"].max_load_amps, 1000, delta=1)
+        self.assertAlmostEqual(load["67P"].percent, 80, delta=0.5)
+        self.assertFalse(load["67P"].good)
+        self.assertIn(load["67P"], relay.coverage().problems)
+        self.assertTrue(load["Z2P"].good and load["Z2P"].percent < load["Z1P"].percent)
+        self.line.max_load_v_pu = 0.5  # the same current at less voltage is closer to the zones
+        self.assertLess(next(r for r in relay.coverage().load if r.element == "Z2P").percent, load["Z2P"].percent)
+        self.assertEqual(len(relay.coverage().load_table()), 3)
+        self.study.pairs.check_load = False
+        self.assertEqual(relay.coverage().load, [])
+
     def test_a_zone_needs_enough_current(self):
         # With its transformer out, the relay at SUBA has 10 A for a fault at the far end: far too little to measure with.
         conditions = {"outages": self.study.transformers["GSU_T1"]}
@@ -467,6 +549,7 @@ class CoordinationPairs(unittest.TestCase):
         self.assertEqual(set(s.pairs), {p for p in self.study.pairs if p.primary in mine or p.backup in mine})
         self.pair.on = False
         self.assertNotIn(self.pair, s.pairs)
+        self.study.pairs.find_worst()
         self.assertEqual({r.pair for r in s.results()}, set(s.pairs))
         s.terminals = [self.study.relays[3], (self.other, "to")]
         self.assertEqual([(t.branch, t.end) for t in s.terminals], [(self.other, "from"), (self.other, "to")])
@@ -474,6 +557,7 @@ class CoordinationPairs(unittest.TestCase):
         self.assertEqual(s.terminals, [])
 
     def test_check_coordination(self):
+        self.study.pairs.find_worst()
         check = self.study.check_coordination()
         self.assertEqual(len(check), len(check.table()))
         self.assertEqual({r.pair for r in check} | set(check.unchecked), set(self.study.pairs))

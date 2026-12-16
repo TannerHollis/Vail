@@ -120,6 +120,11 @@ struct TransmissionLine {
     Real rate_b_mva{120.0};
     Real rate_c_mva{150.0};
 
+    // The most that relays have to let through, at rated voltage. Zero means not entered.
+    Real max_load_mva{0.0};
+    Real max_load_angle_deg{30.0}; // of the load current, leading or lagging
+    Real max_load_v_pu{0.85};      // how low the voltage may be with that current
+
     // For the conductor's damage curve. Zero means not entered.
     ConductorMetal conductor_metal{ConductorMetal::Aluminum};
     Real conductor_kcmil{0.0};       // of one conductor, without any steel

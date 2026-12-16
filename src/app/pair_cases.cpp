@@ -34,6 +34,8 @@ namespace {
 
 constexpr int kRow = Qt::UserRole;
 constexpr int kDetails = Qt::UserRole + 1;
+const std::string kHighSet = "inst";  // where a check has the backup's element
+const std::string kLoad = "load";
 constexpr int kMostOutages = 300; // in the table; the rest are milder
 
 template <class List>
@@ -76,6 +78,13 @@ std::size_t type_of(shortcircuit::FaultType type) {
     }
 }
 
+/// What remembers that a row is open, for rows that can be.
+std::optional<std::pair<PairKey, std::optional<study::ElementPair>>> opening(const PairCasesPanel::Row& r) {
+    if (r.what == What::Pair || r.what == What::Coverage) return std::pair{r.key, std::optional<study::ElementPair>()};
+    if (r.what == What::Check || r.what == What::Element || r.what == What::Load) return std::pair{r.key, std::optional(r.check)};
+    return std::nullopt;
+}
+
 /// Cases of the user's own are known by their number: they can be moved to another check.
 bool same(const PairCasesPanel::Row& a, const PairCasesPanel::Row& b) { return a.what == What::Custom ? b.what == a.what && b.id == a.id : a == b; }
 
@@ -93,34 +102,38 @@ SearchRunner::~SearchRunner() {
     if (thread_.joinable()) thread_.join();
 }
 
-void SearchRunner::start(std::shared_ptr<const Study> study, std::vector<study::Pair> pairs) {
+void SearchRunner::start(std::shared_ptr<const Study> study, std::vector<study::Pair> pairs, std::vector<int> relays) {
     if (busy()) return;
     progress_.stop = false;
     progress_.done = progress_.total = 0;
     poll_.start();
-    thread_ = std::thread([this, study = std::move(study), pairs = std::move(pairs)] {
+    thread_ = std::thread([this, study = std::move(study), pairs = std::move(pairs), relays = std::move(relays)] {
         auto found = std::make_shared<std::vector<study::PairSearch>>();
+        auto coverage = std::make_shared<std::vector<study::CoverageSearch>>();
         try {
-            *found = study::find_worst(*study, pairs, &progress_);
+            if (!pairs.empty()) *found = study::find_worst(*study, pairs, &progress_);
+            if (!relays.empty() && !progress_.stop) *coverage = study::find_coverage(*study, relays, &progress_);
+            if (progress_.stop) {
+                found->clear();
+                coverage->clear();
+            }
         } catch (const std::exception&) {
             // Nothing found: the window goes on, and the pairs still say that they have not been searched.
         }
-        QMetaObject::invokeMethod(this, [this, found] { finished(*found); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, [this, found, coverage] {
+            thread_.join();
+            poll_.stop();
+            emit done(*found, *coverage);
+        }, Qt::QueuedConnection);
     });
 }
 
 void SearchRunner::stop() { progress_.stop = true; }
 
-void SearchRunner::finished(const std::vector<study::PairSearch>& found) {
-    thread_.join();
-    poll_.stop();
-    emit done(found);
-}
-
 // ---------------------------------------------------------------------------
 
 PairCasesPanel::PairCasesPanel(QWidget* parent)
-    : QWidget(parent), title_(titled({})), relays_(new QPushButton(tr("Relays..."))), summary_(muted()), buses_(new QSpinBox), two_(new QCheckBox(tr("Two at a time"))), far_(new QCheckBox(tr("Far breaker open"))), ohms_(new QDoubleSpinBox),
+    : QWidget(parent), title_(titled({})), relays_(new QPushButton(tr("Relays..."))), summary_(muted()), buses_(new QSpinBox), two_(new QCheckBox(tr("Two at a time"))), far_(new QCheckBox(tr("Far breaker open"))), ohms_(new QDoubleSpinBox), load_(new QCheckBox(tr("Check maximum load"))),
       find_(new QPushButton(tr("Find Worst Cases"))), progress_(new QProgressBar), accept_(new QPushButton(tr("Accept All"))), tree_(new QTreeWidget),
       details_(strip()), side_(new QWidget), side_title_(titled({})), table_(plain_list({tr("Out of service"), tr("Result")})),
       rule_out_(new QPushButton(tr("Rule Out..."))), bring_back_(new QPushButton(tr("Bring Back"))), use_(new QPushButton),  accept_worst_(new QPushButton(tr("Accept"))) {
@@ -163,6 +176,18 @@ PairCasesPanel::PairCasesPanel(QWidget* parent)
     setup->addWidget(two_, 0, 1);
     setup->addWidget(ohms_, 1, 0);
     setup->addWidget(far_, 1, 1);
+    auto* types = new QHBoxLayout;
+    types->setSpacing(6);
+    for (std::size_t i = 0; i < types_.size(); ++i) {
+        types_[i] = new QCheckBox(fault_name(i));
+        types_[i]->setObjectName("fault_type_" + fault_name(i));
+        types_[i]->setToolTip(tr("Search and show %1 faults, in every pair. Cases of your own stay").arg(fault_name(i)));
+        types->addWidget(types_[i], 1);
+    }
+    setup->addLayout(types, 2, 0, 1, 2);
+    load_->setObjectName("check_load");
+    load_->setToolTip(tr("Show at how much load the zones and phase overcurrent elements pick up, for lines that have a maximum load"));
+    setup->addWidget(load_, 3, 0, 1, 2);
     setup->setColumnStretch(0, 1);
     setup->setColumnStretch(1, 1);
     tl->addLayout(setup);
@@ -230,18 +255,16 @@ PairCasesPanel::PairCasesPanel(QWidget* parent)
     });
     connect(tree_, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem* item) {
         const Row& r = rows_[static_cast<std::size_t>(item->data(0, kRow).toInt())];
-        if (!quiet_ && r.what == What::Pair) opened_.insert({r.key, std::nullopt});
-        if (!quiet_ && r.what == What::Check) opened_.insert({r.key, r.check});
+        if (const auto entry = opening(r); !quiet_ && entry) opened_.insert(*entry);
     });
     connect(tree_, &QTreeWidget::itemCollapsed, this, [this](QTreeWidgetItem* item) {
         const Row& r = rows_[static_cast<std::size_t>(item->data(0, kRow).toInt())];
-        if (!quiet_ && r.what == What::Pair) opened_.erase({r.key, std::nullopt});
-        if (!quiet_ && r.what == What::Check) opened_.erase({r.key, r.check});
+        if (const auto entry = opening(r); !quiet_ && entry) opened_.erase(*entry);
     });
     connect(tree_, &QTreeWidget::itemDoubleClicked, this, [this] {
         const auto r = selected();
         if (r && r->what == What::Pair) emit matrix_requested(r->key);
-        if (r && r->what == What::Check) tree_->currentItem()->setExpanded(!tree_->currentItem()->isExpanded());
+        if (r && r->what != What::Pair && opening(*r)) tree_->currentItem()->setExpanded(!tree_->currentItem()->isExpanded());
         if (r && r->what == What::Custom) emit edit_requested(r->id);
     });
     connect(tree_, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint& at) {
@@ -255,7 +278,7 @@ PairCasesPanel::PairCasesPanel(QWidget* parent)
     });
     connect(find_, &QPushButton::clicked, this, [this] {
         if (searching_) emit stop_requested();
-        else emit find_requested(keys_);
+        else emit find_requested(keys_, covered_);
     });
     const auto changed = [this] {
         if (quiet_ || !study_) return;
@@ -264,12 +287,16 @@ PairCasesPanel::PairCasesPanel(QWidget* parent)
         s.two_out = two_->isChecked();
         s.far_end_open = far_->isChecked();
         s.ground_r_ohm = ohms_->value();
+        s.check_load = load_->isChecked();
+        for (std::size_t i = 0; i < types_.size(); ++i) s.fault_types[i] = types_[i]->isChecked();
         emit search_setup_changed(s);
     };
     connect(buses_, &QSpinBox::valueChanged, this, changed);
     connect(ohms_, &QDoubleSpinBox::valueChanged, this, changed);
     connect(two_, &QCheckBox::toggled, this, changed);
     connect(far_, &QCheckBox::toggled, this, changed);
+    connect(load_, &QCheckBox::toggled, this, changed);
+    for (auto* box : types_) connect(box, &QCheckBox::toggled, this, changed);
     connect(relays_, &QPushButton::clicked, this, [this] { emit relays_requested(study_id_); });
     connect(accept_, &QPushButton::clicked, this, [this] { emit accept_requested(unaccepted_); });
     const auto chosen = [this]() -> std::optional<std::vector<Ref>> {
@@ -278,15 +305,15 @@ PairCasesPanel::PairCasesPanel(QWidget* parent)
     };
     connect(rule_out_, &QPushButton::clicked, this, [this, chosen] {
         const auto r = selected();
-        if (const auto out = chosen(); r && out) emit rule_out_requested({What::Worst, r->key, r->check, r->type, 0}, *out);
+        if (const auto out = chosen(); r && out) emit rule_out_requested(*r, *out);
     });
     connect(bring_back_, &QPushButton::clicked, this, [this, chosen] {
         const auto r = selected();
-        if (const auto out = chosen(); r && out) emit bring_back_requested({What::Worst, r->key, r->check, r->type, 0}, *out);
+        if (const auto out = chosen(); r && out) emit bring_back_requested(*r, *out);
     });
     connect(use_, &QPushButton::clicked, this, [this, chosen] {
         const auto r = selected();
-        if (!r) return;
+        if (!r || r->what != What::Worst) return;
         const Row row{What::Worst, r->key, r->check, r->type, 0};
         const auto* now = worst(row);
         const auto out = chosen();
@@ -342,6 +369,40 @@ const study::PairOutcome* PairCasesPanel::outcome(const PairKey& key) const {
     return it == results_.pairs.end() ? nullptr : &*it;
 }
 
+const study::CoverageOutcome* PairCasesPanel::coverage(int relay_id) const {
+    const auto it = std::find_if(results_.coverage.begin(), results_.coverage.end(), [relay_id](const auto& o) { return o.relay_id == relay_id; });
+    return it == results_.coverage.end() ? nullptr : &*it;
+}
+
+const study::CoverageRow* PairCasesPanel::covered(const Row& row) const {
+    const auto* seen = coverage(row.key.primary_id);
+    if (!seen) return nullptr;
+    const study::CoverageRow* best = nullptr;
+    for (const auto& r : seen->rows) {
+        if (r.element != row.check.primary || r.high_set != (row.check.backup == kHighSet) || (row.what == What::Line && r.line.line != row.line)) continue;
+        if (!best || verdict_of(r).level > verdict_of(*best).level) best = &r;
+    }
+    return best;
+}
+
+const std::vector<study::Reach>* PairCasesPanel::reaches(const Row& row) const {
+    const auto search = searches_.coverage.find(row.key.primary_id);
+    if (search == searches_.coverage.end()) return nullptr;
+    for (const auto& [r, tried] : search->second.rows) {
+        if (r.is({row.check.primary, row.check.backup == kHighSet, row.line, {}})) return &tried;
+    }
+    return nullptr;
+}
+
+const study::RuledOut* PairCasesPanel::ruled_out(const Row& row, const std::vector<Ref>& outages) const {
+    if (row.what == What::Line) {
+        const auto* s = study_ ? study::coverage_of(study_->cases, row.key.primary_id) : nullptr;
+        return s ? study::ruled_out(*s, outages) : nullptr;
+    }
+    const auto* s = settings(row.key);
+    return s ? study::ruled_out(*s, outages) : nullptr;
+}
+
 const study::PairSettings* PairCasesPanel::settings(const PairKey& key) const {
     if (!study_) return nullptr;
     const auto& all = study_->cases.pairs;
@@ -354,9 +415,9 @@ const study::PairCase* PairCasesPanel::worst(const Row& row) const {
 }
 
 const std::vector<study::Tried>* PairCasesPanel::tried(const Row& row) const {
-    const auto search = searches_.find(row.key);
-    const auto* check = search == searches_.end() ? nullptr : search->second.of(row.check);
-    return check ? &check->tried[row.type] : nullptr;
+    const auto search = searches_.pairs.find(row.key);
+    const auto* check = search == searches_.pairs.end() ? nullptr : search->second.of(row.check);
+    return check && search->second.types[row.type] ? &check->tried[row.type] : nullptr;
 }
 
 const study::Tried* PairCasesPanel::found(const Row& row) const {
@@ -396,8 +457,9 @@ void PairCasesPanel::fill() {
     tree_->clear();
     rows_.clear();
     keys_.clear();
+    covered_.clear();
     unaccepted_.clear();
-    problems_ = 0;
+    problems_ = unsearched_ = 0;
     const auto* in = study_ ? find_id(study_->cases.studies, study_id_) : nullptr;
     const auto* relay = study_ ? find_id(study_->relay_groups, relay_id_) : nullptr;
     relays_->setText(in ? tr("Relays...") : tr("New Study..."));
@@ -412,23 +474,28 @@ void PairCasesPanel::fill() {
                 top->setFont(0, bold);
                 top->setFirstColumnSpanned(true);
                 for (const auto& p : at.pairs) add_pair(top, p);
-                if (at.pairs.empty()) top->setText(0, top->text(0) + tr("   (no pairs of its own)"));
+                for (const int id : study::relays_at(*study_, at.terminal)) add_coverage(top, id);
+                if (top->childCount() == 0) top->setText(0, top->text(0) + tr("   (nothing to check)"));
                 top->setExpanded(true);
             }
         } else {
             for (const auto& p : all) {
                 if (p.on() && (p.settings.primary_id == relay_id_ || p.settings.backup_id == relay_id_)) add_pair(nullptr, p);
             }
+            add_coverage(nullptr, relay_id_);
         }
     }
-    title_->setText(in ? QString::fromStdString(in->name) : relay ? tr("Pairs of %1").arg(QString::fromStdString(relay->name)) : tr("No study selected"));
+    title_->setText(in ? QString::fromStdString(in->name) : relay ? tr("Checks of %1").arg(QString::fromStdString(relay->name)) : tr("No study selected"));
     QString summary;
     if (!in && !relay) summary = tr("Select a coordination study in the Studies list, or start one with New Coordination Study.");
-    else if (keys_.empty()) summary = in && in->terminals.empty() ? tr("No relays yet. Press Relays to choose them on the diagram.") : tr("No relay has to coordinate with these.");
+    else if (keys_.empty() && covered_.empty()) summary = in && in->terminals.empty() ? tr("No relays yet. Press Relays to choose them on the diagram.") : tr("These relays have nothing to check.");
     else if (waiting_) summary = tr("Calculating...");
     else {
-        summary = problems_ == 0 ? tr("No problems") : problems_ == 1 ? tr("1 needs attention") : tr("%1 need attention").arg(problems_);
-        if (!unaccepted_.empty()) summary += tr(", %1 new or changed").arg(unaccepted_.size());
+        QStringList parts;
+        if (problems_) parts << (problems_ == 1 ? tr("1 needs attention") : tr("%1 need attention").arg(problems_));
+        if (unsearched_) parts << tr("%1 to search").arg(unsearched_);
+        if (!unaccepted_.empty()) parts << tr("%1 new or changed").arg(unaccepted_.size());
+        summary = parts.isEmpty() ? tr("No problems") : parts.join(", ");
     }
     summary_->setText(summary);
     if (study_) {
@@ -437,7 +504,9 @@ void PairCasesPanel::fill() {
         two_->setChecked(study_->cases.coordination.two_out);
         far_->setChecked(study_->cases.coordination.far_end_open);
         ohms_->setValue(study_->cases.coordination.ground_r_ohm);
-        if (!keys_.empty()) {
+        load_->setChecked(study_->cases.coordination.check_load);
+        for (std::size_t i = 0; i < types_.size(); ++i) types_[i]->setChecked(study_->cases.coordination.fault_types[i]);
+        if (!keys_.empty() || !covered_.empty()) {
             std::vector<study::Pair> pairs;
             for (const auto& key : keys_) {
                 study::Pair p;
@@ -446,13 +515,14 @@ void PairCasesPanel::fill() {
                 p.settings.kind = key.kind;
                 pairs.push_back(p);
             }
-            const int count = study::states_to_try(*study_, pairs);
+            const int count = study::states_to_try(*study_, pairs) + study::coverage_states(*study_, covered_);
             find_->setToolTip(count == 1 ? tr("Tries 1 outage") : tr("Tries %1 outages").arg(QLocale().toString(count)));
         }
     }
-    if (keys_.size() == 1) { // nothing to choose between
+    if (keys_.size() + covered_.size() == 1) { // nothing to choose between
         for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
-            if (rows_[static_cast<std::size_t>((*it)->data(0, kRow).toInt())].what <= What::Pair) (*it)->setExpanded(true);
+            const What what = rows_[static_cast<std::size_t>((*it)->data(0, kRow).toInt())].what;
+            if (what <= What::Pair || what == What::Coverage) (*it)->setExpanded(true);
         }
     }
     if (keep) {
@@ -492,8 +562,9 @@ void PairCasesPanel::add_pair(QTreeWidgetItem* parent, const study::Pair& pair) 
     const auto* stored = settings(key);
     std::optional<Verdict> whole;
     if (seen) {
-        whole = verdict_of(*seen, stored && !stored->searched.empty());
+        whole = verdict_of(*seen);
         problems_ += whole->level == Verdict::Level::Problem;
+        unsearched_ += seen->problem.empty() && (!seen->searched || seen->search_again);
     }
     auto* top = add_row(parent, {What::Pair, key}, pair_name(*study_, key), whole, stored ? notes(stored->notes) : QStringList());
     const auto checks = study::matrix_of(*study_, pair.settings);
@@ -510,39 +581,107 @@ void PairCasesPanel::add_pair(QTreeWidgetItem* parent, const study::Pair& pair) 
     top->setExpanded(opened_.contains({key, std::nullopt}));
 }
 
+void PairCasesPanel::add_coverage(QTreeWidgetItem* parent, int relay_id) {
+    const auto* rg = find_id(study_->relay_groups, relay_id);
+    if (!rg) return;
+    const auto elements = study::covering_elements(*rg);
+    if (elements.empty()) return; // a differential relay, for one
+    covered_.push_back(relay_id);
+    const PairKey key = alone(relay_id);
+    const auto* seen = coverage(relay_id);
+    std::optional<Verdict> whole;
+    if (seen) {
+        whole = verdict_of(*seen);
+        problems_ += whole->level == Verdict::Level::Problem;
+        unsearched_ += seen->problem.empty() && (!seen->searched || seen->search_again);
+    }
+    auto* top = add_row(parent, {What::Coverage, key}, pair_name(*study_, key), whole);
+    const auto lines = study::covered_lines(*study_, relay_id);
+    for (const auto& e : elements) {
+        const study::ElementPair check{e.id, e.high_set ? kHighSet : std::string()};
+        std::vector<std::pair<const study::CoveredLine*, const study::CoverageRow*>> rows;
+        for (const auto& line : lines) rows.push_back({&line, covered({What::Line, key, check, 0, 0, line.line})});
+        // Its own line says the most, unless something is wrong farther out.
+        std::optional<Verdict> of_element;
+        for (const auto& [line, row] : rows) {
+            if (!row || !row->worst) continue;
+            Verdict v = verdict_of(*row);
+            if (!line->own) v.text = equipment_name(study_->network, line->line) + ": " + v.text;
+            if (!of_element || (v.level == Verdict::Level::Problem && v.level > of_element->level)) of_element = v;
+        }
+        const QString id = QString::fromStdString(e.id);
+        auto* item = add_row(top, {What::Element, key, check}, e.high_set ? tr("%1 instantaneous").arg(id) : id, of_element);
+        if (!of_element && seen && !seen->searched) item->setText(1, tr("not searched"));
+        if (!of_element) item->setForeground(1, ThemeManager::instance().current().muted);
+        for (const auto& [line, row] : rows) {
+            const QString name = equipment_name(study_->network, line->line);
+            const Row entry{What::Line, key, check, 0, 0, line->line};
+            QStringList details;
+            std::optional<Verdict> v;
+            if (row && row->worst) {
+                const auto& w = *row->worst;
+                v = verdict_of(*row);
+                study::Case conditions;
+                conditions.outages = w.outages;
+                const QString changes = conditions_text(study_->network, conditions);
+                details << (line->own ? tr("The least of any outage tried: %1") : tr("The farthest of any outage tried: %1")).arg(changes.isEmpty() ? tr("as in the base model") : changes)
+                        << fault_text(study_->network, w.fault);
+            } else if (seen && seen->searched) {
+                details << tr("No fault that is on tests it here");
+            }
+            auto* at = add_row(item, entry, line->own ? tr("%1, its own line").arg(name) : tr("then %1").arg(name), v, details);
+            if (!v) at->setText(1, seen && !seen->searched ? tr("not searched") : "-");
+            if (!v) at->setForeground(1, ThemeManager::instance().current().muted);
+        }
+        item->setExpanded(opened_.contains({key, check}));
+    }
+    if (seen && !rg->is_transformer && study_->cases.coordination.check_load) add_load(top, *seen);
+    top->setExpanded(opened_.contains({key, std::nullopt}));
+}
+
+void PairCasesPanel::add_load(QTreeWidgetItem* parent, const study::CoverageOutcome& seen) {
+    const PairKey key = alone(seen.relay_id);
+    const auto* rg = find_id(study_->relay_groups, seen.relay_id);
+    const auto* line = find_id(study_->network.lines(), rg->branch_id);
+    if (!line || !seen.problem.empty()) return;
+    const study::ElementPair check{{}, kLoad};
+    std::optional<Verdict> worst;
+    for (const auto& r : seen.load) {
+        const Verdict v = verdict_of(r);
+        if (!worst || v.level > worst->level) worst = v;
+    }
+    if (worst && worst->level == Verdict::Level::Good) *worst = {Verdict::Level::Good, tr("Good"), tr("Every element lets the maximum load through"), {}};
+    auto* top = add_row(parent, {What::Load, key, check}, tr("Maximum load"), worst,
+                        {line->max_load_mva > 0.0 ? tr("%1 MVA within %2° at %3 pu").arg(line->max_load_mva).arg(line->max_load_angle_deg).arg(line->max_load_v_pu)
+                                                  : tr("Enter the maximum load of %1 in its properties to check this").arg(equipment_name(study_->network, {Kind::Line, line->id}))});
+    if (!worst) {
+        top->setText(1, line->max_load_mva > 0.0 ? "-" : tr("not entered"));
+        top->setForeground(1, ThemeManager::instance().current().muted);
+    }
+    for (const auto& r : seen.load) add_row(top, {What::LoadElement, key, {r.element, kLoad}}, QString::fromStdString(r.element), verdict_of(r));
+    top->setExpanded(opened_.contains({key, check}));
+}
+
 void PairCasesPanel::add_check(QTreeWidgetItem* parent, const PairKey& key, const study::ElementPair& check) {
     const auto* seen = outcome(key);
     const auto* stored = settings(key);
-    const bool searched = stored && !stored->searched.empty();
-    std::optional<Verdict> whole;
-    if (seen) whole = verdict_of(*seen, searched, &check);
-    auto* top = add_row(parent, {What::Check, key, check}, QString::fromStdString(study::check_name(*study_, key, check)), whole);
-    const study::CheckOutcome* normal = nullptr;
-    if (seen) {
-        const auto it = std::find_if(seen->checks.begin(), seen->checks.end(), [&check](const auto& c) { return c.check == check; });
-        if (it != seen->checks.end()) normal = &*it;
-    }
     const auto wanted = study::faults_of(*study_, key, check);
+    const bool none = std::none_of(wanted.begin(), wanted.end(), [](bool on) { return on; });
+    std::optional<Verdict> whole;
+    if (seen) whole = verdict_of(*seen, &check);
+    if (none && (!seen || !worst_result(*seen, &check).result)) whole = Verdict{Verdict::Level::Good, tr("off"), tr("Every type of fault that tests it is turned off"), {}};
+    auto* top = add_row(parent, {What::Check, key, check}, QString::fromStdString(study::check_name(*study_, key, check)), whole);
     for (std::size_t type = 0; type < kPairFaults.size(); ++type) {
         if (!wanted[type]) continue;
-        const Row as_is{What::Normal, key, check, type, 0};
-        QStringList details{tr("As in the base model")};
-        std::optional<Verdict> v;
-        if (normal && normal->normal[type]) {
-            const auto& n = *normal->normal[type];
-            details << fault_place(study_->network, n.fault) << elements_text(key.kind, n.result) << why(as_is, n);
-            v = verdict_of(key.kind, check, n.result);
-        }
-        add_row(top, as_is, tr("%1 normal").arg(fault_name(type)), v, details);
-
         const Row row{What::Worst, key, check, type, 0};
         if (const auto* c = worst(row)) {
-            add_case(top, row, c->fixed ? tr("%1 worst, chosen by you").arg(fault_name(type)) : tr("%1 worst").arg(fault_name(type)), *c);
-        } else {
-            auto* item = add_row(top, row, tr("%1 worst").arg(fault_name(type)), std::nullopt, {searched ? tr("No outage nearby says anything about it") : tr("Not searched yet")});
-            item->setText(1, searched ? "-" : tr("not searched"));
-            item->setForeground(1, ThemeManager::instance().current().muted);
+            add_case(top, row, c->fixed ? tr("%1, chosen by you").arg(fault_name(type)) : fault_name(type), *c);
+            continue;
         }
+        const bool known = stored && !stored->searched.empty() && stored->searched_types[type] && !(seen && seen->search_again);
+        auto* item = add_row(top, row, fault_name(type), std::nullopt, {known ? tr("No outage nearby says anything about it") : tr("Find the worst cases to see how it does")});
+        item->setText(1, known ? "-" : stored && !stored->searched.empty() ? tr("search again") : tr("not searched"));
+        item->setForeground(1, ThemeManager::instance().current().muted);
     }
     for (const auto& c : study_->cases.pair_cases) {
         if (stored && c.pair_id == stored->id && c.custom && c.check == check) add_case(top, {What::Custom, key, check, 0, c.id}, QString::fromStdString(c.name), c);
@@ -592,10 +731,9 @@ void PairCasesPanel::select(const Row& row) {
     quiet_ = true;
     for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
         if (!same(row, rows_[static_cast<std::size_t>((*it)->data(0, kRow).toInt())])) continue;
-        for (auto* up = row.what == What::Pair ? *it : (*it)->parent(); up; up = up->parent()) {
+        for (auto* up = row.what == What::Pair || row.what == What::Coverage ? *it : (*it)->parent(); up; up = up->parent()) {
             const Row& r = rows_[static_cast<std::size_t>(up->data(0, kRow).toInt())];
-            if (r.what == What::Pair) opened_.insert({r.key, std::nullopt});
-            if (r.what == What::Check) opened_.insert({r.key, r.check});
+            if (const auto entry = opening(r)) opened_.insert(*entry);
             up->setExpanded(true);
         }
         tree_->setCurrentItem(*it);
@@ -606,6 +744,15 @@ void PairCasesPanel::select(const Row& row) {
     row_chosen();
 }
 
+void PairCasesPanel::look_at(const Row& row, const study::Reach& reach) {
+    study::PairCase c;
+    c.name = study::outages_name(study_->network, reach.outages);
+    c.outages = reach.outages;
+    c.check = {row.check.primary, {}};
+    static_cast<study::FaultSetup&>(c) = reach.fault;
+    emit look_requested(row.key, c);
+}
+
 void PairCasesPanel::row_chosen() {
     quiet_ = true;
     fill_outages();
@@ -613,42 +760,35 @@ void PairCasesPanel::row_chosen() {
     update_buttons();
     const auto r = selected();
     if (!r || r->what == What::Terminal) return;
+    if (r->what >= What::Coverage) {
+        const auto* row = r->what == What::Element || r->what == What::Line ? covered(*r) : nullptr;
+        if (row && row->worst) look_at(*r, *row->worst);
+        else emit check_chosen(r->key, {r->check.primary.empty() ? protection::kAnyElement : r->check.primary, {}}, false);
+        return;
+    }
     const auto* seen = outcome(r->key);
     const study::PairCase* stored = r->what == What::Worst ? worst(*r) : r->what == What::Custom ? find_id(study_->cases.pair_cases, r->id) : nullptr;
-    const study::Tried* normal = nullptr;
-    if (seen && r->what == What::Normal) {
-        for (const auto& c : seen->checks) {
-            if (c.check == r->check && c.normal[r->type]) normal = &*c.normal[r->type];
-        }
-    } else if (seen && (r->what == What::Pair || r->what == What::Check)) { // the one that its margin is from
-        const auto from = worst_result(*seen, r->what == What::Check ? &r->check : nullptr);
-        normal = from.normal;
-        if (from.case_id) stored = find_id(study_->cases.pair_cases, from.case_id);
+    const study::ElementPair check = r->what == What::Pair ? protection::kWholeRelay : r->check;
+    if (seen && (r->what == What::Pair || r->what == What::Check)) { // the one that its margin is from
+        if (const int from = worst_result(*seen, r->what == What::Check ? &r->check : nullptr).case_id) stored = find_id(study_->cases.pair_cases, from);
     }
-    // A check that no fault says much about still has something to show: what was tried first, or the base model.
-    if (!stored && !normal && r->what == What::Worst) {
-        if (const auto* all = tried(*r); all && !all->empty()) normal = &all->front();
+    // A check that no fault says much about still has something to show: what was tried first.
+    const study::Tried* first = nullptr;
+    for (std::size_t type = 0; type < kPairFaults.size() && !stored && !first && r->what != What::Custom; ++type) {
+        if (r->what == What::Worst && type != r->type) continue;
+        if (const auto* all = tried({What::Worst, r->key, check, type, 0}); all && !all->empty()) first = &all->front();
     }
-    if (!stored && !normal && seen && r->what != What::Custom) {
-        for (const auto& c : seen->checks) {
-            if (r->what != What::Pair && c.check != r->check) continue;
-            for (std::size_t type = 0; type < kPairFaults.size() && !normal; ++type) {
-                const bool wanted = r->what == What::Pair || r->what == What::Check || type == r->type;
-                if (wanted && c.normal[type]) normal = &*c.normal[type];
-            }
-        }
-    }
-    if (!stored && !normal) {
-        emit check_chosen(r->key, r->what == What::Pair ? protection::kWholeRelay : r->check, study::to_ground(kPairFaults[r->type]));
+    if (!stored && !first) {
+        emit check_chosen(r->key, check, study::to_ground(kPairFaults[r->type]));
         return;
     }
     study::PairCase c = stored ? *stored : study::PairCase{};
-    if (normal) {
-        c.name = normal->outages.empty() ? tr("Normal").toStdString() : study::outages_name(study_->network, normal->outages);
-        c.outages = normal->outages;
-        static_cast<study::FaultSetup&>(c) = normal->fault;
+    if (first) {
+        c.name = study::outages_name(study_->network, first->outages);
+        c.outages = first->outages;
+        static_cast<study::FaultSetup&>(c) = first->fault;
     }
-    c.check = r->what == What::Pair ? protection::kWholeRelay : r->check;
+    c.check = check;
     if (r->what == What::Pair) c.custom = false; // only looked at, with every curve of both
     emit look_requested(r->key, c);
 }
@@ -662,8 +802,18 @@ void PairCasesPanel::show_menu(const QPoint& global) {
         connect(a, &QAction::triggered, this, f);
         return a;
     };
+    if (r->what >= What::Coverage) {
+        QAction* find = add(tr("Find How Far %1 Reaches").arg(relay_name(r->key.primary_id).replace("&", "&&")), [this, r] { emit find_requested({}, {r->key.primary_id}); });
+        find->setEnabled(!searching_);
+        if (!r->check.primary.empty()) {
+            add(tr("Settings of %1 %2...").arg(relay_name(r->key.primary_id).replace("&", "&&"), QString::fromStdString(r->check.primary)),
+                [this, r] { emit settings_requested(r->key.primary_id, r->check.primary); });
+        }
+        menu.exec(global);
+        return;
+    }
     const bool checked = r->what != What::Pair && r->check != study::ElementPair{};
-    if (r->what == What::Normal || r->what == What::Worst) {
+    if (r->what == What::Worst) {
         const Row row{What::Worst, r->key, r->check, r->type, 0};
         add(tr("Set the %1 Worst Case...").arg(fault_name(r->type)), [this, row] { emit worst_wanted(row); });
         if (const auto* c = worst(row); c && c->fixed) add(tr("Back to the Worst Case Found"), [this, row, id = c->id] { emit worst_released(row, id); });
@@ -694,8 +844,8 @@ void PairCasesPanel::show_menu(const QPoint& global) {
 
 void PairCasesPanel::fill_outages() {
     const auto r = selected();
-    const bool typed = r && (r->what == What::Normal || r->what == What::Worst);
-    side_->setVisible(typed);
+    const bool typed = r && r->what == What::Worst;
+    side_->setVisible(typed || (r && r->what == What::Line));
     const auto* item = tree_->currentItem();
     const QString details = item ? item->data(0, kDetails).toString() : QString();
     details_->setText(details);
@@ -706,6 +856,7 @@ void PairCasesPanel::fill_outages() {
     const auto kept = at_before < 0 || !same_row ? std::optional<std::vector<Ref>>() : std::optional(outages_[static_cast<std::size_t>(at_before)]);
     table_->setRowCount(0);
     outages_.clear();
+    if (r && r->what == What::Line) fill_reaches(*r, kept);
     if (!typed) return;
     const Theme& theme = ThemeManager::instance().current();
     const auto* stored = settings(r->key);
@@ -745,9 +896,58 @@ void PairCasesPanel::fill_outages() {
     }
 }
 
+/// The outages that were tried for how far an element sees along a line.
+void PairCasesPanel::fill_reaches(const Row& row, const std::optional<std::vector<Ref>>& kept) {
+    const Theme& theme = ThemeManager::instance().current();
+    const auto* now = covered(row);
+    const auto add = [&](const std::vector<Ref>& out, const study::Reach* reach) {
+        const auto* gone = ruled_out(row, out);
+        std::optional<Verdict> v;
+        if (reach && now) {
+            study::CoverageRow one = *now;
+            one.worst = *reach;
+            v = verdict_of(one);
+        }
+        QStringList names;
+        for (const Ref& ref : out) names << equipment_name(study_->network, ref);
+        const QStringList columns{names.isEmpty() ? tr("Nothing") : names.join(tr(" and ")), gone ? tr("Ruled out") : v ? v->brief : QString()};
+        QStringList about{columns[0]};
+        if (reach) about << fault_text(study_->network, reach->fault);
+        about << (!gone ? v ? v->text : QString() : gone->note.empty() ? tr("Ruled out") : tr("Ruled out: %1").arg(QString::fromStdString(gone->note)));
+        const int at = table_->rowCount();
+        table_->insertRow(at);
+        for (int i = 0; i < columns.size(); ++i) {
+            auto* cell = new QTableWidgetItem(columns[i]);
+            cell->setToolTip(about.join("\n"));
+            if (gone) cell->setForeground(theme.muted);
+            else if (i == 1 && v && v->level == Verdict::Level::Problem) cell->setForeground(theme.diagram.fault);
+            table_->setItem(at, i, cell);
+        }
+        outages_.push_back(out);
+        if (kept && *kept == out) table_->selectRow(at);
+    };
+    if (const auto* all = reaches(row)) {
+        for (const auto& reach : *all) {
+            if (table_->rowCount() == kMostOutages) break;
+            if (std::all_of(reach.outages.begin(), reach.outages.end(), [this](Ref ref) { return edit::exists(study_->network, ref); })) add(reach.outages, &reach);
+        }
+        side_title_->setText((now && now->line.own ? tr("%1 outages tried, least covered first") : tr("%1 outages tried, farthest reach first")).arg(all->size()));
+    } else {
+        const auto* stored = study::coverage_of(study_->cases, row.key.primary_id);
+        for (const auto& out : stored ? stored->ruled_out : std::vector<study::RuledOut>()) add(out.outages, nullptr);
+        side_title_->setText(outages_.empty() ? tr("Find the worst cases to see every outage") : tr("Ruled out earlier"));
+    }
+}
+
 void PairCasesPanel::outage_chosen() {
     const auto r = selected();
     const int at = outage_row();
+    if (const auto* all = r && r->what == What::Line && at >= 0 ? reaches(*r) : nullptr) {
+        const auto& out = outages_[static_cast<std::size_t>(at)];
+        const auto it = std::find_if(all->begin(), all->end(), [&out](const auto& e) { return e.outages == out; });
+        if (it != all->end()) look_at(*r, *it);
+        return;
+    }
     const auto* all = r ? tried(*r) : nullptr;
     if (at < 0 || !all) return;
     const auto& out = outages_[static_cast<std::size_t>(at)];
@@ -767,12 +967,14 @@ void PairCasesPanel::update_buttons() {
     const auto r = selected();
     const int at = outage_row();
     const bool chosen = at >= 0;
-    const auto* stored = r ? settings(r->key) : nullptr;
-    const bool gone = chosen && stored && study::ruled_out(*stored, outages_[static_cast<std::size_t>(at)]);
+    const bool gone = chosen && r && ruled_out(*r, outages_[static_cast<std::size_t>(at)]);
+    const bool of_pair = !r || r->what < What::Coverage; // the reach of an element is measured, not chosen or accepted
+    use_->setVisible(of_pair);
+    accept_worst_->setVisible(of_pair);
     rule_out_->setVisible(!gone);
     rule_out_->setEnabled(chosen && !outages_[static_cast<std::size_t>(at)].empty()); // the base model can always happen
     bring_back_->setVisible(gone);
-    const auto* c = r && (r->what == What::Worst || r->what == What::Normal) ? worst(*r) : nullptr;
+    const auto* c = r && r->what == What::Worst ? worst(*r) : nullptr;
     const bool release = c && c->fixed && (!chosen || outages_[static_cast<std::size_t>(at)] == c->outages);
     use_->setText(release ? tr("Use the Found") : tr("Use as Worst"));
     use_->setToolTip(release ? tr("You chose this worst case. Go back to the one that the search finds")
@@ -780,8 +982,10 @@ void PairCasesPanel::update_buttons() {
     use_->setEnabled(release || (chosen && !gone && tried(*r)));
     accept_worst_->setEnabled(!waiting_ && c && std::find(unaccepted_.begin(), unaccepted_.end(), c->id) != unaccepted_.end());
     accept_->setEnabled(!waiting_ && !unaccepted_.empty());
-    find_->setEnabled(searching_ || !keys_.empty());
-    for (QWidget* w : std::initializer_list<QWidget*>{buses_, two_, far_, ohms_}) w->setEnabled(!searching_ && study_);
+    find_->setEnabled(searching_ || !keys_.empty() || !covered_.empty());
+    for (QWidget* w : std::initializer_list<QWidget*>{buses_, two_, far_, ohms_, load_}) w->setEnabled(!searching_ && study_);
+    const auto on = std::count_if(types_.begin(), types_.end(), [](const auto* box) { return box->isChecked(); });
+    for (auto* box : types_) box->setEnabled(!searching_ && study_ && (on > 1 || !box->isChecked())); // one has to stay
 }
 
 void PairCasesPanel::set_searching(bool searching) {

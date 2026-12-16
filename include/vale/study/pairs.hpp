@@ -18,7 +18,7 @@ using protection::PairResult;
 using protection::PairVerdict;
 
 /// Pairs are tested with these, each check with those that say something about its elements.
-inline constexpr std::array kPairFaults{
+inline constexpr ByFault<shortcircuit::FaultType> kPairFaults{
     shortcircuit::FaultType::LLLG, shortcircuit::FaultType::LL_BC, shortcircuit::FaultType::LLG_BC, shortcircuit::FaultType::LG_A};
 
 /// A pair with what was decided about it. The settings have no number if nothing was.
@@ -62,8 +62,8 @@ void forget_missing_relays(edit::Study& study);
 [[nodiscard]] std::vector<ElementPair> matrix_of(const edit::Study& study, const PairSettings& pair);
 /// Such as "Zone 1 / Zone 2, ground".
 [[nodiscard]] std::string check_name(const edit::Study& study, const PairKey& key, const ElementPair& check);
-/// Which of kPairFaults test a check.
-[[nodiscard]] std::array<bool, kPairFaults.size()> faults_of(const edit::Study& study, const PairKey& key, const ElementPair& check);
+/// Which of kPairFaults test a check, without those that are turned off.
+[[nodiscard]] ByFault<bool> faults_of(const edit::Study& study, const PairKey& key, const ElementPair& check);
 void set_matrix(const edit::Study& study, PairSettings& pair, const std::vector<ElementPair>& ticked);
 [[nodiscard]] Real margin_of(const Cases& cases, const PairSettings& pair);
 
@@ -81,13 +81,6 @@ struct Tried {
     std::optional<Real> share; // the backup's current as part of the primary's: less of it means more infeed between them
 };
 
-/// What a check does in each type of fault.
-using ByFault = std::array<std::optional<Tried>, kPairFaults.size()>;
-struct CheckOutcome {
-    ElementPair check;
-    ByFault normal; // the worst place, with the model as it is
-};
-
 struct PairCaseOutcome {
     int case_id{0};
     ElementPair check;
@@ -100,9 +93,11 @@ struct PairCaseOutcome {
 struct PairOutcome {
     PairKey key;
     std::string problem; // why nothing can be said about the pair
-    std::vector<CheckOutcome> checks;
-    std::vector<PairCaseOutcome> cases; // worst cases of checks that are not ticked are left out
-    bool search_again{false}; // another outage may have become the worst
+    /// The worst cases and the user's own. Worst cases of checks that are not ticked, or of types of fault that are off, are
+    /// left out.
+    std::vector<PairCaseOutcome> cases;
+    bool searched{false};
+    bool search_again{false}; // another outage may have become the worst, or a type of fault was not searched
 };
 [[nodiscard]] std::vector<PairOutcome> evaluate_pairs(
     const edit::Study& study, const std::vector<Pair>& pairs, const std::atomic<bool>* stop = nullptr);
@@ -119,11 +114,12 @@ struct PairOutcome {
 /// No outage at all is one of them.
 struct CheckSearch {
     ElementPair check;
-    std::array<std::vector<Tried>, kPairFaults.size()> tried;
+    ByFault<std::vector<Tried>> tried;
 };
 struct PairSearch {
     PairKey key;
     std::string problem;
+    ByFault<bool> types{}; // those that were searched
     std::vector<CheckSearch> checks;
     std::string signature;
     [[nodiscard]] const CheckSearch* of(const ElementPair& check) const;

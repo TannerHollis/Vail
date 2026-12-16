@@ -1,15 +1,16 @@
+#include "search_common.hpp"
+
+#include <vale/study/coverage.hpp>
 #include <vale/study/pairs.hpp>
 
 #include <vale/core/parallel.hpp>
 #include <vale/edit/relay_edit.hpp>
-#include <vale/io/model_io.hpp>
 #include <vale/protection/coordination.hpp>
 #include <vale/protection/pairs.hpp>
 #include <vale/protection/stepped_event.hpp>
 
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <map>
@@ -40,14 +41,6 @@ int next_id(const std::vector<T>& all) {
     int id = 1;
     for (const auto& e : all) id = std::max(id, e.id + 1);
     return id;
-}
-
-Ref branch_of(const RelayGroup& rg) { return {rg.is_transformer ? Kind::Transformer2W : Kind::Line, rg.branch_id}; }
-
-bool same_outage(std::vector<Ref> a, std::vector<Ref> b) {
-    std::sort(a.begin(), a.end());
-    std::sort(b.begin(), b.end());
-    return a == b;
 }
 
 std::vector<protection::MatrixElement> elements_of(const edit::Study& study, int relay, PairKind kind) {
@@ -236,12 +229,11 @@ void walk(const Testers& testers, const NetworkModel& net, const protection::Fau
     }
 }
 
-/// The worst place for each check of some pairs with the same primary. `extra` also tries what a search should: an open
-/// far breaker and fault resistance.
-Worst worst_places(const Testers& testers, const NetworkModel& net, std::size_t type, const CoordinationSetup* extra) {
+/// The worst place for each check of some pairs with the same primary.
+Worst worst_places(const Testers& testers, const NetworkModel& net, std::size_t type, const CoordinationSetup& setup) {
     Worst worst(testers);
     if (std::none_of(testers.begin(), testers.end(), [type](const Tester* t) { return t->uses(type); })) return worst;
-    const Real r_ohm = extra && to_ground(kPairFaults[type]) ? extra->ground_r_ohm : 0.0;
+    const Real r_ohm = to_ground(kPairFaults[type]) ? setup.ground_r_ohm : 0.0;
     for (const auto& place : testers.front()->places) {
         if (!in_service(net, place.at)) continue;
         if (place.at.kind == Kind::Bus) {
@@ -253,7 +245,7 @@ Worst worst_places(const Testers& testers, const NetworkModel& net, std::size_t 
         }
         walk(testers, net, place, type, 0.0, worst);
         if (r_ohm > 0.0) walk(testers, net, place, type, r_ohm, worst);
-        if (extra && extra->far_end_open && testers.front()->key.kind == PairKind::Time) {
+        if (setup.far_end_open && testers.front()->key.kind == PairKind::Time) {
             FaultSetup f = fault_at(place, 100.0, kPairFaults[type]);
             f.where = place.from_near ? FaultLocationKind::LineEndTo : FaultLocationKind::LineEndFrom;
             test(testers, net, f, type, std::nullopt, worst);
@@ -294,11 +286,6 @@ std::vector<std::vector<std::size_t>> grouped(const std::vector<std::optional<Te
     return out;
 }
 
-bool data_missing(const NetworkModel& net, FaultType type) {
-    const auto issues = edit::check_fault_data(net, to_ground(type));
-    return std::any_of(issues.begin(), issues.end(), [](const auto& i) { return i.blocks_solution; });
-}
-
 /// What can be tested of some pairs. A pair that cannot has no tester, and says why.
 struct Prepared {
     std::vector<std::optional<Tester>> testers;
@@ -328,64 +315,10 @@ Prepared prepare(const edit::Study& study, const std::vector<Pair>& pairs) {
     return p;
 }
 
-std::string hash_of(const std::string& text, std::uint64_t h = 14695981039346656037ull) { // FNV-1a: the same on every computer
-    for (const unsigned char c : text) h = (h ^ c) * 1099511628211ull;
-    char out[17];
-    std::snprintf(out, sizeof out, "%016llx", static_cast<unsigned long long>(h));
-    return out;
-}
-
-/// The network without what only matters for the drawing.
-std::string network_text(const NetworkModel& net) {
-    NetworkModel n = net;
-    for (auto& b : n.buses_mut()) {
-        b.name.clear();
-        b.pos_x = b.pos_y = b.bar_length = 0.0;
-        b.bar_vertical = b.has_position = false;
-        b.v_mag_pu = 1.0;
-        b.v_ang_deg = 0.0;
-    }
-    const auto plain = [](auto& all) {
-        for (auto& e : all) {
-            e.name.clear();
-            e.graphic = {};
-        }
-    };
-    plain(n.lines_mut());
-    plain(n.transformers_2w_mut());
-    plain(n.transformers_3w_mut());
-    plain(n.generators_mut());
-    plain(n.ibrs_mut());
-    plain(n.loads_mut());
-    plain(n.shunts_mut());
-    return io::JsonModelIO::to_json_string(n, {}, {});
-}
-
 std::string signature_with(const edit::Study& study, const PairSettings& pair, const std::string& network) {
     std::string text = network + std::to_string(margin_of(study.cases, pair));
     for (const auto& cell : matrix_of(study, pair)) text += cell.primary + "/" + cell.backup + ";";
-    auto relays = protection::with_remotes(study.relay_groups, {pair.primary_id, pair.backup_id});
-    for (auto& rg : relays) rg.name.clear();
-    return hash_of(text + io::JsonModelIO::to_json_string(NetworkModel(study.network.base_mva(), 60.0), relays, {}));
-}
-
-/// Outages to try for a group: one at a time, and two if that is asked for.
-std::vector<std::vector<Ref>> outage_sets(const edit::Study& study, const PairKey& key) {
-    const auto near = outages_near(study, key, study.cases.coordination.buses_out);
-    std::vector<std::vector<Ref>> sets(1); // nothing out: a search tries more faults than the normal case has
-    for (const Ref& r : near) sets.push_back({r});
-    if (study.cases.coordination.two_out) {
-        for (std::size_t i = 0; i < near.size(); ++i) {
-            for (std::size_t k = i + 1; k < near.size(); ++k) sets.push_back({near[i], near[k]});
-        }
-    }
-    return sets;
-}
-
-NetworkModel with_outages(const NetworkModel& net, const std::vector<Ref>& outages) {
-    Case c;
-    c.outages = outages;
-    return with_conditions(net, c);
+    return hash_of(text + relays_text(study, {pair.primary_id, pair.backup_id}));
 }
 
 std::string verdict_text(PairKind kind, const ElementPair& check, const PairResult& r) {
@@ -410,6 +343,12 @@ auto* find_worst_case(C& cases, int pair_id, const ElementPair& check, FaultType
     const auto it = std::find_if(cases.pair_cases.begin(), cases.pair_cases.end(),
                                  [&](const PairCase& c) { return c.pair_id == pair_id && !c.custom && c.check == check && c.type == type; });
     return it == cases.pair_cases.end() ? nullptr : &*it;
+}
+
+/// Worst cases have one of kPairFaults as their type.
+bool type_is_on(const CoordinationSetup& setup, FaultType type) {
+    const auto it = std::find(kPairFaults.begin(), kPairFaults.end(), type);
+    return it == kPairFaults.end() || setup.fault_types[static_cast<std::size_t>(it - kPairFaults.begin())];
 }
 
 /// The order of checks in lists: by what they compare.
@@ -531,6 +470,10 @@ void rename_element(edit::Study& study, int relay_id, const std::string& from, c
     for (auto& s : cases.pairs) {
         if (!s.searched.empty() && !pair_problem(study, s.key()) && s.searched == signature_of(study, s)) current.push_back(&s);
     }
+    std::vector<CoverageSettings*> covered;
+    for (auto& s : cases.coverage) {
+        if (!s.searched.empty() && s.searched == coverage_signature(study, s.relay_id)) covered.push_back(&s);
+    }
     for (auto& rg : study.relay_groups) {
         if (rg.id == relay_id) edit::rename_element(rg, from, to);
     }
@@ -555,7 +498,13 @@ void rename_element(edit::Study& study, int relay_id, const std::string& from, c
             if (c.accepted) follow(c.accepted->backup_element);
         }
     }
+    for (auto& s : cases.coverage) {
+        for (auto& c : s.worst) {
+            if (s.relay_id == relay_id) follow(c.element);
+        }
+    }
     for (auto* s : current) s->searched = signature_of(study, *s);
+    for (auto* s : covered) s->searched = coverage_signature(study, s->relay_id);
 }
 
 void forget_missing_relays(edit::Study& study) {
@@ -564,6 +513,7 @@ void forget_missing_relays(edit::Study& study) {
         return !find_id(study.relay_groups, s.primary_id) || !find_id(study.relay_groups, s.backup_id);
     });
     std::erase_if(cases.pair_cases, [&cases](const PairCase& c) { return !find_id(cases.pairs, c.pair_id); });
+    std::erase_if(cases.coverage, [&study](const CoverageSettings& s) { return !find_id(study.relay_groups, s.relay_id); });
 }
 
 std::vector<ElementPair> matrix_of(const edit::Study& study, const PairSettings& pair) {
@@ -619,12 +569,12 @@ std::string check_name(const edit::Study& study, const PairKey& key, const Eleme
     return "Own check, " + name(check.primary) + " / " + name(check.backup);
 }
 
-std::array<bool, kPairFaults.size()> faults_of(const edit::Study& study, const PairKey& key, const ElementPair& check) {
+ByFault<bool> faults_of(const edit::Study& study, const PairKey& key, const ElementPair& check) {
     const auto rows = elements_of(study, key.primary_id, key.kind), columns = elements_of(study, key.backup_id, key.kind);
     const auto *p = element_in(rows, check.primary), *b = element_in(columns, check.backup);
-    std::array<bool, kPairFaults.size()> out{};
+    ByFault<bool> out{};
     for (std::size_t i = 0; i < out.size(); ++i) {
-        out[i] = protection::tested_with(p ? p->sees : protection::Sees::Everything, b ? b->sees : protection::Sees::Everything, kPairFaults[i]);
+        out[i] = study.cases.coordination.fault_types[i] && protection::tested_with(p ? p->sees : protection::Sees::Everything, b ? b->sees : protection::Sees::Everything, kPairFaults[i]);
     }
     return out;
 }
@@ -641,29 +591,10 @@ std::vector<PairOutcome> evaluate_pairs(const edit::Study& study, const std::vec
         out[i].key = pairs[i].key();
         out[i].problem = ready.problems[i];
         const auto& s = pairs[i].settings;
-        out[i].search_again = !s.searched.empty() && s.searched != signature_with(study, s, network);
-    }
-
-    const auto groups = grouped(ready.testers);
-    std::vector<std::vector<ByFault>> normal(pairs.size()); // by pair and check; each job has its own types
-    for (std::size_t i = 0; i < pairs.size(); ++i) normal[i].resize(ready.testers[i] ? ready.testers[i]->checks.size() : 0);
-    in_parallel(groups.size() * kPairFaults.size(), [&](std::size_t job) {
-        const std::size_t type = job % kPairFaults.size();
-        if (stopped() || !ready.solvable[type]) return;
-        const auto& members = groups[job / kPairFaults.size()];
-        Testers testers;
-        for (const std::size_t i : members) testers.push_back(&*ready.testers[i]);
-        auto worst = worst_places(testers, study.network, type, nullptr);
-        for (std::size_t k = 0; k < members.size(); ++k) {
-            for (std::size_t c = 0; c < testers[k]->checks.size() && !stopped(); ++c) {
-                auto& found = worst.of[k][c];
-                if (found) refine(*testers[k], c, study.network, type, *found);
-                normal[members[k]][c][type] = std::move(found);
-            }
-        }
-    });
-    for (std::size_t i = 0; i < pairs.size(); ++i) {
-        for (std::size_t c = 0; c < normal[i].size(); ++c) out[i].checks.push_back({ready.testers[i]->checks[c], std::move(normal[i][c])});
+        out[i].searched = !s.searched.empty();
+        bool missing = false;
+        for (std::size_t type = 0; type < kPairFaults.size(); ++type) missing |= study.cases.coordination.fault_types[type] && !s.searched_types[type];
+        out[i].search_again = out[i].searched && (missing || s.searched != signature_with(study, s, network));
     }
 
     struct Job {
@@ -676,6 +607,7 @@ std::vector<PairOutcome> evaluate_pairs(const edit::Study& study, const std::vec
         for (const auto& c : study.cases.pair_cases) {
             if (pairs[i].settings.id == 0 || c.pair_id != pairs[i].settings.id) continue;
             const auto& t = ready.testers[i];
+            if (!c.custom && !type_is_on(study.cases.coordination, c.type)) continue;
             if (!c.custom && t && std::find(t->checks.begin(), t->checks.end(), c.check) == t->checks.end()) continue;
             jobs.push_back({i, &c, {c.id, c.check, {}, {}, {}, {}}});
         }
@@ -718,32 +650,7 @@ std::vector<Ref> outages_near(const edit::Study& study, const PairKey& key, int 
     const auto* backup = find_id(study.relay_groups, key.backup_id);
     const auto at = primary ? protection::terminal_of(net, *primary) : std::nullopt;
     if (!at || !backup) return {};
-    struct Branch {
-        Ref ref;
-        std::vector<int> buses;
-    };
-    std::vector<Branch> branches;
-    for (const auto& l : net.lines()) if (l.in_service) branches.push_back({{Kind::Line, l.id}, {l.bus_from, l.bus_to}});
-    for (const auto& x : net.transformers_2w()) if (x.in_service) branches.push_back({{Kind::Transformer2W, x.id}, {x.bus_primary, x.bus_secondary}});
-    for (const auto& x : net.transformers_3w()) if (x.in_service) branches.push_back({{Kind::Transformer3W, x.id}, {x.bus_primary, x.bus_secondary, x.bus_tertiary}});
-
-    std::set<int> near{at->bus, at->remote_bus};
-    const auto touches = [&near](const std::vector<int>& buses) { return std::any_of(buses.begin(), buses.end(), [&near](int b) { return near.contains(b); }); };
-    for (int step = 0; step < buses_out; ++step) {
-        std::set<int> wider = near;
-        for (const auto& b : branches) {
-            if (touches(b.buses)) wider.insert(b.buses.begin(), b.buses.end());
-        }
-        if (wider.size() == near.size()) break;
-        near = std::move(wider);
-    }
-    std::vector<Ref> out;
-    for (const auto& b : branches) {
-        if (touches(b.buses) && b.ref != branch_of(*primary) && b.ref != branch_of(*backup)) out.push_back(b.ref);
-    }
-    for (const auto& g : net.generators()) if (g.in_service && near.contains(g.bus_id)) out.push_back({Kind::Generator, g.id});
-    for (const auto& i : net.ibrs()) if (i.in_service && near.contains(i.bus_id)) out.push_back({Kind::Inverter, i.id});
-    return out;
+    return equipment_near(net, {at->bus, at->remote_bus}, {branch_of(*primary), branch_of(*backup)}, buses_out);
 }
 
 int states_to_try(const edit::Study& study, const std::vector<Pair>& pairs) {
@@ -753,7 +660,7 @@ int states_to_try(const edit::Study& study, const std::vector<Pair>& pairs) {
         groups[{p.settings.primary_id, p.settings.kind}].insert(near.begin(), near.end());
     }
     std::size_t states = 0;
-    for (const auto& [_, near] : groups) states += 1 + near.size() + (study.cases.coordination.two_out && !near.empty() ? near.size() * (near.size() - 1) / 2 : 0);
+    for (const auto& [_, near] : groups) states += count_sets(near.size(), study.cases.coordination.two_out);
     return static_cast<int>(std::min<std::size_t>(states, 2'000'000'000));
 }
 
@@ -767,6 +674,7 @@ std::vector<PairSearch> find_worst(const edit::Study& study, const std::vector<P
         out[i].key = pairs[i].key();
         out[i].problem = ready.problems[i];
         out[i].signature = signature_with(study, pairs[i].settings, network);
+        out[i].types = study.cases.coordination.fault_types;
     }
 
     struct Job {
@@ -778,7 +686,7 @@ std::vector<PairSearch> find_worst(const edit::Study& study, const std::vector<P
         // Each pair leaves out its own backup's branch, so the same set can serve only some of them.
         std::map<std::vector<Ref>, std::vector<std::size_t>> sets;
         for (const std::size_t i : members) {
-            for (auto& set : outage_sets(study, out[i].key)) sets[std::move(set)].push_back(i);
+            for (auto& set : outage_sets(outages_near(study, out[i].key, study.cases.coordination.buses_out), study.cases.coordination.two_out)) sets[std::move(set)].push_back(i);
         }
         for (auto& [set, who] : sets) jobs.push_back({std::move(who), set});
     }
@@ -797,7 +705,7 @@ std::vector<PairSearch> find_worst(const edit::Study& study, const std::vector<P
         Testers testers;
         for (const std::size_t i : job.members) testers.push_back(&*ready.testers[i]);
         for (std::size_t type = 0; type < kPairFaults.size() && !p.stop; ++type) {
-            found[j].push_back(ready.solvable[type] ? worst_places(testers, net, type, &study.cases.coordination) : Worst(testers));
+            found[j].push_back(ready.solvable[type] ? worst_places(testers, net, type, study.cases.coordination) : Worst(testers));
         }
         ++p.done;
     });
@@ -862,11 +770,15 @@ const RuledOut* ruled_out(const PairSettings& pair, const std::vector<Ref>& outa
 void store_worst(edit::Study& study, const PairSearch& search) {
     if (!search.problem.empty()) return;
     PairSettings& pair = settings_for(study.cases, search.key);
+    for (std::size_t type = 0; type < kPairFaults.size(); ++type) {
+        pair.searched_types[type] = search.types[type] || (pair.searched_types[type] && pair.searched == search.signature);
+    }
     pair.searched = search.signature;
     auto& cases = study.cases.pair_cases;
     std::erase_if(cases, [&](const PairCase& c) { return c.pair_id == pair.id && !c.custom && !c.fixed && !search.of(c.check); }); // not ticked any more
     for (const auto& [check, tried] : search.checks) {
         for (std::size_t type = 0; type < kPairFaults.size(); ++type) {
+            if (!search.types[type]) continue; // what was found before stays
             PairCase* kept = find_worst_case(study.cases, pair.id, check, kPairFaults[type]);
             if (kept && kept->fixed) continue;
             const auto worst = std::find_if(tried[type].begin(), tried[type].end(), [&pair](const Tried& t) { return !ruled_out(pair, t.outages); });

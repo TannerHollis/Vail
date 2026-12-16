@@ -8,11 +8,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Iterable, Iterator, Literal
 
-from . import _core, equipment
+from . import _core, _pairs, equipment
 from ._base import CHANGEABLE, USUAL_PHASES, CaseBase, Changes, Collection, Equipment, FaultType, LinePoint, Method
 from ._core import StudyError
 from ._pairs import Pairs
-from .results import (Asked, BranchFault, BranchFlow, BusFault, BusFlow, Coordination, ElementFault, Fault, FaultPoint, Phasors, PowerFlow,
+from .results import (Asked, BranchFault, BranchFlow, BusFault, BusFlow, Coordination, Coverage, ElementFault, Fault, FaultPoint, Phasors, PowerFlow,
                       RelayFault, Results, SourceFault, StudyFlowResult, StudyResults, Sweep)
 
 # The numbers are the C++ enum values.
@@ -347,10 +347,18 @@ class Study:
 
     # --- Relays ---
 
-    def check_coordination(self) -> Coordination:
-        """Check every coordination pair that is on: in the base model, in its worst cases and in your own.
+    def coverage(self, relays: equipment.Relay | Iterable[equipment.Relay] | None = None) -> Coverage:
+        """How far the elements of some relays see, or of all. See relay.coverage()."""
+        return _pairs.coverage(self, _pairs.relay_numbers(self, relays))
 
-        The same as study.pairs.results(). study.pairs also finds the worst cases, and lets you choose what is checked.
+    def find_coverage(self, relays: equipment.Relay | Iterable[equipment.Relay] | None = None) -> Coverage:
+        """Try nearby outages for how far some relays see, or all, on all processor cores. See relay.find_coverage()."""
+        return _pairs.find_coverage(self, _pairs.relay_numbers(self, relays))
+
+    def check_coordination(self) -> Coordination:
+        """Check every coordination pair that is on, in its worst cases and in your own.
+
+        The same as study.pairs.results(). Run study.pairs.find_worst() first. study.pairs also lets you choose what is checked.
         """
         return self.pairs.results()
 

@@ -17,7 +17,7 @@ from .table import Table
 if TYPE_CHECKING:
     from ._study import Study
     from ._pairs import Pair
-    from .equipment import Bus, Contingency, PairCase
+    from .equipment import Bus, Contingency, Line, PairCase, Relay
 
 R = TypeVar("R")
 _A = cmath.rect(1.0, math.radians(120.0))
@@ -574,7 +574,7 @@ class PairResult:
     check: tuple[str, str]
     """The check, as in Pair.matrix."""
     case: PairCase | None
-    """The case it is of, or None for a fault in the base model and for outages that were only tried."""
+    """The case it is of, or None for an outage that find_worst() tried."""
     at: Bus | LinePoint
     """Where the fault is. Without a case, it is the worst place along the primary's line."""
     type: str
@@ -643,7 +643,7 @@ class Coordination:
     def __init__(self, results: list[PairResult], search_again: list[Pair], unchecked: dict[Pair, str]) -> None:
         self.results = results
         self.search_again = search_again
-        """Pairs whose worst cases may not be the worst any more, because something changed since find_worst()."""
+        """Pairs to run find_worst() for: never searched, or something changed since."""
         self.unchecked = unchecked
         """Pairs that could not be checked, and why. They have no results."""
 
@@ -675,9 +675,103 @@ class Coordination:
                       for r in self.results))
 
     def __repr__(self) -> str:
-        again = f", {len(self.search_again)} pairs to search again" if self.search_again else ""
+        again = f", {len(self.search_again)} pairs to search" if self.search_again else ""
         unchecked = f", {len(self.unchecked)} pairs not checked" if self.unchecked else ""
         return f"<Coordination: {len(self)} checks, {len(self.problems)} problems{unchecked}{again}>"
+
+
+# --- Coverage ---
+
+
+@dataclass(frozen=True, repr=False)
+class CoverageResult:
+    """How far one element of a relay sees along one line."""
+
+    relay: Relay
+    element: str
+    """Name of the zone or overcurrent element."""
+    instantaneous: bool
+    """True for the instantaneous part of an overcurrent element."""
+    line: Line
+    """The line it looks along."""
+    own: bool
+    """True for the line that the relay protects, False for one that leaves its far end."""
+    percent: float
+    """How far it sees along the line, percent from the end towards the relay."""
+    result: Literal["good", "does not cover its line", "sees nothing", "reaches past its line", "sees all of the next line"]
+    """What that means. "reaches past its line" is for zone 1 and others without a delay."""
+    good: bool
+    """False when this needs attention. An overcurrent element need not cover its line, so that is good too."""
+    type: str
+    """The type of fault that gives this reach, with its phases."""
+    at: LinePoint
+    """Where the reach ends."""
+    outages: tuple[Equipment, ...]
+    """Equipment out of service."""
+
+    def fault(self) -> Fault:
+        """Solve the fault where the reach ends, to look at it or show it on the diagram."""
+        return self.relay.study.fault(self.at, self.type, outages=self.outages)  # type: ignore[arg-type]
+
+    def __repr__(self) -> str:
+        out = f", {', '.join(map(str, self.outages))} out" if self.outages else ""
+        return f"<CoverageResult {self.relay} {self.element}{' instantaneous' if self.instantaneous else ''}: {self.percent:.0f}% of {self.line}{out}, {self.result}>"
+
+
+@dataclass(frozen=True)
+class LoadResult:
+    """How close the maximum load of a line comes to an element."""
+
+    relay: Relay
+    element: str
+    """Name of the zone or overcurrent element."""
+    percent: float | None
+    """The load that it picks up at, percent of the maximum load. None if load never gets near it."""
+    max_load_amps: float
+    """The maximum load, primary amperes."""
+    good: bool
+    """False when it picks up at the maximum load or less."""
+
+
+class Coverage:
+    """How far relays see: a result for each element and line."""
+
+    def __init__(self, results: list[CoverageResult], load: list[LoadResult], search_again: list[Relay], unchecked: dict[Relay, str]) -> None:
+        self.results = results
+        self.load = load
+        """How close the maximum load comes, for lines that have one."""
+        self.search_again = search_again
+        """Relays to run find_coverage() for: never searched, or something changed since."""
+        self.unchecked = unchecked
+        """Relays that could not be checked, and why. They have no results."""
+
+    @property
+    def problems(self) -> list[CoverageResult | LoadResult]:
+        """Those that need attention."""
+        return [r for r in (*self.results, *self.load) if not r.good]
+
+    def __len__(self) -> int:
+        return len(self.results)
+
+    def __iter__(self) -> Iterator[CoverageResult]:
+        return iter(self.results)
+
+    def __getitem__(self, i: int) -> CoverageResult:
+        return self.results[i]
+
+    def table(self) -> Table:
+        """One row per relay, element and line."""
+        return Table(("relay", "element", "instantaneous", "line", "own", "percent", "result", "good", "type", "outages"),
+                     ((str(r.relay), r.element, r.instantaneous, str(r.line), r.own, r.percent, r.result, r.good, r.type, ", ".join(map(str, r.outages))) for r in self.results))
+
+    def load_table(self) -> Table:
+        """One row per relay and element that measures phases and trips."""
+        return Table(("relay", "element", "percent", "max_load_amps", "good"), ((str(r.relay), r.element, r.percent, r.max_load_amps, r.good) for r in self.load))
+
+    def __repr__(self) -> str:
+        again = f", {len(self.search_again)} relays to search" if self.search_again else ""
+        unchecked = f", {len(self.unchecked)} relays not checked" if self.unchecked else ""
+        return f"<Coverage: {len(self)} results, {len(self.problems)} problems{unchecked}{again}>"
 
 
 # --- Studies ---

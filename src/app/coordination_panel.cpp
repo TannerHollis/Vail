@@ -3,6 +3,7 @@
 #include "form_kit.hpp"
 
 #include <vale/core/units.hpp>
+#include <vale/study/coverage.hpp>
 
 #include <QApplication>
 #include <QClipboard>
@@ -280,8 +281,18 @@ bool CoordinationPanel::has_zone(const Check& c) const {
 }
 
 void CoordinationPanel::show_check(const study::PairKey& key, const study::ElementPair& check, bool to_ground) {
-    check_ = Check{key, check};
-    both_ = has_zone(*check_);
+    if (key.backup_id == 0) { // one relay by itself
+        check_.reset();
+        both_ = false;
+        for (const Part part : {Part::Zone, Part::Overcurrent}) {
+            if (const RelayRef ref{key.primary_id, part, check.primary}; exists(ref)) selected_ = ref;
+        }
+        if (check.primary == protection::kAnyElement && relay(key.primary_id)) selected_ = {key.primary_id, Part::Relay, {}};
+    } else {
+        check_ = Check{key, check};
+        both_ = has_zone(*check_);
+    }
+    const bool zone = both_ || (!check_ && selected_ && selected_->part == Part::Zone);
     std::vector<RelayRef> curves;
     for (const auto& [id, element] : {std::pair{key.primary_id, check.primary}, {key.backup_id, check.backup}}) {
         const RelayGroup* rg = relay(id);
@@ -294,7 +305,7 @@ void CoordinationPanel::show_check(const study::PairKey& key, const study::Eleme
     }
     const int page = tabs_->currentIndex(); // a table stays open while one goes through the checks
     show_curves(curves);
-    tabs_->setCurrentIndex(page == kFault ? page : both_ && curves.empty() ? static_cast<int>(kReach) : static_cast<int>(kCurves));
+    tabs_->setCurrentIndex(page == kFault ? page : zone && curves.empty() ? static_cast<int>(kReach) : static_cast<int>(kCurves));
     curves_->fit();
     update_reach();
     reach_->fit();
@@ -631,6 +642,8 @@ void CoordinationPanel::update_reach() {
         c.empty = tr("%1 has no distance zones to show.").arg(c.title);
         if (const auto line = rg->is_transformer ? std::nullopt : branch_ohms(*rg)) c.lines.push_back({{0.0, 0.0}, *line, tr("line end")});
         add_zones(c, *rg, {}, {0.0, 0.0}, 1.0, 0, note);
+        const auto* line = rg->is_transformer ? nullptr : find_number(net().lines(), rg->branch_id);
+        if (const auto ohms = line && study_->cases.coordination.check_load ? study::max_load_ohms(net(), *line) : std::nullopt) c.load = {*ohms, line->max_load_angle_deg};
         if (has_fault_ && note.isEmpty()) note << tr("No zone of %1 operates for this fault.").arg(c.title.toHtmlEscaped());
     } else {
         c.empty = tr("There are no relays in this study.");

@@ -758,11 +758,12 @@ private slots:
         QVERIFY(list->rowCount() > 1);
         QTRY_VERIFY(!list->item(0, 1)->text().isEmpty() && list->item(0, 1)->text() != "...");
 
-        // Opening one shows the fault with the shortest margin and the curves of both.
+        // Before a search there is no result. Opening one shows the curves of both.
+        QCOMPARE(list->item(0, 1)->text(), QString("not searched"));
         list->selectRow(0);
         const auto key = *w.relays->selected_pair();
         emit w.relays->pair_chosen(key);
-        QVERIFY(w.scene->fault());
+        QVERIFY(!w.scene->fault());
         for (const Curve& c : w.window.coordination_window().findChild<CurvePlot*>()->curves()) QVERIFY(c.ref.relay == key.primary_id || c.ref.relay == key.backup_id);
         QCOMPARE(w.window.document().undo_stack().count(), 0); // looking changes nothing
 
@@ -905,6 +906,74 @@ private slots:
         MainWindow again;
         again.flow_window().present();
         QCOMPARE(again.flow_window().geometry(), place);
+    }
+
+    /// How far one relay sees by itself, and how close load comes to it.
+    void relay_coverage() {
+        Pairs w;
+        Study loaded = w.study();
+        loaded.network.lines_mut()[0].max_load_mva = 1e5; // far more than anything lets through
+        w.window.document().commit("Load", loaded, Document::Change::Network);
+        w.panel->show_relay(1);
+        const auto& rg = w.study().relay_groups[0];
+        const auto elements = study::covering_elements(rg);
+        const auto lines = study::covered_lines(w.study(), 1);
+        QVERIFY(elements.size() > 1 && lines.size() > 1);
+        const auto key = PairCasesPanel::alone(1);
+        const PairCasesPanel::Row row{What::Line, key, {elements[0].id, {}}, 0, 0, lines[1].line};
+        auto* tree = w.panel->findChild<QTreeWidget*>();
+        auto* table = w.panel->findChild<QTableWidget*>();
+        w.panel->select(row);
+        QCOMPARE(w.panel->selected()->line, row.line);
+        QTRY_COMPARE(tree->currentItem()->text(1), QString("not searched"));
+        QVERIFY(!w.scene->fault());
+
+        emit w.panel->find_requested({}, {1});
+        QTRY_VERIFY_WITH_TIMEOUT(!w.cases().coverage.empty(), 20000);
+        QTRY_VERIFY(tree->currentItem()->text(1).endsWith("%"));
+        QVERIFY(table->rowCount() > 1 && w.button("Use as Worst") && !w.button("Use as Worst")->isVisibleTo(w.panel));
+        // The fault where the reach ends is on the diagram, with those conditions. The study is as it was.
+        const auto now = study::evaluate_coverage(w.study(), {1}).front();
+        const auto own = std::find_if(now.rows.begin(), now.rows.end(), [&](const auto& r) { return r.line.own && r.element == elements[0].id; });
+        w.panel->select({What::Line, key, row.check, 0, 0, lines[0].line});
+        QVERIFY(w.scene->fault());
+        QCOMPARE(w.window.findChild<FaultPanel*>()->fault().percent, own->worst->fault.percent);
+        QCOMPARE(w.window.findChild<FaultPanel*>()->fault().outages, own->worst->outages);
+
+        // An element opens on the line that needs a look the most, and the details say with what out.
+        for (const auto& r : now.rows) {
+            if (r.high_set || !r.worst || r.worst->outages.empty()) continue;
+            w.panel->select({What::Line, key, {r.element, {}}, 0, 0, r.line.line});
+            QVERIFY(tree->currentItem()->toolTip(0).contains("ut of service: "));
+            QCOMPARE(w.window.findChild<FaultPanel*>()->fault().outages, r.worst->outages);
+        }
+        w.panel->select({What::Line, key, row.check, 0, 0, lines[0].line});
+
+        // Rule one out and bring it back.
+        int at = 0;
+        while (at < table->rowCount() && table->item(at, 0)->text() == "Nothing") ++at;
+        table->selectRow(at);
+        QTimer::singleShot(0, &w.window, [] { qobject_cast<QInputDialog*>(QApplication::activeModalWidget())->accept(); });
+        w.button("Rule Out...")->click();
+        QCOMPARE(w.cases().coverage[0].ruled_out.size(), std::size_t(1));
+        QVERIFY(!study::evaluate_coverage(w.study(), {1}).front().search_again);
+        QVERIFY(w.cases().pairs.empty()); // it says nothing about pairs
+        w.window.document().undo_stack().undo();
+        QVERIFY(w.cases().coverage[0].ruled_out.empty());
+
+        // Load reaches every phase element. Switched off it is gone from the list.
+        const auto shows_load = [&] {
+            for (QTreeWidgetItemIterator it(tree); *it; ++it) {
+                if ((*it)->text(0) == "Maximum load") return (*it)->childCount() > 0 && !(*it)->text(1).isEmpty();
+            }
+            return false;
+        };
+        QTRY_VERIFY(shows_load());
+        w.panel->select({What::LoadElement, key, {elements[0].id, "load"}});
+        QVERIFY(w.window.coordination_window().findChild<ReachPlot*>()->contents().load);
+        w.panel->findChild<QCheckBox*>("check_load")->click();
+        QTRY_VERIFY(!shows_load());
+        QVERIFY(!w.window.coordination_window().findChild<ReachPlot*>()->contents().load);
     }
 
     void trip_matrix() {
@@ -2010,6 +2079,31 @@ private slots:
         // Search, then take another outage than the worst one found.
         emit w.panel->find_requested({key});
         QTRY_VERIFY_WITH_TIMEOUT(!w.cases().pair_cases.empty(), 20000);
+
+        // Each check has one row for a type of fault. A type that is turned off has none, and comes back as it was.
+        const auto has_row = [&](std::size_t type) {
+            const PairCasesPanel::Row row{What::Worst, key, protection::kWholeRelay, type, 0};
+            w.panel->select({What::Check, key, protection::kWholeRelay});
+            w.panel->select(row);
+            return *w.panel->selected() == row;
+        };
+        const auto stored = w.cases().pair_cases;
+        auto* ground = w.panel->findChild<QCheckBox*>("fault_type_2LG");
+        QVERIFY(has_row(2) && ground->isChecked());
+        auto* tree = w.panel->findChild<QTreeWidget*>();
+        QCOMPARE(tree->currentItem()->text(0), QString("2LG"));
+        QCOMPARE(tree->currentItem()->parent()->childCount(), 4);
+        ground->click();
+        QVERIFY(!w.cases().coordination.fault_types[2] && !has_row(2) && has_row(3));
+        QVERIFY(w.cases().pair_cases == stored);
+        ground->click();
+        QVERIFY(has_row(2));
+        QTRY_VERIFY(tree->currentItem()->text(1) != "search again" && !tree->currentItem()->text(1).isEmpty());
+        for (const char* name : {"3LG", "LL", "2LG"}) w.panel->findChild<QCheckBox*>(QString("fault_type_") + name)->click();
+        QVERIFY(!w.panel->findChild<QCheckBox*>("fault_type_1LG")->isEnabled()); // one has to stay
+        for (int i = 0; i < 3; ++i) w.window.document().undo_stack().undo();
+        QVERIFY(w.panel->findChild<QCheckBox*>("fault_type_1LG")->isEnabled());
+
         const auto found = w.cases().pair_cases.front();
         std::size_t type = 0;
         while (study::kPairFaults[type] != found.type) ++type;

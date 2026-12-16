@@ -44,9 +44,11 @@ set(VALE_CORE_SOURCES
     src/edit/study_edit.cpp
     src/edit/relay_edit.cpp
     src/study/building.cpp
+    src/study/coverage.cpp
     src/study/pairs.cpp
     src/study/results.cpp
     src/study/run.cpp
+    src/study/search_common.cpp
 )
 
 add_library(vale_core STATIC ${VALE_CORE_SOURCES})

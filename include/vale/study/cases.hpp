@@ -6,6 +6,7 @@
 #include <vale/protection/pairs.hpp>
 #include <vale/shortcircuit/short_circuit_solver.hpp>
 
+#include <array>
 #include <optional>
 #include <string>
 #include <vector>
@@ -134,6 +135,10 @@ struct RuledOut {
     bool operator==(const RuledOut&) const = default;
 };
 
+/// Something for each type of fault that pairs are checked with: 3LG, LL, 2LG and 1LG. See kPairFaults.
+template <class T>
+using ByFault = std::array<T, 4>;
+
 /// What the user decided about a pair of relays. Pairs without any decision are not stored: see study/pairs.hpp.
 struct PairSettings {
     int id{0};
@@ -146,6 +151,7 @@ struct PairSettings {
     std::vector<MatrixChange> matrix;
     std::vector<RuledOut> ruled_out;
     std::string searched; // what the worst cases were found for; empty if never
+    ByFault<bool> searched_types{true, true, true, true}; // the types of fault in that search
     std::string notes;
     bool operator==(const PairSettings&) const = default;
     [[nodiscard]] protection::PairKey key() const { return {primary_id, backup_id, kind}; }
@@ -162,13 +168,33 @@ struct PairCase : Case, FaultSetup {
     bool operator==(const PairCase&) const = default;
 };
 
-/// For all pairs.
+/// The outage with which an element covers the least of its own line, or reaches the farthest into another one.
+struct CoverageCase {
+    std::string element;
+    bool high_set{false}; // the instantaneous part of an overcurrent element
+    Ref line;
+    std::vector<Ref> outages;
+    bool operator==(const CoverageCase&) const = default;
+};
+
+/// What was found and decided about how far one relay sees. See study/coverage.hpp.
+struct CoverageSettings {
+    int relay_id{0};
+    std::vector<RuledOut> ruled_out;
+    std::string searched; // what the worst ones were found for; empty if never
+    std::vector<CoverageCase> worst;
+    bool operator==(const CoverageSettings&) const = default;
+};
+
+/// For all pairs, and for how far relays see.
 struct CoordinationSetup {
     Real min_margin_sec{0.3};
     int buses_out{1};    // how far from a pair the search takes equipment out
     bool two_out{false}; // also two at a time
     bool far_end_open{true}; // also with the line's far breaker already open
     Real ground_r_ohm{0.0};  // also with this much resistance in faults to ground
+    bool check_load{true};   // whether elements stay clear of the maximum load, for lines that have one
+    ByFault<bool> fault_types{true, true, true, true}; // those that are off are neither searched nor reported
     bool operator==(const CoordinationSetup&) const = default;
 };
 
@@ -180,6 +206,7 @@ struct Cases {
     CoordinationSetup coordination;
     std::vector<PairSettings> pairs;
     std::vector<PairCase> pair_cases;
+    std::vector<CoverageSettings> coverage;
     bool operator==(const Cases&) const = default;
 };
 

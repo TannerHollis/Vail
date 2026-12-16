@@ -32,11 +32,16 @@ public:
         Complex from, to;
         QString end; // what is written there
     };
+    struct Load {
+        Real ohms{0.0}; // at the most load. Less load lies farther out
+        Real angle_deg{0.0};
+    };
     struct Contents {
         QString title;
         std::vector<Zone> zones;
         std::vector<Line> lines; // one after the other, as seen from the relay
         std::vector<Loop> loops;
+        std::optional<Load> load; // zones should stay out of it
         QString empty; // shown when there are no zones
     };
 

@@ -512,7 +512,7 @@ void RelaysPanel::fill_pairs() {
         const auto r = std::find_if(results_.pairs.begin(), results_.pairs.end(), [&key](const auto& o) { return o.key == key; });
         std::optional<Verdict> v;
         if (r != results_.pairs.end() && p.on()) {
-            v = verdict_of(*r, !p.settings.searched.empty());
+            v = verdict_of(*r);
             problems += v->level == Verdict::Level::Problem;
         }
         auto* on = new QTableWidgetItem(pair_name(*study_, key));

@@ -109,11 +109,15 @@ StudyResults evaluate(const edit::Study& study, const Scope& scope, const std::a
     const auto wanted = [](int only, int id) { return only == 0 || only == id; };
     const auto all = scope.contingency ? std::vector<Pair>() : pairs_of(study);
     std::set<PairKey> keys;
+    std::set<int> relays;
     for (const CaseStudy& in : study.cases.studies) {
         if (!wanted(scope.study, in.id)) continue;
         if (in.type == StudyType::Coordination) {
             for (const auto& at : pairs_in(study, in, all)) {
                 for (const auto& p : at.pairs) keys.insert(p.key());
+            }
+            for (const auto& at : in.terminals) {
+                for (const int id : relays_at(study, at)) relays.insert(id);
             }
             continue;
         }
@@ -136,6 +140,10 @@ StudyResults evaluate(const edit::Study& study, const Scope& scope, const std::a
         if (keys.contains(p.key()) || (p.on() && cases) || relay) pairs.push_back(p);
     }
     out.pairs = evaluate_pairs(study, pairs, stop);
+    for (const int id : scope.relays) {
+        if (find_id(study.relay_groups, id)) relays.insert(id);
+    }
+    if (!scope.contingency) out.coverage = evaluate_coverage(study, {relays.begin(), relays.end()}, stop);
     return out;
 }
 

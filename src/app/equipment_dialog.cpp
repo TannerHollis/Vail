@@ -445,6 +445,14 @@ void EquipmentDialog::build_line(TransmissionLine& line) {
     form_section(f, tr("Ratings"));
     columns(f, {tr("Normal"), tr("Emergency"), tr("Short-time")});
     numbers(f, tr("Rating"), {{tr("normal"), &line.rate_a_mva, "MVA"}, {tr("emergency"), &line.rate_b_mva, "MVA"}, {tr("short-time"), &line.rate_c_mva, "MVA"}});
+    form_section(f, tr("Maximum load"));
+    columns(f, {tr("Load"), tr("Angle up to"), tr("Voltage down to")});
+    numbers(f, tr("Relays let through"), {{{}, &line.max_load_mva, "MVA"}, {tr("angle"), &line.max_load_angle_deg, "°"}, {tr("voltage"), &line.max_load_v_pu, "pu"}}, tr("Maximum load"));
+    checks_.push_back([&line]() -> QString {
+        if (line.max_load_mva < 0.0) return tr("The maximum load cannot be negative.");
+        if (line.max_load_angle_deg < 0.0 || line.max_load_angle_deg > 89.0) return tr("The angle of the maximum load must be between 0 and 89 degrees.");
+        return line.max_load_v_pu > 0.0 ? QString() : tr("The voltage at the maximum load must be above 0.");
+    });
     form_section(f, tr("Closed breaker poles"));
     const EquipmentSketch::End from = end_at(line.bus_from);
     const EquipmentSketch::End to = end_at(line.bus_to);
