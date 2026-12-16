@@ -287,8 +287,8 @@ def _branch_amps(branch: Any, kv: float, fault: Fault | None) -> float | None:
                for amps in (end.a, end.b, end.c))
 
 
-def reach(relay: Any, fault: Fault | None) -> Any:
-    zones = [(z, z.outline()) for z in relay.zones if z.enabled]
+def reach(relay: Any, fault: Fault | None, blinders: bool = False) -> Any:
+    zones = [(z, z.outline(whole=blinders)) for z in relay.zones if z.enabled]
     zones = [(z, outline) for z, outline in zones if outline]
     if not zones:
         raise StudyError(f"{relay} has no distance zones with a reach.")
@@ -300,6 +300,12 @@ def reach(relay: Any, fault: Fault | None) -> Any:
             # Phase and ground zones often have the same shape, so one shows through the gaps of the other.
             ax.plot([p.real for p in closed], [p.imag for p in closed], color=color, linestyle=(0, (4, 3)) if z.loop_type == "ground" else "-",
                     label=f"{z.name}, {z.delay_sec:g} s", zorder=4 if z.loop_type == "ground" else 3)
+            limits = z.load_limits() if blinders else []
+            if limits:
+                trips = z.outline()
+                ax.fill([p.real for p in trips], [p.imag for p in trips], color=color, alpha=0.12, linewidth=0)
+            for line in limits:  # as an artist, because they go on without end and should not stretch the axes
+                ax.add_artist(plt.Line2D([p.real for p in line], [p.imag for p in line], color=color, linewidth=1.1, linestyle="-."))
         branch = relay.branch
         if branch.kind == "line":
             end = complex(branch.r1_pu, branch.x1_pu) * relay.bus.base_kv ** 2 / relay.study.base_mva

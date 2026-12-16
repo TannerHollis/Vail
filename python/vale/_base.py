@@ -629,11 +629,13 @@ class RelayBase(Equipment):
         self.study._core.rule_out_coverage(self.id, self.study._refs(outages), None)
         self.study._changed()
 
-    def plot_reach(self, fault: Fault | None = None) -> Any:
-        """Plot its distance zones on the R-X plane in primary ohms, with what it sees of a fault. Returns the matplotlib axes."""
+    def plot_reach(self, fault: Fault | None = None, *, blinders: bool = False) -> Any:
+        """Plot its distance zones on the R-X plane in primary ohms, with what it sees of a fault. Returns the matplotlib axes.
+
+        With blinders, zones that are blocked for load are drawn whole, with their blinders or load area."""
         from . import _plots
 
-        return _plots.reach(self, fault)
+        return _plots.reach(self, fault, blinders)
 
     @classmethod
     def _stored(cls, study: Study, name: str, value: Any) -> dict[str, Any]:
@@ -821,9 +823,13 @@ def overcurrent_elements(study: Any, items: Any) -> list[Any]:
 class DistanceZoneBase(RelayElement):
     __slots__ = ()
 
-    def outline(self) -> list[complex]:
-        """Corners of the zone on the R-X plane, in primary ohms."""
-        return self.relay.study._core.zone_outline(self.relay.id, self._name)
+    def outline(self, *, whole: bool = False) -> list[complex]:
+        """Corners of the zone on the R-X plane, in primary ohms. Without what is blocked for load, unless you ask for the whole zone."""
+        return self.relay.study._core.zone_outline(self.relay.id, self._name, whole)
+
+    def load_limits(self) -> list[list[complex]]:
+        """Its blinders, or the edges of its load area, as lines on the R-X plane in primary ohms. Empty if nothing blocks load."""
+        return self.relay.study._core.load_limits(self.relay.id, self._name)
 
     def convert_ohms(self, to: Literal["primary", "secondary"]) -> None:
         """Give its ohms in primary or secondary values. The zone itself stays the same."""

@@ -566,7 +566,7 @@ QString RelaysPanel::form_shape() const {
     } else if (selected_->part == Part::Zone) {
         const auto& z = *find_element(draft_.distance_zones, selected_->element);
         shape += z.trips ? "trips " : "";
-        shape += QString("%1 %2 %3 %4").arg(static_cast<int>(z.shape)).arg(static_cast<int>(z.loop_type)).arg(z.load_encroachment_enabled).arg(z.in_primary_ohms);
+        shape += QString("%1 %2 %3 %4").arg(static_cast<int>(z.shape)).arg(static_cast<int>(z.loop_type)).arg(z.load_encroachment_enabled ? 1 + static_cast<int>(z.load_blocking) : 0).arg(z.in_primary_ohms);
     }
     return shape;
 }
@@ -907,11 +907,32 @@ void RelaysPanel::zone_form(QFormLayout* form) {
             commit(tr("Change k0"));
         });
     }
-    form_section(form, tr("Load"));
-    check(form, tr("Block for load"), [this]() -> bool& { return zone().load_encroachment_enabled; });
-    if (zone().load_encroachment_enabled) {
+    form_section(form, tr("Load encroachment"));
+    using protection::LoadBlocking;
+    choice(form, tr("Block load with"),
+           {{tr("Nothing"), -1}, {tr("Blinders"), static_cast<int>(LoadBlocking::Blinders)}, {tr("Load area"), static_cast<int>(LoadBlocking::Area)}},
+           [this] { return zone().load_encroachment_enabled ? static_cast<int>(zone().load_blocking) : -1; }, [this](int v) {
+               zone().load_encroachment_enabled = v >= 0;
+               if (v >= 0) zone().load_blocking = static_cast<LoadBlocking>(v);
+           });
+    if (zone().load_encroachment_enabled && zone().load_blocking == LoadBlocking::Blinders) {
+        const QString tip = tr("Where it crosses the R axis. The zone does not trip beyond it. 0 leaves this side open");
+        number(form, tr("Right blinder"), ohm, [this]() -> Real& { return zone().blinder_right_ohms; }, 0.0, tip);
+        number(form, tr("Left blinder"), ohm, [this]() -> Real& { return zone().blinder_left_ohms; }, 0.0, tip);
+        number(form, tr("Blinder angle"), "°", [this]() -> Real& { return zone().blinder_angle_deg; }, 0.0, tr("0 makes them parallel to the reach"));
+    } else if (zone().load_encroachment_enabled) {
         number(form, tr("Load above"), ohm, [this]() -> Real& { return zone().min_load_impedance_ohms; }, 0.0);
         number(form, tr("Load angle up to"), "°", [this]() -> Real& { return zone().max_load_angle_deg; }, 0.0);
+    }
+    if (draft_.distance_zones.size() > 1) {
+        auto* share = new QPushButton(tr("Use in All Zones"));
+        share->setObjectName("share_load_blocking");
+        share->setToolTip(tr("Give every zone of this relay the same load encroachment settings"));
+        form->addRow(QString(), share);
+        connect(share, &QPushButton::clicked, this, [this] {
+            if (edit::share_load_blocking(draft_, zone().id)) commit(tr("Change Load Encroachment"));
+            else note_->setText(tr("Enter the CT and VT ratios first. The zones are not all in the same ohms."));
+        });
     }
     ratios(form, [this]() -> protection::InstrumentTransformers& { return zone().transformers; });
 }

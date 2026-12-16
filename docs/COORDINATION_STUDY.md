@@ -175,7 +175,7 @@ fast enough. That is what the pair checks.
 
 A line can have a maximum load: MVA at rated voltage, the largest angle of the current, and the lowest voltage with that current. Vale
 then shows at what part of that load each phase zone and phase overcurrent element picks up. 100 % or less is a problem. It counts load
-in both directions, the blocking for load of a zone, its least current, and elements that enable others. Elements that do not trip are
+in both directions, the blinders or load area of a zone, its least current, and elements that enable others. Elements that do not trip are
 left out. The Reach page shows the load as a shaded area.
 
 This is optional twice over: lines without a maximum are not checked, and **Check maximum load** turns it off for the study file.

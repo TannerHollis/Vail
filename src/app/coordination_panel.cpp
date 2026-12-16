@@ -79,9 +79,9 @@ Real ct_ratio_of(const RelayGroup& rg, const std::string& element) {
 CoordinationPanel::CoordinationPanel(QWidget* parent)
     : RelayView(parent), tabs_(new QTabBar), pages_(new QStackedWidget), curves_(new CurvePlot), order_(strip()), reach_(new ReachPlot), reach_note_(strip()),
       fault_table_(plain_list({tr("Relay"), tr("Element"), tr("Sees"), tr("Relay time"), tr("Breaker open")})), fault_note_(strip()), pick_(new QToolButton),
-      pick_menu_(new QMenu(this)), voltage_(new QComboBox), whose_(new QComboBox), fit_(new QToolButton), cursors_(new QToolButton), copy_(new QToolButton),
+      pick_menu_(new QMenu(this)), voltage_(new QComboBox), whose_(new QComboBox), fit_(new QToolButton), cursors_(new QToolButton), blinders_(new QToolButton), layout_(new QToolButton), copy_(new QToolButton),
       save_(new QToolButton) {
-    for (auto* b : {pick_, fit_, copy_, save_, cursors_}) {
+    for (auto* b : {pick_, fit_, copy_, save_, cursors_, blinders_, layout_}) {
         b->setProperty("tool", true);
         b->setIconSize({18, 18});
     }
@@ -98,6 +98,10 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
     fit_->setToolTip(tr("Show everything (double-click an empty place on the chart)"));
     cursors_->setCheckable(true);
     cursors_->setToolTip(tr("Two lines to measure the time between. Drag the labels on the right"));
+    blinders_->setObjectName("blinders");
+    blinders_->setCheckable(true);
+    layout_->setObjectName("layout");
+    layout_->setCheckable(true);
     copy_->setToolTip(tr("Copy the chart as a picture"));
     save_->setToolTip(tr("Save the chart as PDF, SVG or PNG"));
 
@@ -115,7 +119,7 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
     row->addWidget(whose_);
     row->addWidget(voltage_);
     row->addSpacing(6);
-    for (QWidget* w : std::initializer_list<QWidget*>{pick_, cursors_, fit_, copy_, save_}) row->addWidget(w);
+    for (QWidget* w : std::initializer_list<QWidget*>{pick_, cursors_, layout_, blinders_, fit_, copy_, save_}) row->addWidget(w);
     layout->addWidget(pages_, 1);
     const std::tuple<QString, QWidget*, QLabel*> pages[] = {
         {tr("Curves"), curves_, order_}, {tr("Reach"), reach_, reach_note_}, {tr("This Fault"), fault_table_, fault_note_}};
@@ -161,6 +165,11 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
     });
     connect(fit_, &QToolButton::clicked, this, [this] { tabs_->currentIndex() == kReach ? reach_->fit() : curves_->fit(); });
     connect(cursors_, &QToolButton::toggled, curves_, &CurvePlot::show_cursors);
+    connect(blinders_, &QToolButton::toggled, reach_, &ReachPlot::show_blinders);
+    connect(layout_, &QToolButton::toggled, this, [this] {
+        update_reach();
+        reach_->fit();
+    });
     connect(copy_, &QToolButton::clicked, this, &CoordinationPanel::copy_picture);
     connect(save_, &QToolButton::clicked, this, &CoordinationPanel::save_picture);
     const auto open_page = [this](int page) {
@@ -168,7 +177,8 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
         const bool chart = page != kFault;
         for (QWidget* w : std::initializer_list<QWidget*>{pick_, fit_, copy_, save_}) w->setVisible(chart);
         for (QWidget* w : std::initializer_list<QWidget*>{voltage_, cursors_}) w->setVisible(page == kCurves);
-        whose_->setVisible(page == kReach);
+        for (QWidget* w : std::initializer_list<QWidget*>{whose_, blinders_}) w->setVisible(page == kReach);
+        layout_->setVisible(page == kReach && both_);
     };
     connect(tabs_, &QTabBar::currentChanged, this, open_page);
     open_page(kCurves);
@@ -182,6 +192,8 @@ CoordinationPanel::CoordinationPanel(QWidget* parent)
 void CoordinationPanel::update_icons() {
     pick_->setIcon(themed_icon("add"));
     cursors_->setIcon(themed_icon("cursors"));
+    blinders_->setIcon(themed_icon("blinders"));
+    layout_->setIcon(themed_icon("layout"));
     fit_->setIcon(themed_icon("zoom_fit"));
     copy_->setIcon(themed_icon("copy"));
     save_->setIcon(themed_icon("save"));
@@ -584,9 +596,15 @@ void CoordinationPanel::add_zones(ReachPlot::Contents& c, const RelayGroup& rg, 
         const int color = only.empty() ? colors_at[i] : slot;
         const Real to_secondary = z.transformers.z_ohms_pri_to_sec_factor();
         const Real to_primary = (z.in_primary_ohms || to_secondary <= 0.0 ? 1.0 : 1.0 / to_secondary) * scale;
-        ReachPlot::Zone shape{name.toStdString(), protection::zone_outline(z), z.loop_type == DistanceLoopType::Ground21G, false, z.trips ? std::optional(z.delay_sec) : std::nullopt, color};
-        if (shape.outline.empty()) continue;
-        for (Complex& p : shape.outline) p = p * to_primary + offset;
+        ReachPlot::Zone shape{name.toStdString(), protection::zone_outline(z), z.loop_type == DistanceLoopType::Ground21G, false, z.trips ? std::optional(z.delay_sec) : std::nullopt, color,
+                              protection::whole_zone_outline(z), protection::load_limits(z)};
+        if (shape.whole.empty()) continue;
+        const auto move = [&](std::vector<Complex>& points) {
+            for (Complex& p : points) p = p * to_primary + offset;
+        };
+        move(shape.outline);
+        move(shape.whole);
+        for (auto& limit : shape.limits) move(limit);
         if (ev) {
             for (const auto& op : ev->element_ops) {
                 if (op.element_type != "DIST" || op.element_id != z.id) continue;
@@ -629,13 +647,69 @@ void CoordinationPanel::reach_of_check(ReachPlot::Contents& c, QStringList& note
     if (exists({backup.id, Part::Zone, check_->check.backup})) add_zones(c, backup, check_->check.backup, {0.0, 0.0}, 1.0, 1, note);
 }
 
+std::optional<CoordinationPanel::Place> CoordinationPanel::place_of_backup() const {
+    const RelayGroup* primary = check_ ? relay(check_->key.primary_id) : nullptr;
+    const RelayGroup* backup = check_ ? relay(check_->key.backup_id) : nullptr;
+    if (!primary || !backup) return std::nullopt;
+    const auto here = protection::terminal_of(net(), *primary);
+    const auto there = protection::terminal_of(net(), *backup);
+    const Bus* origin = bus_of(*primary);
+    const Bus* other = bus_of(*backup);
+    const auto own = branch_ohms(*primary);
+    const auto behind = branch_ohms(*backup);
+    if (!here || !there || !origin || !other || !own || !behind || other->base_kv <= 0.0) return std::nullopt;
+    const Real scale = std::pow(origin->base_kv / other->base_kv, 2); // everything at the primary's voltage
+    if (primary->branch_id == backup->branch_id && primary->is_transformer == backup->is_transformer) {
+        if (here->bus == there->bus) return Place{{0.0, 0.0}, scale, true};
+        return Place{*own, -scale, true}; // from the far end, looking back
+    }
+    if (there->remote_bus == here->bus) return Place{-*behind * scale, scale}; // its line leads up to the primary
+    if (there->bus == here->bus) return Place{{0.0, 0.0}, -scale};            // its line leads away behind the primary
+    if (there->bus == here->remote_bus) return Place{*own, scale};             // the next line
+    if (there->remote_bus == here->remote_bus) return Place{*own + *behind * scale, -scale}; // from beyond, looking back
+    return std::nullopt;
+}
+
+void CoordinationPanel::layout_of_check(ReachPlot::Contents& c, QStringList& note) {
+    const RelayGroup& primary = *relay(check_->key.primary_id);
+    const RelayGroup& backup = *relay(check_->key.backup_id);
+    const Place place = *place_of_backup();
+    const QString name = QString::fromStdString(primary.name);
+    c.title = tr("%1 at the origin").arg(name);
+    note << tr("Experimental: drawn as the lines lie, with what %1 measures moved to where it is").arg(QString::fromStdString(backup.name).toHtmlEscaped());
+    const Complex own = *branch_ohms(primary);
+    if (!place.same_line) c.lines.push_back({place.at, place.at + *branch_ohms(backup) * place.scale, {}});
+    c.lines.push_back({{0.0, 0.0}, own, tr("line end")});
+    if (std::abs(place.at) < 1e-9) {
+        c.relays.push_back({tr("%1, %2").arg(name, QString::fromStdString(backup.name)), {0.0, 0.0}});
+    } else {
+        c.relays.push_back({name, {0.0, 0.0}});
+        c.relays.push_back({QString::fromStdString(backup.name), place.at});
+        if (std::abs(place.at - own) < 1e-9) c.lines.back().end.clear(); // the backup is marked there
+    }
+    if (exists({primary.id, Part::Zone, check_->check.primary})) add_zones(c, primary, check_->check.primary, {0.0, 0.0}, 1.0, 0, note);
+    if (exists({backup.id, Part::Zone, check_->check.backup})) add_zones(c, backup, check_->check.backup, place.at, place.scale, 1, note);
+    const QString backups = label_of({backup.id, Part::Relay, {}}) + " ";
+    for (auto& l : c.loops) {
+        if (l.name.startsWith(backups)) l.measured = (l.ohms - place.at) / place.scale;
+    }
+}
+
 void CoordinationPanel::update_reach() {
     if (!study_) return;
     fill_whose();
     ReachPlot::Contents c;
     QStringList note;
     const RelayGroup* rg = selected_ ? relay(selected_->relay) : nullptr;
-    if (both_ && check_) {
+    const bool two = both_ && check_;
+    const bool meet = two && place_of_backup();
+    layout_->setVisible(two && tabs_->currentIndex() == kReach);
+    layout_->setEnabled(meet);
+    layout_->setToolTip(meet ? tr("Experimental: put the primary relay at the origin and the backup's line, zone and fault where they physically are")
+                             : tr("Experimental: the lines of these two relays do not meet, so they cannot be drawn as they lie"));
+    if (meet && layout_->isChecked()) {
+        layout_of_check(c, note);
+    } else if (two) {
         reach_of_check(c, note);
     } else if (rg) {
         c.title = QString::fromStdString(rg->name);
@@ -653,6 +727,10 @@ void CoordinationPanel::update_reach() {
         if (!both_) note << tr("%1 measures %2 Ω ∠%3°").arg(l.name).arg(std::abs(l.ohms), 0, 'f', 2).arg(angle_deg(l.ohms), 0, 'f', 1);
     }
     reach_note_->setText(note.join(kBetween));
+    const bool blocked = std::any_of(c.zones.begin(), c.zones.end(), [](const auto& z) { return !z.limits.empty(); });
+    blinders_->setEnabled(blocked);
+    blinders_->setToolTip(blocked ? tr("Show the blinders and what they block, or only the true shape of the zones")
+                                  : tr("None of these zones is blocked for load. Set blinders in the settings of a zone"));
     reach_->set_contents(std::move(c));
     reach_->select(!both_ && selected_ && selected_->part == Part::Zone ? selected_->element : std::string());
 }

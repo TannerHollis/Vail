@@ -23,14 +23,21 @@ public:
         bool operates{false};         // in the fault on screen
         std::optional<Real> delay_sec{0.0}; // nothing if it does not trip
         int slot{0}; // picks the color. The phase and ground zone of a pair share one
+        std::vector<Complex> whole{};               // as if nothing were blocked for load
+        std::vector<std::vector<Complex>> limits{}; // the blinders, or the edges of the load area
     };
     struct Loop {
         QString name; // such as AG
-        Complex ohms;
+        Complex ohms; // where it is on the chart
+        std::optional<Complex> measured{}; // what the relay itself measures, if the chart does not start at it
     };
     struct Line {
         Complex from, to;
         QString end; // what is written there
+    };
+    struct Relay { // marked where it sits
+        QString name;
+        Complex at;
     };
     struct Load {
         Real ohms{0.0}; // at the most load. Less load lies farther out
@@ -41,6 +48,7 @@ public:
         std::vector<Zone> zones;
         std::vector<Line> lines; // one after the other, as seen from the relay
         std::vector<Loop> loops;
+        std::vector<Relay> relays; // only where the chart is drawn as the lines lie
         std::optional<Load> load; // zones should stay out of it
         QString empty; // shown when there are no zones
     };
@@ -52,6 +60,9 @@ public:
     [[nodiscard]] const Contents& contents() const { return contents_; }
     void select(const std::string& zone);
     void fit();
+    /// Draw the whole zones with their blinders and what those block, or only where the zones trip.
+    void show_blinders(bool on);
+    [[nodiscard]] bool blinders_shown() const { return blinders_; }
     void print(QPainter& p, const QRectF& area) const;
 
     [[nodiscard]] QPointF to_screen(Complex ohms) const;
@@ -75,10 +86,12 @@ private:
     [[nodiscard]] qreal scale(const QRectF& a) const; // pixels per ohm
     [[nodiscard]] QPointF place(const QRectF& a, Complex ohms) const;
     [[nodiscard]] Complex from_screen(QPointF at) const;
+    [[nodiscard]] const std::vector<Complex>& drawn(const Zone& zone) const { return blinders_ ? zone.whole : zone.outline; }
     void draw(QPainter& p, const QRectF& whole, const PlotColors& colors, bool live) const;
 
     Contents contents_;
     std::string selected_;
+    bool blinders_{false};
     Complex center_{0.0, 0.0};
     Real span_{20.0}; // ohms across the shorter side
     QPointF last_;

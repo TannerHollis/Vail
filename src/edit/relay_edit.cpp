@@ -179,8 +179,34 @@ bool convert_zone_ohms(DistanceZone& zone, bool primary) {
     if (!zone.transformers.known()) return false;
     const Real to_secondary = zone.transformers.z_ohms_pri_to_sec_factor();
     const Real k = primary ? 1.0 / to_secondary : to_secondary;
-    for (Real* o : {&zone.reach_ohms, &zone.reverse_offset_ohms, &zone.quad_r_right_ohms, &zone.quad_r_left_ohms, &zone.min_load_impedance_ohms}) *o *= k;
+    for (Real* o : {&zone.reach_ohms, &zone.reverse_offset_ohms, &zone.quad_r_right_ohms, &zone.quad_r_left_ohms, &zone.min_load_impedance_ohms,
+                    &zone.blinder_right_ohms, &zone.blinder_left_ohms}) *o *= k;
     zone.in_primary_ohms = primary;
+    return true;
+}
+
+bool share_load_blocking(RelayGroup& relay, const std::string& zone_id) {
+    const auto from = std::find_if(relay.distance_zones.begin(), relay.distance_zones.end(), [&zone_id](const auto& z) { return z.id == zone_id; });
+    if (from == relay.distance_zones.end()) return false;
+    std::vector<DistanceZone> all = relay.distance_zones;
+    for (DistanceZone& z : all) {
+        if (z.id == zone_id) continue;
+        DistanceZone same = *from;
+        if (z.in_primary_ohms != from->in_primary_ohms || (!z.in_primary_ohms && z.transformers.z_ohms_pri_to_sec_factor() != from->transformers.z_ohms_pri_to_sec_factor())) {
+            // By way of primary ohms, which are the same for all.
+            if (!convert_zone_ohms(same, true)) return false;
+            same.transformers = z.transformers;
+            if (!convert_zone_ohms(same, z.in_primary_ohms)) return false;
+        }
+        z.load_encroachment_enabled = same.load_encroachment_enabled;
+        z.load_blocking = same.load_blocking;
+        z.min_load_impedance_ohms = same.min_load_impedance_ohms;
+        z.max_load_angle_deg = same.max_load_angle_deg;
+        z.blinder_right_ohms = same.blinder_right_ohms;
+        z.blinder_left_ohms = same.blinder_left_ohms;
+        z.blinder_angle_deg = same.blinder_angle_deg;
+    }
+    relay.distance_zones = std::move(all);
     return true;
 }
 
@@ -242,6 +268,9 @@ std::optional<std::string> relay_problem(const NetworkModel& net, const std::vec
         not_negative(z.quad_r_right_ohms, "quad_r_right_ohms");
         not_negative(z.quad_r_left_ohms, "quad_r_left_ohms");
         not_negative(z.min_load_impedance_ohms, "min_load_impedance_ohms");
+        not_negative(z.blinder_right_ohms, "blinder_right_ohms");
+        not_negative(z.blinder_left_ohms, "blinder_left_ohms");
+        if (z.blinder_angle_deg < 0.0 || z.blinder_angle_deg >= 180.0) problem("blinder_angle_deg should be between 0 and 180.");
         if (z.mutual_parallel_line_id != -1 && !find_id(net.lines(), z.mutual_parallel_line_id)) problem("The parallel line of a zone is not in the study.");
     }
     for (const auto& d : relay.diff_elements) {

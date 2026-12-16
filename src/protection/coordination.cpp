@@ -1,8 +1,9 @@
 #include <vale/protection/coordination.hpp>
 
-
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <set>
 
 namespace vale::protection {
 
@@ -112,7 +113,51 @@ std::vector<CurvePoint> curve_points(const OvercurrentElement& element, Real ct_
     return points;
 }
 
-std::vector<Complex> zone_outline(const DistanceZone& zone) {
+namespace {
+
+/// Cut the load area out of an outline that has the origin in it or on its edge, so that each direction has one edge only.
+std::vector<Complex> cut_load(const std::vector<Complex>& outline, Real ohms, Real angle) {
+    const auto is_load = [&](Complex z) {
+        const Real at = std::abs(angle_deg(z));
+        return std::abs(z) > ohms && (at <= angle || at >= 180.0 - angle);
+    };
+    const auto shortened = [&](Complex z) { return std::abs(z) > ohms ? z * (ohms / std::abs(z)) : z; };
+    std::vector<Complex> out;
+    const auto add = [&out](Complex z) {
+        if (out.empty() || std::abs(out.back() - z) > 1e-9) out.push_back(z);
+    };
+    for (std::size_t i = 0; i < outline.size(); ++i) {
+        const Complex a = outline[i];
+        const Complex d = outline[(i + 1) % outline.size()] - a;
+        if (std::abs(d) < 1e-12) continue;
+        // Where it enters and leaves the area, and steps that are short enough to follow its round side.
+        std::set<Real> at{0.0, 1.0};
+        const int steps = static_cast<int>(std::clamp(std::abs(d) / std::max(0.02 * ohms, 1e-9), 1.0, 200.0));
+        for (int s = 1; s < steps; ++s) at.insert(static_cast<Real>(s) / steps);
+        for (const Real edge : {angle, -angle}) {
+            const Complex ray = phasor_deg(1.0, edge);
+            const Real along = (d * std::conj(ray)).imag();
+            if (std::abs(along) > 1e-12) at.insert(std::clamp(-(a * std::conj(ray)).imag() / along, 0.0, 1.0));
+        }
+        const Real half = (a * std::conj(d)).real() / std::norm(d);
+        const Real root = half * half - (std::norm(a) - ohms * ohms) / std::norm(d);
+        if (root > 0.0) {
+            for (const Real sign : {1.0, -1.0}) at.insert(std::clamp(-half + sign * std::sqrt(root), 0.0, 1.0));
+        }
+        for (auto t = at.begin(); std::next(t) != at.end(); ++t) {
+            const Complex from = a + d * *t;
+            const Complex to = a + d * *std::next(t);
+            const bool load = is_load(0.5 * (from + to));
+            add(load ? shortened(from) : from);
+            add(load ? shortened(to) : to);
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+std::vector<Complex> whole_zone_outline(const DistanceZone& zone) {
     if (zone.reach_ohms <= 0.0) return {};
     const bool reverse = zone.direction == DirectionMode::Reverse;
     const Complex ahead = phasor_deg(1.0, zone.line_angle_deg + (reverse ? 180.0 : 0.0));
@@ -140,6 +185,34 @@ std::vector<Complex> zone_outline(const DistanceZone& zone) {
     std::vector<Complex> area{{left, low}, {right, low}, {right, high}, {left, high}};
     area = clip(area, [&](Complex z) { return top(z.real()) - z.imag(); });
     area = clip(area, [&](Complex z) { return (z * std::conj(ahead)).real() + behind; });
+    return area.size() < 3 ? std::vector<Complex>{} : area;
+}
+
+std::vector<std::vector<Complex>> load_limits(const DistanceZone& zone) {
+    std::vector<std::vector<Complex>> limits;
+    if (!zone.load_encroachment_enabled) return limits;
+    const Real far = 20.0 * std::max({zone.reach_ohms, zone.reverse_offset_ohms, zone.min_load_impedance_ohms, zone.blinder_right_ohms, zone.blinder_left_ohms});
+    if (zone.load_blocking == LoadBlocking::Blinders) {
+        const Complex along = phasor_deg(far, zone.blinder_angle_deg != 0.0 ? zone.blinder_angle_deg : zone.line_angle_deg);
+        if (zone.blinder_right_ohms > 0.0) limits.push_back({zone.blinder_right_ohms - along, zone.blinder_right_ohms + along});
+        if (zone.blinder_left_ohms > 0.0) limits.push_back({-zone.blinder_left_ohms - along, -zone.blinder_left_ohms + along});
+        return limits;
+    }
+    const Real angle = std::min(zone.max_load_angle_deg, 90.0);
+    for (const Real side : {1.0, -1.0}) {
+        std::vector<Complex> edge{side * phasor_deg(far, angle)};
+        for (int i = 12; i >= -12; --i) edge.push_back(side * phasor_deg(zone.min_load_impedance_ohms, angle * i / 12.0));
+        edge.push_back(side * phasor_deg(far, -angle));
+        limits.push_back(std::move(edge));
+    }
+    return limits;
+}
+
+std::vector<Complex> zone_outline(const DistanceZone& zone) {
+    auto area = whole_zone_outline(zone);
+    if (!zone.load_encroachment_enabled || area.empty()) return area;
+    if (zone.load_blocking == LoadBlocking::Area) return cut_load(area, zone.min_load_impedance_ohms, std::min(zone.max_load_angle_deg, 90.0));
+    for (const std::size_t side : {0u, 1u}) area = clip(area, [&](Complex z) { return zone.inside_blinders(z)[side]; });
     return area.size() < 3 ? std::vector<Complex>{} : area;
 }
 

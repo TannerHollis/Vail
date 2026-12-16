@@ -660,6 +660,9 @@ void loading() {
     relay.distance_zones[0].min_load_impedance_ohms = 40.0;
     relay.distance_zones[0].max_load_angle_deg = 35.0;
     VALE_CHECK(at(0).good());
+    relay.distance_zones[0].load_blocking = protection::LoadBlocking::Blinders;
+    relay.distance_zones[0].blinder_right_ohms = relay.distance_zones[0].blinder_left_ohms = 20.0;
+    VALE_CHECK(at(0).good());
     relay.distance_zones[0].load_encroachment_enabled = false;
     relay.distance_zones[0].enabled_by = "51";
     VALE_CHECK_NEAR(*at(0).percent, 120.0, 0.3);

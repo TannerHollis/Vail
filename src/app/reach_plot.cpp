@@ -5,6 +5,7 @@
 
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPolygonF>
 #include <QWheelEvent>
 
@@ -47,6 +48,11 @@ void ReachPlot::select(const std::string& zone) {
     update();
 }
 
+void ReachPlot::show_blinders(bool on) {
+    blinders_ = on;
+    update();
+}
+
 void ReachPlot::fit() {
     Complex low{0.0, 0.0};
     Complex high{0.0, 0.0};
@@ -55,9 +61,12 @@ void ReachPlot::fit() {
         high = {std::max(high.real(), z.real()), std::max(high.imag(), z.imag())};
     };
     for (const auto& z : contents_.zones) {
-        for (const Complex c : z.outline) use(c);
+        for (const Complex c : z.whole) use(c); // so that showing blinders does not move the view
     }
-    for (const auto& l : contents_.lines) use(l.to);
+    for (const auto& l : contents_.lines) {
+        use(l.from);
+        use(l.to);
+    }
     const Real size = std::max(high.real() - low.real(), high.imag() - low.imag());
     // Faults far outside the zones would shrink them to nothing.
     for (const auto& l : contents_.loops) {
@@ -93,7 +102,7 @@ void ReachPlot::mousePressEvent(QMouseEvent* event) {
     qreal smallest = 0.0;
     for (const auto& z : contents_.zones) {
         QPolygonF shape;
-        for (const Complex c : z.outline) shape << to_screen(c);
+        for (const Complex c : drawn(z)) shape << to_screen(c);
         const QRectF box = shape.boundingRect();
         if (!shape.containsPoint(event->position(), Qt::WindingFill)) continue;
         if (!best || box.width() * box.height() < smallest - 1e-6) {
@@ -206,8 +215,11 @@ void ReachPlot::draw(QPainter& p, const QRectF& whole, const PlotColors& colors,
     for (const Zone& z : contents_.zones) {
         const auto same = std::find_if(groups.begin(), groups.end(), [&z](const auto& g) {
             const Zone& o = *g.front();
-            return o.slot == z.slot && o.delay_sec == z.delay_sec &&
-                   std::equal(o.outline.begin(), o.outline.end(), z.outline.begin(), z.outline.end(), [](Complex x, Complex y) { return std::abs(x - y) < 1e-6; });
+            const auto same_points = [](const std::vector<Complex>& u, const std::vector<Complex>& v) {
+                return std::equal(u.begin(), u.end(), v.begin(), v.end(), [](Complex x, Complex y) { return std::abs(x - y) < 1e-6; });
+            };
+            return o.slot == z.slot && o.delay_sec == z.delay_sec && same_points(o.outline, z.outline) && same_points(o.whole, z.whole) &&
+                   std::equal(o.limits.begin(), o.limits.end(), z.limits.begin(), z.limits.end(), same_points);
         });
         if (same == groups.end()) groups.push_back({&z});
         else same->push_back(&z);
@@ -219,14 +231,37 @@ void ReachPlot::draw(QPainter& p, const QRectF& whole, const PlotColors& colors,
     };
     // Large zones first, so that small ones stay visible on top.
     for (auto g = groups.rbegin(); g != groups.rend(); ++g) {
-        QPolygonF shape;
-        for (const Complex c : g->front()->outline) shape << place(a, c);
+        const Zone& zone = *g->front();
+        const auto polygon = [&](const std::vector<Complex>& points) {
+            QPolygonF shape;
+            for (const Complex c : points) shape << place(a, c);
+            return shape;
+        };
         const bool selected = live && std::any_of(g->begin(), g->end(), [this](const Zone* z) { return z->id == selected_; });
         QColor fill = pen_of(*g, 1.0).color();
         fill.setAlpha(std::any_of(g->begin(), g->end(), [](const Zone* z) { return z->operates; }) ? 36 : 10);
-        p.setPen(pen_of(*g, selected ? 3.2 : 1.8));
+        p.setPen(Qt::NoPen);
         p.setBrush(fill);
-        p.drawPolygon(shape);
+        p.drawPolygon(polygon(zone.outline)); // where it trips
+        if (blinders_ && !zone.limits.empty()) {
+            const auto path = [&](const std::vector<Complex>& points) {
+                QPainterPath area;
+                area.addPolygon(polygon(points));
+                area.closeSubpath();
+                return area;
+            };
+            QColor lines = pen_of(*g, 1.0).color();
+            lines.setAlpha(110);
+            p.fillPath(path(zone.whole).subtracted(path(zone.outline)), QBrush(lines, Qt::FDiagPattern));
+            QPen pen = pen_of(*g, selected ? 2.2 : 1.4);
+            pen.setDashPattern({9.0, 3.0, 2.0, 3.0});
+            p.setPen(pen);
+            p.setBrush(Qt::NoBrush);
+            for (const auto& limit : zone.limits) p.drawPolyline(polygon(limit));
+        }
+        p.setPen(pen_of(*g, selected ? 3.2 : 1.8));
+        p.setBrush(Qt::NoBrush);
+        p.drawPolygon(polygon(drawn(zone)));
     }
 
     for (const Line& l : contents_.lines) {
@@ -239,10 +274,20 @@ void ReachPlot::draw(QPainter& p, const QRectF& whole, const PlotColors& colors,
         p.setPen(colors.text);
         p.drawText(end + QPointF(-10.0 - m.horizontalAdvance(l.end), 4.0), l.end);
     }
+    for (const Relay& r : contents_.relays) {
+        const QPointF at = place(a, r.at);
+        p.setPen(QPen(colors.background, 1.5));
+        p.setBrush(colors.text);
+        p.drawRect(QRectF(at - QPointF(5.0, 5.0), QSizeF(10.0, 10.0)));
+        p.setPen(colors.text);
+        p.drawText(at + QPointF(12.0, 4.0 + m.height()), r.name);
+    }
     // Loops that measure the same share a label.
     std::vector<Loop> loops;
     for (const auto& l : contents_.loops) {
-        const auto same = std::find_if(loops.begin(), loops.end(), [&](const Loop& o) { return std::abs(o.ohms - l.ohms) * s < 3.0; });
+        const auto same = std::find_if(loops.begin(), loops.end(), [&](const Loop& o) {
+            return std::abs(o.ohms - l.ohms) * s < 3.0 && std::abs(o.measured.value_or(o.ohms) - l.measured.value_or(l.ohms)) * s < 3.0;
+        });
         if (same == loops.end()) loops.push_back(l);
         else same->name += ", " + l.name;
     }
@@ -250,7 +295,7 @@ void ReachPlot::draw(QPainter& p, const QRectF& whole, const PlotColors& colors,
     std::vector<QRectF> written;
     for (const auto& l : loops) {
         const QPointF at = place(a, l.ohms);
-        const QString text = QString("%1 %2").arg(l.name, ohms_text(l.ohms));
+        const QString text = QString("%1 %2").arg(l.name, ohms_text(l.measured.value_or(l.ohms)));
         if (!a.contains(at)) {
             outside << text;
             continue;
@@ -280,6 +325,9 @@ void ReachPlot::draw(QPainter& p, const QRectF& whole, const PlotColors& colors,
         }
         legend.lines.push_back({names.join(", ") + (g.front()->delay_sec ? QString("  %1 s").arg(*g.front()->delay_sec, 0, 'f', 2) : tr("  no trip")), pen_of(g, 2.5)});
         if (!operating.isEmpty()) legend.lines.push_back({tr("%1 operates").arg(operating.join(", ")), std::nullopt, true});
+    }
+    if (blinders_ && std::any_of(contents_.zones.begin(), contents_.zones.end(), [](const Zone& z) { return !z.limits.empty(); })) {
+        legend.lines.push_back({tr("Hatched: blocked for load"), std::nullopt, true});
     }
     if (!outside.isEmpty()) legend.lines.push_back({tr("Not on the chart: %1").arg(outside.join(", ")), std::nullopt, true});
     legend.draw(p, {a.right() - legend.size(m).width() - 8.0, a.top() + 8.0}, colors);

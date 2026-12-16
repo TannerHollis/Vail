@@ -43,6 +43,8 @@ void set_transformers(protection::RelayGroup& relay, const protection::Instrumen
 
 /// Give a zone's ohms in primary or secondary values. The zone itself stays the same. False without CT and VT ratios.
 bool convert_zone_ohms(protection::DistanceZone& zone, bool primary);
+/// Give every zone of the relay the load blocking of this one. False if ohms cannot be converted for want of a CT or VT ratio.
+[[nodiscard]] bool share_load_blocking(protection::RelayGroup& relay, const std::string& zone_id);
 
 /// The first setting that cannot be right, as a sentence, or nothing. Settings not entered yet are not a problem.
 [[nodiscard]] std::optional<std::string> relay_problem(

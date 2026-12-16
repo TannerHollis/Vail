@@ -136,6 +136,12 @@ enum class DistanceLoopType : std::uint8_t {
     Ground21G = 1     // AG, BG, CG phase-to-ground loops with k0 & k0m compensation
 };
 
+/// What keeps a zone from tripping for load.
+enum class LoadBlocking : std::uint8_t {
+    Area = 0,    // blocks an area: from an impedance outwards, up to an angle, in both directions
+    Blinders = 1 // blocks everything outside two parallel lines, one to the right of the origin and one to the left
+};
+
 /// Distance Protection Zone (Zone 1, Zone 2, Zone 3, Zone 4 Reverse, etc.)
 struct DistanceZone {
     std::string id{"Z1P"};
@@ -170,11 +176,20 @@ struct DistanceZone {
 
     // Load encroachment blocking
     bool load_encroachment_enabled{false};
+    LoadBlocking load_blocking{LoadBlocking::Area};
+    // Blinders: where they cross the R axis, in the same ohms as the reach. Zero leaves that side open.
+    Real blinder_right_ohms{0.0};
+    Real blinder_left_ohms{0.0};
+    Real blinder_angle_deg{0.0}; // zero: the same as line_angle_deg
+    // Load area
     Real min_load_impedance_ohms{50.0};
     Real max_load_angle_deg{30.0};
     bool enabled{true};
     std::string enabled_by; // as for overcurrent elements
     bool trips{true};
+
+    /// How far z is inside each blinder, right and left. Negative is outside. Linear in z.
+    [[nodiscard]] std::array<Real, 2> inside_blinders(Complex z_ohms) const noexcept;
 
     /// Check if an apparent impedance Z_app (in same Ohms base as reach_ohms) is inside this zone,
     /// accounting for dynamic Mho expansion when memory polarization voltage V_pol is provided.

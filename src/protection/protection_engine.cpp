@@ -101,14 +101,24 @@ std::optional<Real> OvercurrentElement::compute_curve_time_sec(Real multiple_m) 
     return tabular_points.back().second;
 }
 
+std::array<Real, 2> DistanceZone::inside_blinders(Complex z) const noexcept {
+    const Real angle = (blinder_angle_deg != 0.0 ? blinder_angle_deg : line_angle_deg) * kDegToRad;
+    const Real up = std::sin(angle) < 0.0 ? -1.0 : 1.0; // a line has no direction
+    const auto right_of = [&](Real r) { return up * ((z.real() - r) * std::sin(angle) - z.imag() * std::cos(angle)); };
+    return {blinder_right_ohms > 0.0 ? -right_of(blinder_right_ohms) : 0.0, blinder_left_ohms > 0.0 ? right_of(-blinder_left_ohms) : 0.0};
+}
+
 bool DistanceZone::is_impedance_inside(
     Complex z_app_ohms,
     Complex v_loop_fault,
     Complex v_loop_mem) const noexcept {
     if (!enabled) return false;
 
-    // 1. Check Load Encroachment Blinders first (blocks tripping if Z_app lies inside the load cone)
-    if (load_encroachment_enabled) {
+    // 1. Load encroachment first
+    if (load_encroachment_enabled && load_blocking == LoadBlocking::Blinders) {
+        const auto [right, left] = inside_blinders(z_app_ohms);
+        if (right < 0.0 || left < 0.0) return false;
+    } else if (load_encroachment_enabled) {
         const Real z_mag = std::abs(z_app_ohms);
         const Real z_ang = std::abs(angle_deg(z_app_ohms));
         // Load cone is near 0 deg or 180 deg with |Z| >= min_load_impedance_ohms

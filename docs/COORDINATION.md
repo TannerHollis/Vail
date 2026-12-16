@@ -57,6 +57,11 @@ operates while that one picks up: a zone with a fault detector, or an overcurren
 - The phase and ground zone with the same number share a color. Where they also have the same outline and delay, they are drawn as one.
 - For a check between zones, the Reach page shows both from the backup: its own line first, then the primary's. The fault is where
   each relay measures it. With infeed the backup measures it farther away than it is, so the two points come apart.
+- Experimental: the button beside the blinders one draws such a check as the lines lie. The primary relay is at the origin, with its line and
+  zone as usual. The backup's line runs up to the origin from behind at its own angle, its zone starts at the backup, and the fault it
+  measures moves with it. A backup at the far end of the primary's own line, or on another line from the same bus, looks the other way, so
+  its zone is turned by 180°. Each fault label gives what that relay itself measures. The button is grayed out when the two
+  lines do not meet. Nothing is calculated differently.
 - Double-click a curve for its settings.
 - A dot marks each relay's own current and time for the fault on screen. Relays rarely see the same current, so the dots need not line up.
 - Times are relay times, without the breaker. The margin between two relays therefore has to cover breaker time, overtravel and error.
@@ -71,6 +76,22 @@ manufacturer's curve.
 
 An older study can contain "long-time inverse (IEEE)". It has always been calculated as the US inverse curve CO8, and is now
 named that way. It is no longer offered, and its times have not changed.
+
+## Load encroachment
+
+Every zone, phase or ground, can be kept out of the load. Choose how under **Load encroachment** in its settings:
+
+- **Blinders** are two parallel lines. The zone only trips between them. Each is set by where it crosses the R axis, to the right and to
+  the left of the origin. 0 leaves that side open. Their angle is 0 for parallel to the reach, or any other.
+- **Load area** blocks everything from an impedance outwards, up to an angle, for load in either direction.
+
+Both are in the ohms of the zone, and both apply to the loop that the zone measures, for every type of fault. **Use in All Zones**
+gives the relay's other zones the same settings, converted if they are in other ohms. The Reach page draws the true shape of each
+zone, which is what is left of it. The blinders button above the chart shows the whole zones instead, with their blinders or load area and
+hatching over what is blocked. The maximum load of the line is shaded if it has one. How close that comes is checked in the study window: see COORDINATION_STUDY.md.
+
+A relay usually measures load with positive-sequence quantities, and some let a fault through that is not balanced. Vale does neither:
+it blocks whatever its loop measures outside the blinders or in the area.
 
 ## Damage curves
 

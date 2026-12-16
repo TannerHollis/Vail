@@ -33,8 +33,13 @@ struct CurvePoint {
 /// The whole characteristic, from a vertical line at pickup to `to_amps`. Empty if the element cannot operate below that.
 [[nodiscard]] std::vector<CurvePoint> curve_points(const OvercurrentElement& element, Real ct_ratio, Real to_amps);
 
-/// Corners of the area where a zone operates, in the zone's own ohms, without load blocking or the extra reach that
-/// memory polarization gives during a fault. Empty if the zone has no area.
+/// Corners of the area where a zone operates, in the zone's own ohms, without the extra reach that memory polarization
+/// gives during a fault. What is blocked for load is left out. Empty if the zone has no area.
 [[nodiscard]] std::vector<Complex> zone_outline(const DistanceZone& zone);
+/// The same as if nothing were blocked for load.
+[[nodiscard]] std::vector<Complex> whole_zone_outline(const DistanceZone& zone);
+/// The edges of what is blocked for load: a line for each blinder, or the edge of the load area to either side. They go on
+/// without end, so they are given to far outside the zone. Empty if nothing is blocked.
+[[nodiscard]] std::vector<std::vector<Complex>> load_limits(const DistanceZone& zone);
 
 } // namespace vale::protection

@@ -103,6 +103,8 @@ relay.zones["Z2P"].delay_sec = 0.35
 relay.zones["Z2P"].min_current_pct = 10             # of the CT rating; below this it does not trip
 detector = relay.overcurrent.add("50P", pickup_sec_amps=2, trips=False, ct_primary_amps=800)
 relay.zones["Z2P"].enabled_by = detector            # only operates while 50P picks up; None for always
+for zone in relay.zones:                            # load encroachment; or load_blocking="area"
+    zone.update(load_encroachment_enabled=True, load_blocking="blinders", blinder_right_ohms=8, blinder_left_ohms=8)
 curve = relay.overcurrent.add("51P", curve="U3", pickup_sec_amps=5, time_dial=3, ct_primary_amps=800)
 curve.time_dial = curve.dial_for(2500, seconds=0.8)  # primary amps
 print(curve.time_at(4000))
@@ -117,7 +119,7 @@ print(fault.relays[relay].fastest, fault.relays[relay].time_sec)
 print(fault.relay_table())                          # everything that operates, fastest first
 
 study.plot_curves([relay, *study.lines[2].relays], fault)
-relay.plot_reach(fault)
+relay.plot_reach(fault)                            # blinders=True draws whole zones with their blinders
 
 study.transformers[1].self_cooled_mva = 60          # what a damage curve needs
 line.update(conductor_kcmil=336.4, conductor_start_c=75, conductor_limit_c=200)

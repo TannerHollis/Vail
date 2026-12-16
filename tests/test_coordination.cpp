@@ -8,6 +8,8 @@
 #include <vale/protection/damage.hpp>
 #include <vale/protection/stepped_event.hpp>
 
+#include <algorithm>
+
 namespace vale::tests {
 
 namespace {
@@ -72,6 +74,97 @@ void curves() {
     table.tabular_points = {{2.0, 4.0}, {8.0, 0.1}};
     table.min_definite_time_sec = 0.5;
     VALE_CHECK_NEAR(*table.compute_curve_time_sec(20.0), 0.5, 1e-12);
+}
+
+/// With load blocked too, the outline holds every impedance that the engine trips for and no other.
+void blocking_load() {
+    const auto in_outline = [](const std::vector<Complex>& o, Complex z) {
+        bool in = false;
+        for (std::size_t i = 0, k = o.size() - 1; i < o.size(); k = i++) {
+            if ((o[i].imag() > z.imag()) != (o[k].imag() > z.imag()) &&
+                z.real() < (o[k].real() - o[i].real()) * (z.imag() - o[i].imag()) / (o[k].imag() - o[i].imag()) + o[i].real()) in = !in;
+        }
+        return in;
+    };
+    const auto far_from_edge = [](const std::vector<Complex>& o, Complex z) {
+        for (std::size_t i = 0, k = o.size() - 1; i < o.size(); k = i++) {
+            const Complex d = o[i] - o[k];
+            const Real t = std::norm(d) > 0.0 ? std::clamp(((z - o[k]) * std::conj(d)).real() / std::norm(d), 0.0, 1.0) : 0.0;
+            if (std::abs(z - o[k] - d * t) < 0.03) return false;
+        }
+        return true;
+    };
+    for (const auto shape : {DistanceZoneShape::Mho, DistanceZoneShape::Quadrilateral}) {
+        for (const auto direction : {DirectionMode::Forward, DirectionMode::Reverse, DirectionMode::NonDirectional}) {
+            for (const Real offset : {0.0, 2.0}) {
+                for (int way = 0; way < 4; ++way) {
+                    DistanceZone z;
+                    z.shape = shape;
+                    z.direction = direction;
+                    z.reach_ohms = 10.0;
+                    z.reverse_offset_ohms = offset;
+                    z.line_angle_deg = 65.0;
+                    z.load_encroachment_enabled = true;
+                    z.load_blocking = way < 2 ? LoadBlocking::Blinders : LoadBlocking::Area;
+                    z.blinder_right_ohms = 2.0;
+                    z.blinder_left_ohms = way == 0 ? 1.5 : 0.0; // one side open
+                    z.blinder_angle_deg = way == 0 ? 0.0 : 80.0;
+                    z.min_load_impedance_ohms = way == 2 ? 3.0 : 4.5;
+                    z.max_load_angle_deg = way == 2 ? 50.0 : 35.0;
+                    const auto outline = zone_outline(z);
+                    VALE_CHECK(outline.size() >= 3);
+                    VALE_CHECK(load_limits(z).size() == (way == 1 ? 1u : 2u));
+                    for (const auto& line : load_limits(z)) { // blocked on one side only
+                        for (std::size_t i = 0; i + 1 < line.size(); ++i) {
+                            const Complex on = line[i] + 0.4 * (line[i + 1] - line[i]);
+                            const Complex aside = Complex{0.0, 0.02} * (line[i + 1] - line[i]) / std::abs(line[i + 1] - line[i]);
+                            DistanceZone wide = z; // so that only the blocking matters
+                            wide.shape = DistanceZoneShape::Quadrilateral;
+                            wide.direction = DirectionMode::NonDirectional;
+                            wide.reach_ohms = wide.quad_r_right_ohms = wide.quad_r_left_ohms = 1e4;
+                            VALE_CHECK(wide.is_impedance_inside(on + aside) != wide.is_impedance_inside(on - aside));
+                        }
+                    }
+                    DistanceZone open = z;
+                    open.load_encroachment_enabled = false;
+                    VALE_CHECK(whole_zone_outline(z) == zone_outline(open) && load_limits(open).empty());
+                    for (Real r = -16.0; r < 16.0; r += 0.317) {
+                        for (Real x = -11.0; x < 11.0; x += 0.293) {
+                            if (far_from_edge(outline, {r, x})) VALE_CHECK(in_outline(outline, {r, x}) == z.is_impedance_inside({r, x}));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Blinders along the reach leave the line itself alone, whatever their width.
+    DistanceZone z;
+    z.reach_ohms = 10.0;
+    z.load_encroachment_enabled = true;
+    z.load_blocking = LoadBlocking::Blinders;
+    z.blinder_right_ohms = z.blinder_left_ohms = 0.5;
+    VALE_CHECK(z.is_impedance_inside(phasor_deg(9.0, z.line_angle_deg)));
+    VALE_CHECK(!z.is_impedance_inside(phasor_deg(3.0, 45.0)));
+    z.blinder_right_ohms = 0.0;
+    VALE_CHECK(z.is_impedance_inside(phasor_deg(3.0, 45.0)));
+
+    // One zone's settings for all, each in its own ohms.
+    RelayGroup rg;
+    z.id = "A";
+    z.in_primary_ohms = true;
+    z.transformers = {1200.0, 5.0, 138.0, 115.0};
+    rg.distance_zones = {z, z};
+    rg.distance_zones[1].id = "B";
+    rg.distance_zones[1].load_encroachment_enabled = false;
+    VALE_CHECK(edit::convert_zone_ohms(rg.distance_zones[1], false));
+    const Real reach = rg.distance_zones[1].reach_ohms;
+    rg.distance_zones[0].blinder_right_ohms = 6.0;
+    VALE_CHECK(edit::share_load_blocking(rg, "A"));
+    const DistanceZone other = rg.distance_zones[1];
+    VALE_CHECK(other.load_encroachment_enabled && other.load_blocking == LoadBlocking::Blinders && !other.in_primary_ohms && other.reach_ohms == reach);
+    VALE_CHECK_NEAR(other.blinder_right_ohms, 6.0 * other.transformers.z_ohms_pri_to_sec_factor(), 1e-9);
+    VALE_CHECK(!edit::share_load_blocking(rg, "C"));
 }
 
 /// The outline must be where the engine's own test changes its mind.
@@ -392,6 +485,7 @@ void damage() {
 void run_coordination_tests() {
     curves();
     zones();
+    blocking_load();
     pairs();
     editing();
     enabling();

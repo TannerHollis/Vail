@@ -77,6 +77,17 @@ private:
     void update_reach();
     /// Both zones of the check on screen, as seen from the backup.
     void reach_of_check(ReachPlot::Contents& c, QStringList& note);
+    /// The same as the lines lie, with the primary at the origin.
+    void layout_of_check(ReachPlot::Contents& c, QStringList& note);
+    /// Where a backup is on a chart that has the primary at the origin and its line ahead. An impedance z that the backup
+    /// measures belongs at `at + z * scale`.
+    struct Place {
+        Complex at;
+        Real scale{1.0}; // for the voltage, and negative if the backup looks the other way
+        bool same_line{false};
+    };
+    /// Nothing if their lines do not meet.
+    [[nodiscard]] std::optional<Place> place_of_backup() const;
     void add_zones(ReachPlot::Contents& c, const protection::RelayGroup& rg, const std::string& only, Complex offset, Real scale, int slot, QStringList& operating);
     void update_order();
     void update_fault_table();
@@ -113,6 +124,8 @@ private:
     QComboBox* whose_;
     QToolButton* fit_;
     QToolButton* cursors_;
+    QToolButton* blinders_;
+    QToolButton* layout_; // experimental
     QToolButton* copy_;
     QToolButton* save_;
 };

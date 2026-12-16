@@ -21,6 +21,7 @@ Direction = Literal["both", "forward", "reverse"]
 Polarization = Literal["quadrature", "V0", "V2", "dual"]
 Loop = Literal["phase", "ground"]
 Shape = Literal["mho", "quadrilateral"]
+LoadBlocking = Literal["area", "blinders"]
 Scheme = Literal["none", "PUTT", "POTT", "DCB", "DCUB"]
 StudyType = Literal["coordination", "power flow"]
 
@@ -360,7 +361,7 @@ class DistanceZone(DistanceZoneBase):
 
     __slots__ = ()
     _where = "distance_zones"
-    _fields = ('name', 'ct_primary_amps', 'ct_secondary_amps', 'vt_primary_kv_ll', 'vt_secondary_v_ll', 'zone_number', 'loop_type', 'shape', 'direction', 'reach_ohms', 'min_current_pct', 'line_angle_deg', 'reverse_offset_ohms', 'delay_sec', 'in_primary_ohms', 'memory_polarization_factor', 'quad_r_right_ohms', 'quad_r_left_ohms', 'quad_tilt_deg', 'k0_factor', 'k0m_factor', 'parallel_line', 'load_encroachment_enabled', 'min_load_impedance_ohms', 'max_load_angle_deg', 'enabled', 'enabled_by', 'trips')
+    _fields = ('name', 'ct_primary_amps', 'ct_secondary_amps', 'vt_primary_kv_ll', 'vt_secondary_v_ll', 'zone_number', 'loop_type', 'shape', 'direction', 'reach_ohms', 'min_current_pct', 'line_angle_deg', 'reverse_offset_ohms', 'delay_sec', 'in_primary_ohms', 'memory_polarization_factor', 'quad_r_right_ohms', 'quad_r_left_ohms', 'quad_tilt_deg', 'k0_factor', 'k0m_factor', 'parallel_line', 'load_encroachment_enabled', 'load_blocking', 'blinder_right_ohms', 'blinder_left_ohms', 'blinder_angle_deg', 'min_load_impedance_ohms', 'max_load_angle_deg', 'enabled', 'enabled_by', 'trips')
 
     @property
     def ct_primary_amps(self) -> float:
@@ -553,7 +554,7 @@ class DistanceZone(DistanceZoneBase):
 
     @property
     def load_encroachment_enabled(self) -> bool:
-        """True blocks the zone for load."""
+        """True blocks the zone for load, in the way that load_blocking says."""
         return self._get("load_encroachment_enabled")
 
     @load_encroachment_enabled.setter
@@ -561,8 +562,44 @@ class DistanceZone(DistanceZoneBase):
         self._set("load_encroachment_enabled", value)
 
     @property
+    def load_blocking(self) -> LoadBlocking:
+        """What blocks it: an 'area' from min_load_impedance_ohms outwards, up to max_load_angle_deg, or everything outside two 'blinders'."""
+        return self._get("load_blocking")
+
+    @load_blocking.setter
+    def load_blocking(self, value: LoadBlocking) -> None:
+        self._set("load_blocking", value)
+
+    @property
+    def blinder_right_ohms(self) -> float:
+        """Where the right blinder crosses the R axis, ohms. 0 leaves this side open."""
+        return self._get("blinder_right_ohms")
+
+    @blinder_right_ohms.setter
+    def blinder_right_ohms(self, value: float) -> None:
+        self._set("blinder_right_ohms", value)
+
+    @property
+    def blinder_left_ohms(self) -> float:
+        """Where the left blinder crosses the R axis, ohms to the left of the origin. 0 leaves this side open."""
+        return self._get("blinder_left_ohms")
+
+    @blinder_left_ohms.setter
+    def blinder_left_ohms(self, value: float) -> None:
+        self._set("blinder_left_ohms", value)
+
+    @property
+    def blinder_angle_deg(self) -> float:
+        """Angle of both blinders, degrees. 0 makes them parallel to the reach."""
+        return self._get("blinder_angle_deg")
+
+    @blinder_angle_deg.setter
+    def blinder_angle_deg(self, value: float) -> None:
+        self._set("blinder_angle_deg", value)
+
+    @property
     def min_load_impedance_ohms(self) -> float:
-        """Impedance above which it can be load, ohms."""
+        """For an area: impedance above which it can be load, ohms."""
         return self._get("min_load_impedance_ohms")
 
     @min_load_impedance_ohms.setter
@@ -571,7 +608,7 @@ class DistanceZone(DistanceZoneBase):
 
     @property
     def max_load_angle_deg(self) -> float:
-        """Largest angle that can be load, degrees."""
+        """For an area: largest angle that can be load, degrees."""
         return self._get("max_load_angle_deg")
 
     @max_load_angle_deg.setter
@@ -636,13 +673,17 @@ class DistanceZones(Elements[DistanceZone]):
             k0m_factor: complex | None = None,
             parallel_line: Line | int | str | None = None,
             load_encroachment_enabled: bool | None = None,
+            load_blocking: LoadBlocking | None = None,
+            blinder_right_ohms: float | None = None,
+            blinder_left_ohms: float | None = None,
+            blinder_angle_deg: float | None = None,
             min_load_impedance_ohms: float | None = None,
             max_load_angle_deg: float | None = None,
             enabled: bool | None = None,
             enabled_by: OvercurrentBase | DistanceZoneBase | str | None = None,
             trips: bool | None = None) -> DistanceZone:
         """Add one and return it. Anything left out starts as it does in the window."""
-        return self._add(name, {"ct_primary_amps": ct_primary_amps, "ct_secondary_amps": ct_secondary_amps, "vt_primary_kv_ll": vt_primary_kv_ll, "vt_secondary_v_ll": vt_secondary_v_ll, "zone_number": zone_number, "loop_type": loop_type, "shape": shape, "direction": direction, "reach_ohms": reach_ohms, "min_current_pct": min_current_pct, "line_angle_deg": line_angle_deg, "reverse_offset_ohms": reverse_offset_ohms, "delay_sec": delay_sec, "in_primary_ohms": in_primary_ohms, "memory_polarization_factor": memory_polarization_factor, "quad_r_right_ohms": quad_r_right_ohms, "quad_r_left_ohms": quad_r_left_ohms, "quad_tilt_deg": quad_tilt_deg, "k0_factor": k0_factor, "k0m_factor": k0m_factor, "parallel_line": parallel_line, "load_encroachment_enabled": load_encroachment_enabled, "min_load_impedance_ohms": min_load_impedance_ohms, "max_load_angle_deg": max_load_angle_deg, "enabled": enabled, "enabled_by": enabled_by, "trips": trips})
+        return self._add(name, {"ct_primary_amps": ct_primary_amps, "ct_secondary_amps": ct_secondary_amps, "vt_primary_kv_ll": vt_primary_kv_ll, "vt_secondary_v_ll": vt_secondary_v_ll, "zone_number": zone_number, "loop_type": loop_type, "shape": shape, "direction": direction, "reach_ohms": reach_ohms, "min_current_pct": min_current_pct, "line_angle_deg": line_angle_deg, "reverse_offset_ohms": reverse_offset_ohms, "delay_sec": delay_sec, "in_primary_ohms": in_primary_ohms, "memory_polarization_factor": memory_polarization_factor, "quad_r_right_ohms": quad_r_right_ohms, "quad_r_left_ohms": quad_r_left_ohms, "quad_tilt_deg": quad_tilt_deg, "k0_factor": k0_factor, "k0m_factor": k0m_factor, "parallel_line": parallel_line, "load_encroachment_enabled": load_encroachment_enabled, "load_blocking": load_blocking, "blinder_right_ohms": blinder_right_ohms, "blinder_left_ohms": blinder_left_ohms, "blinder_angle_deg": blinder_angle_deg, "min_load_impedance_ohms": min_load_impedance_ohms, "max_load_angle_deg": max_load_angle_deg, "enabled": enabled, "enabled_by": enabled_by, "trips": trips})
 
 
 class DifferentialElement(DifferentialBase):

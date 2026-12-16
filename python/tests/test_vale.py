@@ -757,6 +757,24 @@ class Relays(unittest.TestCase):
         self.assertAlmostEqual(zone.reach_ohms, reach * factor)
         self.assertLess(max(abs(a - b) for a, b in zip(zone.outline(), outline)), 1e-9)
 
+    def test_blinders_keep_load_out(self):
+        zone = self.relay.zones["Z2P"]
+        before = max(p.real for p in zone.outline())
+        zone.update(load_encroachment_enabled=True, load_blocking="blinders", blinder_right_ohms=2, blinder_left_ohms=2, blinder_angle_deg=90)
+        self.assertAlmostEqual(max(p.real for p in zone.outline()), 2)
+        self.assertGreater(before, 2)
+        self.assertAlmostEqual(max(p.real for p in zone.outline(whole=True)), before)
+        self.assertEqual([round(line[0].real, 6) for line in zone.load_limits()], [2, -2])
+        self.assertEqual(self.relay.zones["Z1P"].load_limits(), [])
+        fault = self.study.fault(self.line.point(95))  # 2.2 ohms along R: past the blinder
+        self.assertFalse(fault.relays[self.relay]["Z2P"].operates)
+        zone.blinder_angle_deg = 0  # along the reach they leave the line itself alone
+        self.assertTrue(self.study.fault(self.line.point(95)).relays[self.relay]["Z2P"].operates)
+        self.assertEqual(vale.from_text(self.study._core.to_text()).relays[self.relay.id].zones["Z2P"].load_blocking, "blinders")
+        for wrong in ({"blinder_right_ohms": -1}, {"blinder_angle_deg": 180}, {"load_blocking": "lens"}):
+            with self.subTest(wrong), self.assertRaises(vale.StudyError):
+                zone.update(**wrong)
+
     def test_what_relays_see(self):
         """A bolted three-phase fault on a line: the relay sees the line's own impedance up to it."""
         self.line.b1_pu = 0  # charging current would change it a little
@@ -1443,6 +1461,10 @@ class Plots(unittest.TestCase):
         self.assertEqual(len(study.plot_curves(study.lines[1]).get_legend().get_texts()), 1)
         reach = relay.plot_reach(fault)
         self.assertEqual(len(reach.get_legend().get_texts()), 5)
+        relay.zones["Z2P"].update(load_encroachment_enabled=True, load_blocking="blinders", blinder_right_ohms=3)
+        whole = relay.plot_reach(fault, blinders=True)
+        self.assertEqual(whole.get_xlim(), reach.get_xlim())  # blinders go on without end and leave the axes alone
+        self.assertEqual(len(whole.lines), len(reach.lines) + 1)
         self.assertIn("out of reach", relay.plot_reach(study.fault(study.lines[4].point(90), outages=[study.lines[1]])).get_title("left"))
         new = study.relays.add(study.lines[4], "from")
         new.overcurrent.add("51", ct_primary_amps=600)

@@ -41,6 +41,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QTimer>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QFormLayout>
 #include <QSettings>
@@ -1829,6 +1830,64 @@ private slots:
         QVERIFY(std::abs(c.window.coordination_window().findChild<ReachPlot*>()->contents().zones[0].outline[0] - before) < 1e-9);
     }
 
+    void blinders_keep_load_out() {
+        Coordination c;
+        const auto zones = [&] { return c.doc().study().relay_groups[0].distance_zones; };
+        const auto reach = [&] { return c.window.coordination_window().findChild<ReachPlot*>()->contents().zones[0].outline; };
+        c.relays->select({1, RelayRef::Part::Zone, "Z1P"});
+        c.panel->select({1, RelayRef::Part::Zone, "Z1P"});
+        const auto widest = [&] {
+            Real most = 0.0;
+            for (const Complex z : reach()) most = std::max(most, z.real());
+            return most;
+        };
+        const Real before = widest();
+        const auto pick = [&](const char* text) {
+            auto* box = c.field<QComboBox>("Block load with");
+            box->setCurrentText(text);
+            emit box->activated(box->currentIndex());
+            QCoreApplication::processEvents();
+        };
+        auto* plot = c.window.coordination_window().findChild<ReachPlot*>();
+        auto* button = c.window.coordination_window().findChild<QToolButton*>("blinders");
+        QVERIFY(!button->isEnabled()); // nothing is blocked yet
+        QVERIFY(!c.field<QLineEdit>("Right blinder") && !c.field<QLineEdit>("Load above"));
+        pick("Blinders");
+        QVERIFY(zones()[0].load_encroachment_enabled && zones()[0].load_blocking == protection::LoadBlocking::Blinders);
+        QCOMPARE(widest(), before); // nothing is cut off until there are ohms
+        c.type("Right blinder", "2");
+        c.type("Left blinder", "3");
+        c.type("Blinder angle", "90");
+        QVERIFY(std::abs(widest() - 2.0) < 1e-9 && before > 2.0); // and the chart shows it
+
+        // The button switches between that and the whole zone with its blinders.
+        QVERIFY(button->isEnabled() && !plot->blinders_shown());
+        const auto& z1 = plot->contents().zones[0];
+        QCOMPARE(z1.limits.size(), 2u);
+        QCOMPARE(std::max_element(z1.whole.begin(), z1.whole.end(), [](Complex a, Complex b) { return a.real() < b.real(); })->real(), before);
+        plot->resize(600, 600);
+        const QImage shape = plot->grab().toImage();
+        const QPointF at = plot->to_screen({0.0, 5.0});
+        button->click();
+        QVERIFY(plot->blinders_shown());
+        QVERIFY(plot->grab().toImage() != shape);
+        QCOMPARE(plot->to_screen({0.0, 5.0}), at); // without moving the view
+        button->click();
+        QCOMPARE(plot->grab().toImage(), shape);
+
+        // The same for every zone, in one step.
+        const int steps = c.doc().undo_stack().count();
+        c.window.findChild<QPushButton*>("share_load_blocking")->click();
+        for (const auto& z : zones()) QVERIFY(z.load_encroachment_enabled && z.blinder_right_ohms == 2.0 && z.blinder_left_ohms == 3.0 && z.blinder_angle_deg == 90.0);
+        QCOMPARE(c.doc().undo_stack().count(), steps + 1);
+
+        pick("Load area");
+        QVERIFY(c.field<QLineEdit>("Load above") && !c.field<QLineEdit>("Right blinder"));
+        pick("Nothing");
+        QVERIFY(!zones()[0].load_encroachment_enabled && zones()[0].blinder_right_ohms == 2.0); // kept for later
+        QCOMPARE(widest(), before);
+    }
+
     void elements_enable_each_other() {
         Coordination c;
         const auto relay = [&]() -> const protection::RelayGroup& { return c.doc().study().relay_groups[0]; };
@@ -2046,6 +2105,73 @@ private slots:
             QCOMPARE(now.lines.size(), ahead->remote_bus == there->bus ? 2u : 1u);
             if (now.lines.size() == 2) QCOMPARE(now.lines[1].from, now.lines[0].to);
         }
+    }
+
+    /// The experimental view has the primary at the origin and puts the backup where its line leaves it.
+    void a_check_drawn_as_the_lines_lie() {
+        Coordination c;
+        auto& window = c.window.coordination_window();
+        auto* reach = window.findChild<ReachPlot*>();
+        auto* button = window.findChild<QToolButton*>("layout");
+        c.panel->select({1, RelayRef::Part::Zone, "Z1P"});
+        QVERIFY(button->isHidden()); // for pairs only
+        const auto& groups = c.doc().study().relay_groups;
+        const auto& net = c.doc().network();
+        const auto near = [](Complex a, Complex b) { return std::abs(a - b) < 1e-9; };
+        const auto all_near = [&](const std::vector<Complex>& a, const std::vector<Complex>& b, auto move) {
+            return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [&](Complex x, Complex y) { return near(x, move(y)); });
+        };
+        int behind = 0, facing = 0, back_to_back = 0, faults = 0;
+        for (const auto& primary : groups) {
+            for (const auto& backup : groups) {
+                if (primary.id == backup.id || primary.distance_zones.empty() || backup.distance_zones.empty()) continue;
+                const auto here = *protection::terminal_of(net, primary);
+                const auto there = *protection::terminal_of(net, backup);
+                const std::string own = primary.distance_zones[0].id;
+                const std::string other = backup.distance_zones[1].id;
+                button->setChecked(false);
+                c.panel->show_check({primary.id, backup.id, study::PairKind::Time}, {own, other}, false);
+                QVERIFY(!button->isHidden());
+                const auto before = reach->contents();
+                QVERIFY(before.relays.empty());
+                button->setChecked(true);
+                const auto& now = reach->contents();
+                QCOMPARE(now.zones.size(), 2u);
+                const bool one_line = primary.branch_id == backup.branch_id && primary.is_transformer == backup.is_transformer;
+                if (!button->isEnabled()) {
+                    QVERIFY(now.relays.empty());
+                    continue;
+                }
+                const auto own_zone = protection::zone_outline(primary.distance_zones[0]);
+                const auto other_zone = protection::zone_outline(backup.distance_zones[1]);
+                QVERIFY(all_near(now.zones[0].outline, own_zone, [](Complex z) { return z; })); // like normal
+                QVERIFY(near(now.lines.back().from, 0.0));
+                const Complex line = now.lines.back().to;
+                if (one_line) {
+                    ++facing;
+                    QCOMPARE(now.lines.size(), 1u);
+                    QVERIFY(near(now.relays[1].at, line));
+                    QVERIFY(all_near(now.zones[1].outline, other_zone, [&](Complex z) { return line - z; }));
+                } else if (there.remote_bus == here.bus) {
+                    ++behind;
+                    const Complex up_to = before.lines[0].to; // the backup's line
+                    QVERIFY(near(now.lines[0].from, -up_to) && near(now.lines[0].to, 0.0));
+                    QVERIFY(near(now.relays[1].at, -up_to));
+                    QVERIFY(all_near(now.zones[1].outline, other_zone, [&](Complex z) { return z - up_to; }));
+                    for (const auto& loop : now.loops) { // the fault moves, and its label keeps what the relay measures
+                        if (!loop.measured) continue;
+                        ++faults;
+                        QVERIFY(near(loop.ohms, *loop.measured - up_to));
+                    }
+                } else if (there.bus == here.bus) {
+                    ++back_to_back;
+                    QCOMPARE(now.relays.size(), 1u);
+                    QVERIFY(all_near(now.zones[1].outline, other_zone, [](Complex z) { return -z; }));
+                }
+            }
+        }
+        QVERIFY(behind > 0 && facing > 0 && back_to_back > 0 && faults > 0);
+        QVERIFY(button->isChecked()); // it stays on from pair to pair
     }
 
     /// The tree goes from a pair to its checks, and from a check to the types of fault that test it.

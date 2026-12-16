@@ -163,6 +163,8 @@ template <class V> void fields(V& v, protection::DistanceZone& o) {
     v("k0_factor", o.k0_factor); v("k0m_factor", o.k0m_factor);
     v("mutual_parallel_line_id", o.mutual_parallel_line_id);
     v("load_encroachment_enabled", o.load_encroachment_enabled);
+    v("load_blocking", o.load_blocking, protection::LoadBlocking::Blinders);
+    v("blinder_right_ohms", o.blinder_right_ohms); v("blinder_left_ohms", o.blinder_left_ohms); v("blinder_angle_deg", o.blinder_angle_deg);
     v("min_load_impedance_ohms", o.min_load_impedance_ohms); v("max_load_angle_deg", o.max_load_angle_deg);
     v("enabled", o.enabled); v("enabled_by", o.enabled_by); v("trips", o.trips);
 }

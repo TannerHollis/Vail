@@ -353,9 +353,13 @@ PARTS = {
         "k0_factor": "Zero-sequence compensation, (Z0 - Z1) / 3 Z1.",
         "k0m_factor": "Compensation for the parallel line, Z0M / 3 Z1.",
         "mutual_parallel_line_id": "Parallel line whose ground current is compensated, or None.",
-        "load_encroachment_enabled": "True blocks the zone for load.",
-        "min_load_impedance_ohms": "Impedance above which it can be load, ohms.",
-        "max_load_angle_deg": "Largest angle that can be load, degrees.",
+        "load_encroachment_enabled": "True blocks the zone for load, in the way that load_blocking says.",
+        "load_blocking": "What blocks it: an 'area' from min_load_impedance_ohms outwards, up to max_load_angle_deg, or everything outside two 'blinders'.",
+        "blinder_right_ohms": "Where the right blinder crosses the R axis, ohms. 0 leaves this side open.",
+        "blinder_left_ohms": "Where the left blinder crosses the R axis, ohms to the left of the origin. 0 leaves this side open.",
+        "blinder_angle_deg": "Angle of both blinders, degrees. 0 makes them parallel to the reach.",
+        "min_load_impedance_ohms": "For an area: impedance above which it can be load, ohms.",
+        "max_load_angle_deg": "For an area: largest angle that can be load, degrees.",
         "enabled": "False leaves it out without deleting it.",
         "enabled_by": "Name of the zone or overcurrent element of the same relay that enables it, or '' for none. It only operates while that one picks up.",
         "trips": "False for an element that picks up without tripping: to enable others, for a pilot scheme or for the trip equation.",
@@ -398,6 +402,7 @@ Direction = Literal["both", "forward", "reverse"]
 Polarization = Literal["quadrature", "V0", "V2", "dual"]
 Loop = Literal["phase", "ground"]
 Shape = Literal["mho", "quadrilateral"]
+LoadBlocking = Literal["area", "blinders"]
 Scheme = Literal["none", "PUTT", "POTT", "DCB", "DCUB"]
 StudyType = Literal["coordination", "power flow"]
 '''

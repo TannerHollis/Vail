@@ -141,6 +141,9 @@ template <> struct Names<protection::PolarizationMethod> {
 template <> struct Names<protection::DistanceLoopType> {
     static constexpr const char* list[] = {"phase", "ground"};
 };
+template <> struct Names<protection::LoadBlocking> {
+    static constexpr const char* list[] = {"area", "blinders"};
+};
 template <> struct Names<protection::DistanceZoneShape> {
     static constexpr const char* list[] = {"mho", "quadrilateral"};
 };
@@ -1023,17 +1026,32 @@ PyObject* study_curve_points(PyObject* self, PyObject* args) {
     });
 }
 
+protection::DistanceZone zone_in_primary_ohms(PyObject* self, int id, const char* name) {
+    auto& rg = need_relay(self, id);
+    auto zone = need_element(rg.distance_zones, name);
+    if (!zone.in_primary_ohms) need_ct_ratio(rg, zone);
+    edit::convert_zone_ohms(zone, true);
+    return zone;
+}
+
 /// Corners of a zone in primary ohms.
 PyObject* study_zone_outline(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        int id = 0, whole = 0;
+        const char* name = nullptr;
+        parse(args, "isp", &id, &name, &whole);
+        const auto zone = zone_in_primary_ohms(self, id, name);
+        return list_of(whole ? protection::whole_zone_outline(zone) : protection::zone_outline(zone), [](Complex z) { return to_py(z); });
+    });
+}
+
+PyObject* study_load_limits(PyObject* self, PyObject* args) {
     return guarded([&] {
         int id = 0;
         const char* name = nullptr;
         parse(args, "is", &id, &name);
-        auto& rg = need_relay(self, id);
-        auto zone = need_element(rg.distance_zones, name);
-        if (!zone.in_primary_ohms) need_ct_ratio(rg, zone);
-        edit::convert_zone_ohms(zone, true);
-        return list_of(protection::zone_outline(zone), [](Complex z) { return to_py(z); });
+        return list_of(protection::load_limits(zone_in_primary_ohms(self, id, name)),
+                       [](const std::vector<Complex>& line) { return list_of(line, [](Complex z) { return to_py(z); }); });
     });
 }
 
@@ -1810,6 +1828,7 @@ PyMethodDef study_methods[] = {
     {"damage_time", study_damage_time, METH_VARARGS, nullptr},
     {"curve_points", study_curve_points, METH_VARARGS, nullptr},
     {"zone_outline", study_zone_outline, METH_VARARGS, nullptr},
+    {"load_limits", study_load_limits, METH_VARARGS, nullptr},
     {"convert_zone", study_convert_zone, METH_VARARGS, nullptr},
     {nullptr, nullptr, 0, nullptr},
 };
