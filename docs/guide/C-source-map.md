@@ -37,13 +37,13 @@ The following table counts all lines, with comments and blank lines. Icons and o
 | --- | --- | ---: | ---: |
 | `include/vail` | Declarations of the core library | 30 | 3,978 |
 | `src` without `src/app`, `src/python`, `src/c_api`, `src/cli` | The core library | 28 | 11,645 |
-| `src/app` | The desktop application | 62 | 19,077 |
+| `src/app` | The desktop application | 64 | 19,531 |
 | `src/python` | The compiled Python module | 1 | 2,081 |
 | `src/c_api`, `src/cli` | C interface and command-line program | 2 | 777 |
 | `python/vail` | The Python package | 13 | 8,292 |
 | `python/pyvail`, `python/tools` | Older package, and a tool | 3 | 1,391 |
-| `tests`, `python/tests`, `python/test_pyvail.py` | Tests | 19 | 9,064 |
-| **All** | | | **56,305** |
+| `tests`, `python/tests`, `python/test_pyvail.py` | Tests | 19 | 9,113 |
+| **All** | | | **56,808** |
 
 ## Core library {#core}
 
@@ -226,7 +226,7 @@ The following files are in `src/app`. A row with two names has a header and a so
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `main.cpp` | 27 | Start of the program |
+| `main.cpp` | 30 | Start of the program |
 | `document.hpp`, `.cpp` | 139 | The open study, undo, opening, and saving |
 | `main_window.hpp`, `.cpp` | 1,527 | Main window: panels, menus, files, faults, and requests from scripts |
 | `main_window_cases.cpp` | 540 | The part of the main window for contingencies, cases, and power flow studies |
@@ -260,7 +260,8 @@ The following files are in `src/app`. A row with two names has a header and a so
 | `script_host.hpp`, `.cpp` | 326 | Finds Python, runs scripts in a process, and passes on their requests |
 | `message_pipe.hpp` | 32 | The format of messages to and from Python |
 | `results_panel.hpp`, `.cpp` | 538 | Plots and tables from scripts |
-| `theme.hpp`, `.cpp` | 392 | Themes, all colors, the style sheet, and icons |
+| `theme.hpp`, `.cpp` | 396 | Themes, all colors, the style sheet, and icons |
+| `title_bar.hpp`, `.cpp` | 447 | The title bar of a window, with its menus and buttons |
 | `vail.rc` | 1 | Gives the program file its icon |
 | `resources/` |  | 49 icons as SVG files, the program icon, and `vail.qrc`, which lists what goes into the program |
 
@@ -335,7 +336,7 @@ The following tests are in C++, in the folder `tests`.
 | --- | ---: | --- |
 | `test_main.cpp` | 48 | Runs all groups of core tests, and counts failures |
 | `test_harness.hpp` | 44 | `VAIL_CHECK` and the other checks that the core tests use |
-| `test_app.cpp` | 2,803 | The window, with mouse and keyboard events |
+| `test_app.cpp` | 2,852 | The window, with mouse and keyboard events |
 | `test_cases.cpp` | 140 | Cases: file, editing, and solving |
 | `test_coordination.cpp` | 496 | Curves, zones, load blocking, enabling conditions, and damage curves |
 | `test_edit.cpp` | 195 | Edits of a whole study, and the diagram geometry |

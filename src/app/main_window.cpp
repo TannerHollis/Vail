@@ -46,7 +46,7 @@ const char* kFilter = QT_TRANSLATE_NOOP("MainWindow", "Vail studies (*.json)");
 
 } // namespace
 
-MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
+MainWindow::MainWindow(QWidget* parent) : Window(parent) {
     scene_ = new OneLineScene(doc_, [this](Study& draft, Ref& ref, bool is_new) {
         return EquipmentDialog::edit(draft, ref, is_new, front(), damage_tab_);
     }, this);
@@ -85,7 +85,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     resize(1440, 900);
     default_layout_ = saveState(kLayoutVersion);
     const QSettings settings;
-    restoreGeometry(settings.value("window_geometry").toByteArray());
+    restore_place(settings.value("window_geometry").toByteArray());
     restoreState(settings.value("window_layout").toByteArray(), kLayoutVersion);
     issues_dock_->hide(); // nothing to show in these yet
     levels_dock_->hide();
@@ -344,7 +344,7 @@ void MainWindow::build_actions() {
     bar->setMovable(false);
     bar->setIconSize(QSize(18, 18));
 
-    QMenu* file = menuBar()->addMenu(tr("&File"));
+    QMenu* file = menus()->addMenu(tr("&File"));
     bar->addAction(with_icon(add(file, tr("&New"), QKeySequence::New, [this] {
         if (!ready_to_replace()) return;
         doc_.reset({});
@@ -381,7 +381,7 @@ void MainWindow::build_actions() {
     add(file, tr("E&xit"), QKeySequence("Alt+F4"), [this] { close(); });
     update_recent();
 
-    QMenu* edit = menuBar()->addMenu(tr("&Edit"));
+    QMenu* edit = menus()->addMenu(tr("&Edit"));
     QAction* undo = doc_.undo_stack().createUndoAction(this, tr("&Undo"));
     QAction* redo = doc_.undo_stack().createRedoAction(this, tr("&Redo"));
     undo->setShortcut(QKeySequence::Undo);
@@ -422,10 +422,10 @@ void MainWindow::build_actions() {
     }), "search");
     add(edit, tr("&System Settings..."), {}, [this] { edit_system(); });
 
-    QMenu* draw = menuBar()->addMenu(tr("&Draw"));
-    QMenu* view = menuBar()->addMenu(tr("&View"));
-    QMenu* study = menuBar()->addMenu(tr("&Study"));
-    script_menu_ = menuBar()->addMenu(tr("S&cript"));
+    QMenu* draw = menus()->addMenu(tr("&Draw"));
+    QMenu* view = menus()->addMenu(tr("&View"));
+    QMenu* study = menus()->addMenu(tr("&Study"));
+    script_menu_ = menus()->addMenu(tr("S&cript"));
 
     bar->addSeparator();
     bar->addAction(with_icon(add(view, tr("Zoom &In"), QKeySequence::ZoomIn, [this] { split_->active()->zoom_by(1.25); }), "zoom_in"));
@@ -771,7 +771,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         event->ignore();
         return;
     }
-    QSettings().setValue("window_geometry", saveGeometry());
+    QSettings().setValue("window_geometry", save_place());
     QSettings().setValue("window_layout", saveState(kLayoutVersion));
     QStringList open;
     for (const ScriptTab* t : scripts_->tabs()) {
@@ -787,7 +787,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 
 void MainWindow::changeEvent(QEvent* event) {
     if (event->type() == QEvent::ActivationChange && isActiveWindow()) scripts_->reload_changed();
-    QMainWindow::changeEvent(event);
+    Window::changeEvent(event);
 }
 
 void MainWindow::export_pdf() {

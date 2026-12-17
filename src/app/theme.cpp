@@ -62,7 +62,7 @@ DiagramColors dark_diagram(const char* canvas, const char* grid, const char* tex
 QString style_sheet(const Theme& t) {
     QString css = R"(
 QMainWindow, QDialog { background: @window; }
-QMenuBar { background: @surface; border-bottom: 1px solid @border; padding: 1px 4px; }
+QMenuBar { background: @surface; border: none; padding: 1px 4px; }
 QMenuBar::item { padding: 5px 10px; border-radius: 4px; background: transparent; }
 QMenuBar::item:selected { background: @hover; }
 QMenu { background: @surface; border: 1px solid @border; padding: 5px; }
@@ -169,11 +169,10 @@ QAbstractScrollArea::corner { background: @window; }
 QToolTip { background: @raised; color: @text; border: 1px solid @border; padding: 4px; }
 )";
     css.replace("@tick", t.accent.lightnessF() > 0.6 ? "tick_dark" : "tick_light");
-    const QColor hover = t.dark ? t.raised.lighter(125) : t.raised.darker(106);
     const QColor thumb = t.dark ? t.border.lighter(125) : t.border.darker(112);
     const std::pair<const char*, QColor> values[] = {
         {"@window", t.window}, {"@surface", t.surface}, {"@raised", t.raised}, {"@border", t.border}, {"@text", t.text},
-        {"@muted", t.muted}, {"@accent", t.accent}, {"@selection", t.selection}, {"@hover", hover}, {"@thumb", thumb},
+        {"@muted", t.muted}, {"@accent", t.accent}, {"@selection", t.selection}, {"@hover", t.hover()}, {"@thumb", thumb},
         {"@problem", t.diagram.fault}, {"@field", t.dark ? t.window.darker(112) : t.surface},
     };
     for (const auto& [key, color] : values) css.replace(key, color.name());
@@ -222,6 +221,7 @@ ThemeManager::ThemeManager() {
     for (Theme& t : themes_) {
         t.script = script_colors(t);
         t.plot = plot_colors(t);
+        t.close = QColor("#c42b1c"); // as everywhere in Windows
     }
 }
 

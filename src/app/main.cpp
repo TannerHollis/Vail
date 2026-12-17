@@ -1,5 +1,6 @@
 #include "main_window.hpp"
 #include "theme.hpp"
+#include "title_bar.hpp"
 
 #include <QApplication>
 #include <QSettings>
@@ -17,6 +18,8 @@ int main(int argc, char** argv) {
 
     vail::app::ThemeManager::instance().apply(QSettings().value("theme").toString());
     QApplication::setWindowIcon(QIcon(":/icons/vail.svg"));
+
+    vail::app::color_native_frames();
 
     vail::app::MainWindow window;
     window.show();

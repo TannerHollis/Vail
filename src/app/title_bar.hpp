@@ -1,0 +1,89 @@
+#pragma once
+
+#include <QAbstractButton>
+#include <QMainWindow>
+
+class QMenuBar;
+
+namespace vail::app {
+
+/// Minimize, maximize, or close.
+class CaptionButton : public QAbstractButton {
+    Q_OBJECT
+
+public:
+    enum class Role { Minimize, Maximize, Close };
+    CaptionButton(Role role, QWidget* parent);
+
+    /// Windows keeps the mouse over the maximize button to itself, so the window says where it is.
+    void set_native(bool hovered, bool pressed);
+    [[nodiscard]] bool native_pressed() const { return pressed_; }
+    [[nodiscard]] QSize sizeHint() const override { return {46, 34}; }
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+
+private:
+    Role role_;
+    bool hovered_{false};
+    bool pressed_{false};
+};
+
+/// The icon, menus, title, and buttons at the top of a window, in the colors of the theme.
+class TitleBar : public QWidget {
+    Q_OBJECT
+
+public:
+    explicit TitleBar(QWidget* window);
+
+    [[nodiscard]] QMenuBar* menus() const { return menus_; }
+    [[nodiscard]] CaptionButton* maximize_button() const { return maximize_; }
+
+    enum class Part { Control, Icon, Empty };
+    /// What is at a point of the bar. The window can be moved by its empty parts.
+    [[nodiscard]] Part part_at(const QPoint& at) const;
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+
+private:
+    [[nodiscard]] QRect icon_area() const;
+    QMenuBar* menus_;
+    CaptionButton* minimize_;
+    CaptionButton* maximize_;
+    CaptionButton* close_;
+};
+
+/// A window with that bar in place of the one from Windows, which still moves, resizes, snaps, and shadows it. Elsewhere, it
+/// is an ordinary window.
+class Window : public QMainWindow {
+    Q_OBJECT
+
+public:
+    explicit Window(QWidget* parent = nullptr);
+
+    /// Instead of menuBar(), which would put a second one in place of the title bar.
+    [[nodiscard]] QMenuBar* menus() const { return menus_; }
+    [[nodiscard]] TitleBar* title_bar() const { return bar_; }
+    /// Instead of showMaximized() and showNormal(). Without a frame, Qt only gives the window the size of the screen, and Windows
+    /// would not know that it is maximized.
+    void set_maximized(bool on);
+    /// Instead of saveGeometry() and restoreGeometry(), for the same reason.
+    [[nodiscard]] QByteArray save_place() const;
+    void restore_place(const QByteArray& saved);
+
+protected:
+    bool event(QEvent* event) override;
+    bool nativeEvent(const QByteArray& type, void* message, qintptr* result) override;
+
+private:
+    TitleBar* bar_{nullptr};
+    QMenuBar* menus_;
+    bool maximize_when_shown_{false};
+    QRect normal_; // where it is when it isn't maximized
+};
+
+/// Give the title bars that Windows draws, such as those of dialogs, the colors of the theme from now on. Needs Windows 11.
+void color_native_frames();
+
+} // namespace vail::app

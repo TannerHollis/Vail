@@ -28,14 +28,14 @@ live in the window. The tests can also build the whole window without the progra
 
 The following picture shows the main window with the sample network, two studies, and a fault from a coverage check.
 
-![The main window. Numbered marks show the menu bar, the toolbar, the banner, the Equipment and Studies panels, the diagram, the Relays panel with its pairs, and the status bar.](images/15-window.png "The main window in the **Light** theme, with nine numbered parts.")
+![The main window. Numbered marks show the title bar with the menus, the toolbar, the banner, the Equipment and Studies panels, the diagram, the Relays panel with its pairs, and the status bar.](images/15-window.png "The main window in the **Light** theme, with nine numbered parts.")
 
 The following table names each part and the class that implements it. A *class* is a piece of a C++ program that keeps some data
 together with the functions that work on it.
 
 | Part | What it is | Class |
 | --- | --- | --- |
-| 1 | Menu bar: **File**, **Edit**, **Draw**, **View**, **Study**, and **Script** | `MainWindow` |
+| 1 | Title bar, with the menus **File**, **Edit**, **Draw**, **View**, **Study**, and **Script** | `TitleBar`, `MainWindow` |
 | 2 | Toolbar. Every button is also in a menu. **Show** picks the quantity written on the diagram | `MainWindow` |
 | 3 | Banner. It appears while the diagram shows other conditions than the base model | `MainWindow` |
 | 4 | **Equipment**: everything in the study, with a search box | `EquipmentList` |
@@ -78,6 +78,7 @@ int main(int argc, char** argv) {
     // ...
     vail::app::ThemeManager::instance().apply(QSettings().value("theme").toString());
     QApplication::setWindowIcon(QIcon(":/icons/vail.svg"));
+    vail::app::color_native_frames();
 
     vail::app::MainWindow window;
     window.show();
@@ -672,6 +673,22 @@ diagram carry meaning: red for a fault, green for solved values, gray for out of
 
 Icons are small SVG drawings without a color of their own. Vail fills in the text color of the theme when it loads them, apart from a
 few that are always green or red, such as **Place Fault**.
+
+### The title bar {#title-bar}
+
+On Windows, the main window and the two study windows draw their own title bar, so it has the colors of the theme and room for the
+menus. Their class is `Window` in `title_bar.cpp`. Windows still treats each one as an ordinary window: you can drag it to the edge of
+the screen to snap it, double-click the title bar to maximize it, and resize it at its edges.
+
+This works because Windows asks a window two questions, and `Window::nativeEvent` answers them:
+
+- **How much of you is frame?** None. The whole window belongs to Vail, and Windows adds only the shadow.
+- **What is at this point?** An edge, the title bar, the maximize button, or an ordinary part of the window. Windows then does the
+  moving and resizing itself. On Windows 11, it also shows its layouts when you point at the maximize button.
+
+Dialogs keep the title bar that Windows draws. On Windows 11, `color_native_frames()` gives it the colors of the theme.
+
+If you add a menu, use `menus()`. The `menuBar()` function of Qt would put a second menu bar in place of the title bar.
 
 ## Settings that Vail remembers {#settings}
 

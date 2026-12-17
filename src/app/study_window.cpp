@@ -23,20 +23,20 @@ void StudyWindow::present(bool focus) {
 }
 
 void StudyWindow::save_layout() {
-    QSettings().setValue(name_ + "_geometry", saveGeometry());
+    QSettings().setValue(name_ + "_geometry", save_place());
     QSettings().setValue(name_ + "_layout", saveState(kVersion));
 }
 
 void StudyWindow::restore_layout() {
     first_layout_ = saveState(kVersion);
     const QSettings settings;
-    restoreGeometry(settings.value(name_ + "_geometry").toByteArray());
+    restore_place(settings.value(name_ + "_geometry").toByteArray());
     restoreState(settings.value(name_ + "_layout").toByteArray(), kVersion);
 }
 
 void StudyWindow::reset_layout(const QWidget& near_to) {
     restoreState(first_layout_, kVersion);
-    setWindowState(windowState() & ~(Qt::WindowMaximized | Qt::WindowFullScreen));
+    if (isMaximized()) set_maximized(false);
     resize(first_size_);
     move(near_to.pos() + QPoint(40, 40));
 }

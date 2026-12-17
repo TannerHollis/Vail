@@ -13,9 +13,9 @@
 #include "split_view.hpp"
 #include "study_results.hpp"
 #include "study_window.hpp"
+#include "title_bar.hpp"
 
 #include <QElapsedTimer>
-#include <QMainWindow>
 
 class QActionGroup;
 class QDockWidget;
@@ -29,7 +29,7 @@ class QTabWidget;
 
 namespace vail::app {
 
-class MainWindow : public QMainWindow {
+class MainWindow : public Window {
     Q_OBJECT
 
 public:

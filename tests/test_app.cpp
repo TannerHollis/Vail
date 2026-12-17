@@ -23,6 +23,7 @@
 #include <vail/edit/diagram.hpp>
 #include <vail/study/run.hpp>
 
+#include <QMenuBar>
 #include <QAction>
 #include <QBuffer>
 #include <QCheckBox>
@@ -665,6 +666,54 @@ private slots:
             for (int q = 0; q < 6; ++q) scene->set_quantity(static_cast<FaultQuantity>(q));
         }
         QVERIFY(!window.grab().isNull());
+    }
+
+    void windows_have_a_bar_of_their_own() {
+#ifndef Q_OS_WIN
+        QSKIP("Only on Windows");
+#else
+        Window window;
+        window.setWindowTitle("Study[*] - Vail");
+        window.setWindowIcon(QIcon(":/icons/vail.svg"));
+        auto* bar = window.title_bar();
+        QVERIFY(bar);
+        QCOMPARE(window.menuWidget(), static_cast<QWidget*>(bar));
+        auto* menu = window.menus()->addMenu("&File");
+        menu->addAction("Open");
+        window.resize(700, 400);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QCOMPARE(bar->width(), window.width());
+
+        // The icon has the menu of the window, the menus are controls, and the rest moves the window.
+        QCOMPARE(bar->part_at({19, 17}), TitleBar::Part::Icon);
+        QCOMPARE(bar->part_at(window.menus()->geometry().topLeft() + window.menus()->actionGeometry(menu->menuAction()).center()), TitleBar::Part::Control);
+        QCOMPARE(bar->part_at({500, 17}), TitleBar::Part::Empty);
+        QCOMPARE(bar->part_at({690, 17}), TitleBar::Part::Control);
+
+        const QSize size = window.size();
+        bar->maximize_button()->click();
+        QTRY_VERIFY(window.isMaximized());
+        QCOMPARE(bar->maximize_button()->accessibleName(), QString("Restore"));
+        const QByteArray place = window.save_place();
+        bar->maximize_button()->click();
+        QTRY_VERIFY(!window.isMaximized());
+        QTRY_COMPARE(window.size(), size);
+
+        // A window that was maximized opens maximized, and goes back to the size from before that.
+        Window again;
+        again.restore_place(place);
+        again.show();
+        QTRY_VERIFY(again.isMaximized());
+        again.set_maximized(false);
+        QTRY_COMPARE(again.size(), size);
+        if (qEnvironmentVariableIsSet("VAIL_SHOTS")) again.grab().save(qEnvironmentVariable("VAIL_SHOTS") + "/bar.png");
+
+        for (auto* button : bar->findChildren<CaptionButton*>()) {
+            if (button->accessibleName() == "Close") button->click();
+        }
+        QVERIFY(!window.isVisible());
+#endif
     }
 
     void conductors_of_a_line_can_open() {

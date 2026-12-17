@@ -153,10 +153,14 @@ if(VAIL_BUILD_APP)
             src/app/pair_cases.cpp src/app/pair_cases.hpp src/app/pair_dialog.cpp src/app/pair_dialog.hpp
             src/app/main_window_pairs.cpp src/app/case_tools.hpp src/app/study_window.hpp src/app/study_window.cpp
             src/app/theme.cpp src/app/theme.hpp
+            src/app/title_bar.cpp src/app/title_bar.hpp
             src/app/resources/vail.qrc
         )
         set_target_properties(vail_app PROPERTIES AUTOMOC ON AUTORCC ON)
         target_link_libraries(vail_app PUBLIC vail_core Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg)
+        if(WIN32)
+            target_link_libraries(vail_app PRIVATE dwmapi shell32) # the title bar
+        endif()
 
         add_executable(vail_studio WIN32 src/app/main.cpp)
         if(WIN32)

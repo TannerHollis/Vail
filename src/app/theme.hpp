@@ -74,6 +74,10 @@ struct Theme {
     DiagramColors diagram;
     ScriptColors script{};
     PlotColors plot{};
+    QColor close; // under the mouse on the button that closes a window
+
+    /// Behind a control under the mouse.
+    [[nodiscard]] QColor hover() const { return dark ? raised.lighter(125) : raised.darker(106); }
 };
 
 /// The active theme. Widgets that draw for themselves listen to changed().

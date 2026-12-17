@@ -1,12 +1,12 @@
 #pragma once
 
-#include <QMainWindow>
+#include "title_bar.hpp"
 
 namespace vail::app {
 
 /// A window of its own for one type of study, next to the main window. It has no parent: Windows would otherwise keep it
 /// above the main window and leave it out of the taskbar. The main window makes and deletes it.
-class StudyWindow : public QMainWindow {
+class StudyWindow : public Window {
     Q_OBJECT
 
 public:
