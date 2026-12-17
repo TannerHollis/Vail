@@ -1,53 +1,56 @@
-<img src="src/app/resources/icons/vail.svg" alt="Vail logo" width="96">
+<div align="center">
+
+<img src="src/app/resources/icons/vail.svg" alt="" width="120">
 
 # Vail
 
-Vail is a Windows program for power flow, short circuit, and relay coordination studies of electric power systems. You draw a one-line
-diagram, and the results appear on it. The solvers are in C++, the window uses Qt, and you can write scripts in Python.
+**Draw the network. Place a fault. See which relay trips first.**
 
-![The sample network with a ground fault on a line, and the currents and voltages written on the diagram.](docs/guide/images/03-fault.png)
+Power flow, short circuit, and relay coordination for Windows, with Python built in.
 
-## What you can do with it
+[Guided tour](docs/guide/03-guided-tour.md) &nbsp;·&nbsp; [Get started](#get-started) &nbsp;·&nbsp; [Guide](docs/guide/README.md) &nbsp;·&nbsp; [Python reference](docs/guide/B-scripting-reference.md)
 
-- **Power flow:** Solve the base case, and study outages and load changes as contingencies.
-- **Short circuit:** Place a fault on a bus or anywhere along a line, with fault resistance, outages, open conductors, and inverters.
-- **Protection:** Set distance, overcurrent, and pilot elements, and see which relay trips first.
-- **Coordination:** Compare curves, reach, and trip times, and search for the worst case of a pair of relays.
-- **Python:** Write scripts in the built-in editor or run them on their own, with plots, CSV, and Excel files.
-- **Study files:** Each save keeps the earlier versions. Compare two studies, review the changes of two people, and issue a study with
-  its results.
+<br>
 
-Before you rely on a result for a real system, read [Limits and assumptions](docs/guide/19-limits.md). Vail hasn't been compared with a
-commercial short circuit program on a large real network, and it can't read ASPEN OneLiner files.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/window-dark.png">
+  <img src="docs/images/window-light.png" alt="The Vail window with a ground fault on a line. Currents and voltages are written on the one-line diagram.">
+</picture>
 
-## Build and start Vail
+</div>
 
-You need the following tools:
+## See the answer on the diagram
 
-| Tool | Version | For |
-| --- | --- | --- |
-| Visual Studio with C++ | 2022 or later | Everything |
-| CMake | 3.20 or later, and 3.26 for the Python module | Everything |
-| Qt | 6 | The window |
-| Python | 3.10 or later | Scripting |
+Click a bus, or anywhere along a line, and Vail solves the fault at once. Currents, voltages, and directions appear where they belong. Change the type, the place, or the resistance, and the diagram follows.
 
-In the folder of the repository, run the following commands in PowerShell:
+## Coordinate relays with everything in view
 
-```powershell
-cmake -S . -B build
-cmake --build build --config Release
-.\build\Release\vail_studio.exe
-```
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/curves-dark.png">
+        <img src="docs/images/curves-light.png" alt="Time-current curves of two relay elements, with the damage curves of a transformer and a line.">
+      </picture>
+      <br><b>Curves and damage</b><br>
+      Compare trip times with what a transformer or a line can stand.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/reach-dark.png">
+        <img src="docs/images/reach-light.png" alt="Two distance zones on an impedance plot, with the line and the measured fault.">
+      </picture>
+      <br><b>Distance zones</b><br>
+      See what each zone covers, and what the relay measures.
+    </td>
+  </tr>
+</table>
 
-If Qt isn't in `C:\Qt\6.9.0\msvc2022_64`, then add `-DCMAKE_PREFIX_PATH=` and its folder to the first command. If Qt or Python is
-missing, then CMake prints a warning and leaves out the parts that need it.
+Vail can also search for the worst case of each relay pair, over fault types, places along the line, and outages.
 
-To try Vail, choose **File > Open Sample > 6-Bus Protection System**, and follow the [guided tour](docs/guide/03-guided-tour.md).
+## Ask bigger questions in Python
 
-## Use Vail from Python
-
-This script solves the power flow of the sample study, calculates a ground fault in the middle of a line, and then moves the fault along
-the line with each line out of service in turn:
+Move three types of fault along a line, and plot the result:
 
 ```python
 import vail
@@ -55,36 +58,46 @@ import vail
 study = vail.sample("6-bus")
 line = study.lines["LINE_2_3_CKT1"]
 
-flow = study.power_flow()
-print(flow.converged, flow.losses_mw)
-
-fault = study.fault(line.point(50), "1LG", r_ohm=5)
-print(fault.amps)
-
-sweep = study.sweep(line.points(range(5, 100, 5)), ["3LG", "1LG"], outages=[None, *study.lines])
-sweep.table().to_csv("line_sweep.csv")
+sweep = study.sweep(line.points(range(5, 100, 5)), ["3LG", "1LG", "LL"])
+print(sweep.highest.amps)
+sweep.plot().figure.savefig("sweep.png")
 ```
 
-To run it outside the window, set the search path first:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/plot-dark.png">
+  <img src="docs/images/plot-light.png" alt="Fault current along the line for three types of fault.">
+</picture>
+
+Write scripts in the built-in editor with completion, or [run them without the window](docs/guide/17-build-test-extend.md#use-the-package-outside-the-window). Tables go to CSV and Excel.
+
+## Never lose a version
+
+- **Save as usual.** Each save keeps the earlier versions, so you can open, compare, or name any of them.
+- **Work on the same study.** If a coworker saved first, Vail shows both sets of changes, and you choose what to keep.
+- **Issue a study.** Keep it together with its results, and check it against a newer model later.
+
+## Get started
+
+You need Windows, Visual Studio 2022 or later with C++, CMake 3.26, Qt 6, and Python 3.10 or later. In the folder of the repository, run the following commands in PowerShell:
 
 ```powershell
-$env:PYTHONPATH = "$PWD\build\Release\python"
+cmake -S . -B build
+cmake --build build --config Release
+.\build\Release\vail_studio.exe
 ```
 
-## Run the tests
+Then choose **File > Open Sample > 6-Bus Protection System**, and follow the [guided tour](docs/guide/03-guided-tour.md).
 
-```powershell
-ctest --test-dir build -C Release --output-on-failure
-```
+If CMake can't find Qt, see [Build the program](docs/guide/17-build-test-extend.md#build-the-program).
 
 ## Learn more
 
-| Document | What it covers |
+| If you want to | Read |
 | --- | --- |
-| [Guide](docs/guide/README.md), also as a [PDF](docs/guide/Vail-Guide.pdf) | How Vail works, from the equations to the code |
-| [Scripting reference](docs/guide/B-scripting-reference.md) | Every class and function of the `vail` package |
-| [Build, test, and extend](docs/guide/17-build-test-extend.md) | Build options, tests, and how to add to Vail |
-| [Source map](docs/guide/C-source-map.md) | What each source file does |
-| [Known issues](docs/KNOWN_ISSUES.md) | What is missing or wrong |
+| Understand how Vail works, from the equations to the code | [The guide](docs/guide/README.md), or its [PDF](docs/guide/Vail-Guide.pdf) |
+| Follow one complete study by hand | [Full walkthrough](docs/guide/18-full-walkthrough.md) |
+| Build, test, or extend Vail | [Build, test, and extend](docs/guide/17-build-test-extend.md) |
+| Know what is missing | [Known issues](docs/KNOWN_ISSUES.md) |
 
-The design notes are in [`docs`](docs).
+> [!IMPORTANT]
+> Vail is at version 0.1 and hasn't been compared with a commercial short circuit program on a large real network. Before a result decides a setting or a rating, calculate it a second way, and read [Limits and assumptions](docs/guide/19-limits.md).
