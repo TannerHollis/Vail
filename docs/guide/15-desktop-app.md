@@ -79,12 +79,13 @@ int main(int argc, char** argv) {
     vail::app::ThemeManager::instance().apply(QSettings().value("theme").toString());
     QApplication::setWindowIcon(QIcon(":/icons/vail.svg"));
     vail::app::use_own_title_bars();
+    vail::app::take_file_type();
 
     vail::app::MainWindow window;
     window.show();
     window.restore_scripts();
     const QStringList args = QApplication::arguments();
-    if (args.size() > 1) window.open_file(args.at(1));
+    if (!window.offer_recovery() && args.size() > 1) window.open_file(args.at(1));
     return QApplication::exec();
 }
 ```
@@ -93,11 +94,14 @@ It runs in this order:
 
 1. `QApplication` starts Qt. The two names decide where Qt keeps your settings.
 2. The theme is applied before any window exists, so the window never appears in the wrong colors.
-3. The constructor of `MainWindow` builds the document, the diagram, every panel, the menus, and the two study windows, and connects
+3. `take_file_type()` makes Windows open `.vail` files with this program. It writes only under the keys of the current user, and leaves the choice
+   alone if you gave these files to another program, or if another copy of Vail has them and still exists.
+4. The constructor of `MainWindow` builds the document, the diagram, every panel, the menus, and the two study windows, and connects
    them. It then restores the size and layout from the last session.
-4. `restore_scripts()` opens the scripts that were open last time. It never runs them.
-5. If the command line has a file name, Vail opens that study.
-6. `exec()` starts the event loop, and returns when you close the window.
+5. `restore_scripts()` opens the scripts that were open last time. It never runs them.
+6. If Vail stopped with unsaved work the last time, `offer_recovery()` [offers it](14-study-files.md#local-copies). Otherwise, if the command line has a
+   file name, Vail opens that study. Windows passes the name this way when you double-click a file.
+7. `exec()` starts the event loop, and returns when you close the window.
 
 The omitted lines copy settings that were saved under the name "Vale", if there are none under "Vail".
 
@@ -605,6 +609,12 @@ opened or last saved, and reads the list from it when the panel is open. Clearin
 don't touch the file. They go into a small record of type `Pending`, which is part of each undo step, and the next save carries it out. This
 is why you can undo all three.
 
+### Issued Results
+
+The **Issued Results** panel appears when you open an [issued study](14-study-files.md#issue), and goes away with it. It lists the stored results,
+grouped by study and pair. `IssuedRunner` solves them again in the background, first in the issued study itself, and then in any model that you
+choose. A newer request stops the one at work. Clicking a result selects its equipment on the diagram. **Save Report...** turns the same list into a PDF.
+
 ## Coordination window {#coordination-window}
 
 **Study > Relay Coordination** (**F7**) opens the coordination window. At its left is the study: every pair, its checks, and their worst
@@ -746,6 +756,7 @@ screen until it ends. The following figure and table show how Vail divides its w
 | The **Changes** panel. A study with 3,000 buses takes about 0.15 s | UI thread |
 | All saved studies, after each change | `StudyRunner`, in the background |
 | **Find Worst Cases** | `SearchRunner`, in the background, with progress and a way to stop |
+| The check of an issued study | `IssuedRunner`, in the background, with progress and a way to stop |
 | Scripts, and completion in the editor | Two separate Python processes |
 
 A single fault is a small calculation, so the window waits for it. The studies are different: each change can mean hundreds of
@@ -783,7 +794,7 @@ Inside these calculations, `in_parallel` from `include/vail/core/parallel.hpp` s
 
 ## Test the application without a person {#testing}
 
-`tests/test_app.cpp` has 67 tests that use the real window, scene, and panels. They run on Qt's *offscreen* platform, which draws into
+`tests/test_app.cpp` has 83 tests that use the real window, scene, and panels. They run on Qt's *offscreen* platform, which draws into
 memory, so no window appears. The tests send the same kinds of mouse and key events that Windows would cause. The following test drags a
 bus and checks the promise of one undo step.
 

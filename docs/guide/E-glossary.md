@@ -38,11 +38,16 @@ The numbers come from a standard list of protection functions. The following one
 | Coordination time interval (CTI) | Least time between the primary and its backup | [12](12-coordination.md) |
 | Coverage | Share of a line for which a relay operates, whatever is out | [12](12-coordination.md) |
 | CT, VT | Current transformer, voltage transformer | [10](10-relays-and-overcurrent.md) |
+| Export | Copy of one version of a study without its history, to send out | [14](14-study-files.md#history) |
 | Factorization | Splitting a matrix into two triangular ones, so that it can be solved quickly | [7](07-sparse-solver.md) |
 | Fill-in | New entries that appear in a matrix while it's factored | [7](07-sparse-solver.md) |
 | Grounding bank | Transformer whose only purpose is a path for ground current | [6](06-network-model.md) |
+| gzip | Widely used format for compressed files; a `.vail` file is one | [14](14-study-files.md#compressed) |
+| History | Earlier versions of a study, kept in its file | [14](14-study-files.md#history) |
 | IBR | Inverter-based resource, such as a solar or battery plant | [9](09-short-circuit.md) |
+| Identity | Permanent mark of an item, which stays when its number or name changes | [14](14-study-files.md#identities) |
 | Infeed | Current that joins between a relay and the fault, and shortens the reach of the relay | [18](18-full-walkthrough.md#step-backup) |
+| Issued study | One version of a study with its results, as it was sent out | [14](14-study-files.md#issue) |
 | Jacobian | Matrix of the derivatives of power by angle and voltage | [8](08-power-flow.md) |
 | Margin | Time of the backup minus time of the primary | [12](12-coordination.md) |
 | Mho | Distance characteristic in the shape of a circle through the origin | [11](11-distance-and-pilot.md) |
@@ -68,6 +73,7 @@ The numbers come from a standard list of protection functions. The following one
 | Subtransient reactance | Reactance of a generator in the first cycles of a fault, $X''_d$ | [9](09-short-circuit.md) |
 | Terminal | One end of a line, or one side of a transformer, with its relays | [12](12-coordination.md) |
 | Time dial | Factor that moves a time curve up or down | [10](10-relays-and-overcurrent.md) |
+| Version | State of a study after one save | [14](14-study-files.md#history) |
 | Worst case | The fault and outage that give a check its least favorable result | [12](12-coordination.md) |
 | X/R | Ratio that decides how fast the direct current part of a fault decays | [9](09-short-circuit.md) |
 | Zone | Distance element with a reach and a delay | [11](11-distance-and-pilot.md) |

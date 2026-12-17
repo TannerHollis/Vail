@@ -24,7 +24,7 @@ Working now, without the window:
 ```python
 import vail
 
-study = vail.open("north.json")                     # or vail.new(), vail.sample("6-bus")
+study = vail.open("north.vail")                     # or vail.new(), vail.sample("6-bus")
 
 # Search
 weak = [b for b in study.buses if b.base_kv == 138 and "SUB" in b.name]
@@ -249,8 +249,15 @@ conditions, not results.
 
 Running a case goes through one function, `study::run`, for the window, and the same conditions code for Python, so both
 give the same answer. Cases follow the model: deleting equipment takes it out of every outage list and removes fault
-cases placed on it, and renumbering a bus updates the cases that use it. Study files are now version 4, which
-added studies and pairs; older files still open, but older builds of Vail refuse newer files instead of dropping what they do not know.
+cases placed on it, and renumbering a bus updates the cases that use it. Older files
+still open, but older builds of Vail refuse newer files instead of dropping what they do not know.
+
+### Versions and files
+
+Scripts follow the same rules as the window. `study.save()` adds a version to the file, and refuses to write over what someone else saved.
+`study.history()`, `study.export()`, `vail.compare()`, `vail.merge()`, and `vail.bring_in()` work with versions and copies. `study.issue()` writes a study
+with its results, and `study.check_issued()` solves them again in another model. A name that ends in `.json` gives plain text, and any
+other a compressed file. The [guide](guide/16-python.md#history) has examples.
 
 ## The script editor
 
@@ -265,7 +272,7 @@ Scripts open as tabs beside the diagram, so the two can be seen together.
 - Output panel for text, and a Results panel where plots and tables can be looked at, copied and saved
 - A debugger with breakpoints, after the rest is solid
 
-Working now: everything except the debugger, which belongs to stage 7. The line where a script
+Working now: everything except the debugger, which belongs to stage 8. The line where a script
 failed is marked too.
 
 | Keys | |
@@ -327,7 +334,8 @@ Each stage is usable and tested before the next one starts.
 4. **Completion. Done.** Type information, Jedi, parameter hints, hover help, live study names, error underlining.
 5. **Plots and data. Done.** Results panel, table viewer, CSV and Excel output, ready-made plots for profiles and sweeps.
 6. **Relays. Done.** Settings, operating times, coordination pairs, curve and reach plots, and the coordination window from scripts.
-7. **Later.** Debugger, a script library, scripts as menu commands.
+7. **Versions. Done.** Comparison, merging, history, and issued studies.
+8. **Later.** Debugger, a script library, scripts as menu commands.
 
 ## Risks to settle early
 

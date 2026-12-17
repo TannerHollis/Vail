@@ -230,6 +230,12 @@ To repeat the study with the mouse, follow these steps:
 7. In the coordination window, start a study for the line, and click **Find Worst Cases**.
 8. In the main window, press **Ctrl+Z** to take the change back.
 
+To keep the study and send it to someone, continue as follows:
+
+1. Press **Ctrl+S**, and save the study as a `.vail` file.
+2. Click **File > Issue Study...** Vail [writes the results along with the study](14-study-files.md#issue). It first lists what isn't ready, such as results that nobody
+   accepted.
+
 ## What to remember
 
 - Three entries of the impedance matrix and the line impedance give every fault on that line.

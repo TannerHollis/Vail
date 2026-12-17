@@ -9,6 +9,13 @@ What is known to be missing or wrong, and not fixed yet. The [guide](guide/19-li
 - With a start from the power flow, an outage that splits the network has no solution, because only one part has a swing bus.
 - A mutual coupling over a part of two lines is spread over their whole length.
 
+## Files and versions
+
+- Saving at the same time was tested with several programs on one computer, and never with two people on a real server or on OneDrive.
+- An issued study has no results for single power flow and fault cases outside a study.
+- The version of Vail in an issued study tells two programs apart only if the number in `CMakeLists.txt` goes up with each change of the solvers.
+- Copies of studies on the own computer can't be turned off.
+
 ## Import, export, and the C interface
 
 - Vail can't read or write the files of ASPEN OneLiner. That needs a sample file or a description of the format.

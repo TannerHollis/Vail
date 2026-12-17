@@ -48,6 +48,7 @@ Inside the core, the parts depend on each other in one direction:
 2. The *sparse solver* solves the equations that come out of the model.
 3. *Power flow*, *short circuit*, and *protection* are the three kinds of calculation.
 4. *Studies* run many calculations under different conditions, and look for the worst result.
+5. *Versions and files* save a study, keep its history, compare and merge versions, and check issued studies. They use all of the parts above, and the figure leaves them out.
 
 ## From a click to a result
 
@@ -74,22 +75,23 @@ The following figure shows the folders of the repository.
 ![The folders include, src, python, tests, docs, third_party, and build, with a short description of each.](figures/02-folders.svg "Folders of the repository")
 
 Inside `src/`, each folder is one part of the program. The following table gives the size of each, so you can see where the work is. The declarations in
-`include/` add about 3,900 lines.
+`include/` add about 4,300 lines.
 
 | Folder | Lines | What it holds |
 | --- | ---: | --- |
-| `src/core` | 540 | The network model and its equations |
+| `src/core` | 570 | The network model and its equations |
 | `src/compute` | 1,200 | Sparse matrices and the graphics processor backend |
-| `src/powerflow` | 620 | Power flow |
-| `src/shortcircuit` | 1,340 | Faults and breaker duty |
-| `src/protection` | 1,850 | Relay elements, pairs, and damage curves |
-| `src/study` | 2,350 | Cases, worst-case search, coverage, and trip times |
-| `src/edit` | 1,090 | Changes to a study, and routing of the diagram |
-| `src/io` | 1,440 | Study files, import, and export |
-| `src/app` | 18,790 | The desktop application |
-| `src/python`, `python/vail` | 10,170 | The Python module |
-| `src/c_api`, `src/cli` | 790 | Interfaces for other programs |
-| `tests` | 5,640 | Automatic checks in C++; Python has its own |
+| `src/powerflow` | 700 | Power flow |
+| `src/shortcircuit` | 1,320 | Faults and breaker duty |
+| `src/protection` | 1,970 | Relay elements, pairs, and damage curves |
+| `src/study` | 2,450 | Cases, worst-case search, coverage, and trip times |
+| `src/edit` | 1,500 | Changes to a study, and routing of the diagram |
+| `src/project` | 3,630 | Saving, history, comparison, review, and issued studies |
+| `src/io` | 2,930 | The text of a study, compression, import, and export |
+| `src/app` | 22,930 | The desktop application |
+| `src/python`, `python/vail` | 11,110 | The Python module |
+| `src/c_api`, `src/cli` | 800 | Interfaces for other programs |
+| `tests` | 10,260 | Automatic checks in C++; Python has its own |
 
 The application is the largest part by far. That's normal for a program with a window: one page of equations can need ten pages of code to show the result
 well. The [source map](C-source-map.md) lists every file.

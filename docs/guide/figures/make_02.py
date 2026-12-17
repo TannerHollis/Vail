@@ -15,7 +15,7 @@ f.box(30, 274, 395, 40, "Sparse solver", "factorize once, solve many times", TEA
 for x in (125, 330):
     f.arrow((x, 250), (x, 272))
 f.arrow((440, 225), (427, 225))
-f.box(440, 274, 190, 40, "Editing and files", "JSON, import, undoable changes", AMBER)
+f.box(440, 274, 190, 40, "Editing and files", "study text, import, undo", AMBER)
 f.box(30, 336, 600, 40, "Network model", "buses, lines, transformers, sources, loads, and relays, as plain data", GREEN)
 f.arrow((227, 314), (227, 334))
 f.arrow((535, 314), (535, 334))
@@ -45,7 +45,7 @@ f.save("02-click")
 
 # Folders
 f = Figure(660, 300)
-f.box(15, 125, 105, 50, "Vale/", "the repository", SOFT)
+f.box(15, 125, 105, 50, "Vail/", "the repository", SOFT)
 rows = (("include/vail/", "declarations of the core: what each part offers", BLUE), ("src/", "the core, the app, the Python module, and tools", BLUE),
         ("python/", "the vail package, its tests, and older bindings", GREEN), ("tests/", "checks of the solvers and of the window", VIOLET),
         ("docs/", "design notes, and this guide", AMBER), ("third_party/", "libraries for completion in the script editor", SOFT),

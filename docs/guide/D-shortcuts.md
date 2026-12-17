@@ -17,7 +17,7 @@ The following table lists the keys of the **File** and **Edit** menus.
 | **File > New** | **Ctrl+N** | Asks whether to save unsaved changes first |
 | **File > Open...** | **Ctrl+O** | |
 | **File > Save** | **Ctrl+S** | Saves the script if the focus is in the **Scripts** panel, and otherwise the study |
-| **File > Save As...** | **Ctrl+Shift+S** | Saves the study under another name |
+| **File > Save As...** | **Ctrl+Shift+S** | Saves the study under another name, as `.vail` or as plain text in `.json` |
 | **File > Compare with Saved Version** | | Lists and marks what you changed since the last save |
 | **File > Compare with File...** | | Lists and marks what differs from another file |
 | **File > Version History** | | Lists every saved version, to compare, open, export, or name it |
@@ -25,6 +25,7 @@ The following table lists the keys of the **File** and **Edit** menus.
 | **File > Export Study...** | | Writes the saved version to another file, without the history |
 | **File > Issue Study...** | | Writes the saved version to another file, together with its results |
 | **File > Issued Results** | | Shows the panel with the results of an issued study again |
+| **File > Export Diagram as PDF...** | | Draws the diagram on one page |
 | **File > Exit** | **Alt+F4** | |
 | **Edit > Undo** | **Ctrl+Z** | |
 | **Edit > Redo** | **Ctrl+Y**, **Ctrl+Shift+Z** | |

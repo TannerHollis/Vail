@@ -55,6 +55,8 @@ Giving a contingency other conditions, accepts its numbers at the same time: wha
 purpose is what later changes are compared with. Contingencies from "Add One Contingency per Outage" stay "New" until
 "Accept Results".
 
+To send the numbers out with the model, issue the study: File > Issue Study. The issued file keeps them, and can be checked against a later model.
+
 ## Where it is
 
 - `include/vail/study/cases.hpp`: what is stored. Contingencies are a flat list that names its studies.

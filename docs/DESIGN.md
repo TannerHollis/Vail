@@ -54,6 +54,15 @@ works for a phase that is not faulted. There is no arrow where the two are about
 square. That goes for the base model, for the outages of the case on screen, and for the one end of a line that has opened for a
 fault. I switches the selected equipment in or out of service: in the open contingency or pair case, or else in the base model.
 
+## Files and versions
+
+Nobody has to learn version control. Open, Save, Save As, Export, and Issue do it all: each save is a version, a copy can be brought back into the
+study that it came from, and an export or an issued study never changes. Files are compressed and end in `.vail`. [PROJECTS.md](PROJECTS.md)
+explains the rules and the reasons.
+
+- **The window asks only when it matters.** A newer version of the file shows as a button in the status bar. A question comes only if you save over it.
+- **Compare, review, history, and issued results are panels** along the bottom. They stay hidden until there is something to show.
+
 ## Coordination viewer
 
 Relays are set in the main window's Relays panel. Study > Relay Coordination (F7) opens their charts and the coordination study in a
