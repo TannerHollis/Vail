@@ -60,7 +60,9 @@ private:
     void update_actions();
     void update_recent(const QString& added = {});
     /// `relay` is the one whose mark was clicked, or 0.
-    void show_context_menu(const QPoint& global, const std::optional<study::StudyTerminal>& relay = std::nullopt);
+    /// The menu for what is selected. `relay` is the relay group that was clicked, and `near` the end of a branch that the click
+    /// was close to.
+    void fill_context_menu(QMenu& menu, const std::optional<study::StudyTerminal>& relay = std::nullopt, const std::optional<study::StudyTerminal>& near = std::nullopt);
 
     /// Offer to save changes. Returns false if the user wants to stay.
     bool ready_to_replace();
@@ -126,12 +128,15 @@ private:
     void change_pair(const QString& what, const study::PairKey& key, const std::function<void(study::PairSettings&)>& change);
     void new_pair(int relay_id);
     void edit_matrix(const study::PairKey& key);
-    /// Name, trip time and pilot scheme of the relays at one breaker.
-    void edit_breaker(int relay_id);
+    /// Open a relay group, or let the user fill in a new one, which is only added if they accept.
+    void edit_relay_group(int id);
+    void add_relay_group(const study::StudyTerminal& at);
+    void finish_relay_group(Study edited, int id, bool is_new);
+    void switch_breaker(const study::StudyTerminal& at, bool closed);
     /// One of the relays at a breaker, or a new one without a name.
     void edit_device(int relay_id, const std::string& device);
-    /// Commit a change that gave elements of a relay other names, and go on showing them.
-    void commit_renamed(const QString& what, Study edited, int relay_id);
+    /// Go on showing elements that are about to get other names.
+    void follow_renames(int relay_id, const std::vector<std::pair<std::string, std::string>>& renames);
     void find_worst(const std::vector<study::PairKey>& keys, const std::vector<int>& relays);
     void worst_found(const std::vector<study::PairSearch>& found, const std::vector<study::CoverageSearch>& coverage);
     void rule_out(const PairCasesPanel::Row& row, const std::vector<Ref>& outages);

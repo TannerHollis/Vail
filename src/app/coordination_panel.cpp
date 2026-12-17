@@ -507,7 +507,8 @@ void CoordinationPanel::update_plots() {
         if (!exists(ref)) continue; // deleted, but undo may bring it back
         const RelayGroup* rg = relay(ref.relay);
         const Bus* bus = bus_of(*rg);
-        if (!rg->in_service || !bus || kv <= 0.0) continue;
+        const auto* device = rg->device_of(ref.element);
+        if (!rg->in_service || (device && !device->in_service) || !bus || kv <= 0.0) continue;
         Curve c;
         c.ref = ref;
         c.name = label_of(ref);

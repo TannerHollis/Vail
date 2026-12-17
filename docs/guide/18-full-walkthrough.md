@@ -226,7 +226,7 @@ To repeat the study with the mouse, follow these steps:
 3. Click the **Relays** tab, and compare the times of `RG1_SUBA_L1` with step 4.
 4. Set **Distance** to 10%. In the list, `RG4_SUBB_L2` has no time.
 5. Press **F7**, choose **Reach**, and select `RG4_SUBB_L2`. The cross is outside of the larger circle.
-6. In the diagram, double-click the mark of `RG4_SUBB_L2`, change the time dial of `67N` to 0.8, and click **OK**.
+6. In the **Relays** panel, double-click `67N` of `RG4_SUBB_L2`, and change its time dial to 0.8.
 7. In the coordination window, start a study for the line, and click **Find Worst Cases**.
 8. In the main window, press **Ctrl+Z** to take the change back.
 

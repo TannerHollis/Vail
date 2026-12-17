@@ -13,6 +13,14 @@ namespace vail::edit {
 /// A relay at one end of a line or transformer, without a number or name. Nothing if the branch is not in the network.
 [[nodiscard]] std::optional<protection::RelayGroup> blank_relay(const NetworkModel& net, Ref branch, End end);
 
+/// Add a relay group there, named after its bus and without any relay in it yet. Returns its number, or 0 if there is no such end.
+int add_relay(const NetworkModel& net, std::vector<protection::RelayGroup>& relays, Ref branch, End end);
+
+/// Whether the breaker at one end of a line or transformer is closed. Nothing where there is none, as in a neutral.
+[[nodiscard]] std::optional<bool> breaker_closed(const NetworkModel& net, Ref branch, End end);
+/// Open or close it, with all of its poles.
+void set_breaker(NetworkModel& net, Ref branch, End end, bool closed);
+
 /// The ratios a new element starts with: no CT ratio yet, and the voltage of the bus the relay is at.
 [[nodiscard]] protection::InstrumentTransformers blank_transformers(const NetworkModel& net, const protection::RelayGroup& relay);
 

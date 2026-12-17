@@ -76,7 +76,7 @@ void MainWindow::build_pair_panel() {
         if (!rg) return;
         const bool zone = find_element(rg->distance_zones, element) != nullptr;
         if (!zone && !find_element(rg->oc_elements, element)) { // a pilot signal is set at the breaker
-            edit_breaker(relay_id);
+            edit_relay_group(relay_id);
             return;
         }
         relays_->select({relay_id, zone ? RelayRef::Part::Zone : RelayRef::Part::Overcurrent, element});
@@ -93,13 +93,14 @@ void MainWindow::build_pair_panel() {
     connect(pair_cases_, &PairCasesPanel::edit_requested, this, [this](int id) { edit_case({CaseRef::Type::PairCase, id}); });
     connect(pair_cases_, &PairCasesPanel::delete_requested, this, [this](int id) { delete_case({CaseRef::Type::PairCase, id}); });
 
-    connect(relays_, &RelaysPanel::breaker_wanted, this, &MainWindow::edit_breaker);
+    connect(relays_, &RelaysPanel::group_wanted, this, &MainWindow::edit_relay_group);
     connect(relays_, &RelaysPanel::device_wanted, this, &MainWindow::edit_device);
     connect(relays_, &RelaysPanel::move_wanted, this, [this](const RelayRef& ref, const std::string& device) {
         Study edited = doc_.study();
         const auto name = study::move_element(edited, ref.relay, ref.element, device);
         if (!name) return;
-        commit_renamed(tr("Move to Another Relay"), std::move(edited), ref.relay);
+        follow_renames(ref.relay, {{ref.element, *name}});
+        doc_.commit(tr("Move to Another Relay"), std::move(edited), Document::Change::Relays);
         relays_->select({ref.relay, ref.part, *name});
     });
     connect(relays_, &RelaysPanel::pairs_wanted, this, [this](int relay_id) {
@@ -177,57 +178,54 @@ void MainWindow::show_pair_cases(const PairKey& key) {
     pair_cases_->select({What::Pair, key});
 }
 
-void MainWindow::edit_breaker(int relay_id) {
+void MainWindow::edit_relay_group(int id) {
+    if (find_number(doc_.study().relay_groups, id)) finish_relay_group(doc_.study(), id, false);
+}
+
+void MainWindow::add_relay_group(const study::StudyTerminal& at) {
     Study edited = doc_.study();
-    const auto rg = std::find_if(edited.relay_groups.begin(), edited.relay_groups.end(), [relay_id](const auto& r) { return r.id == relay_id; });
-    if (rg == edited.relay_groups.end()) return;
-    const QString place = terminal_text(edited, {rg->branch, rg->end});
-    BreakerDialog dialog(doc_.study(), *rg, place, front());
+    if (const int id = edit::add_relay(edited.network, edited.relay_groups, at.branch, at.end)) finish_relay_group(std::move(edited), id, true);
+}
+
+void MainWindow::finish_relay_group(Study edited, int id, bool is_new) {
+    RelayGroupDialog dialog(edited, id, is_new, front());
     if (dialog.exec() != QDialog::Accepted) return;
-    if (io::JsonModelIO::to_json_string({}, edited.relay_groups) == io::JsonModelIO::to_json_string({}, doc_.study().relay_groups)) return;
-    doc_.commit(tr("Change Breaker"), std::move(edited), Document::Change::Relays);
+    const auto* rg = find_number(edited.relay_groups, id);
+    const bool switched = edit::breaker_closed(edited.network, rg->branch, rg->end) != edit::breaker_closed(doc_.network(), rg->branch, rg->end);
+    if (switched || io::JsonModelIO::to_json_string({}, edited.relay_groups) != io::JsonModelIO::to_json_string({}, doc_.study().relay_groups)) {
+        study::forget_missing_relays(edited); // some may have been taken out
+        follow_renames(id, dialog.renames());
+        doc_.commit(is_new ? tr("Add Relay Group") : tr("Change Relay Group"), std::move(edited), switched ? Document::Change::Network : Document::Change::Relays);
+    }
+    relays_->select({id, RelayRef::Part::Relay, {}});
+    scene_->set_chosen_relay(id);
+    if (!dialog.go_on_with()) return;
+    open_relay(id);
+    if (!dialog.go_on_with()->empty()) relays_->select({id, RelayRef::Part::Device, *dialog.go_on_with()});
+}
+
+void MainWindow::switch_breaker(const study::StudyTerminal& at, bool closed) {
+    Study edited = doc_.study();
+    edit::set_breaker(edited.network, at.branch, at.end, closed);
+    doc_.commit(closed ? tr("Close Breaker") : tr("Open Breaker"), std::move(edited), Document::Change::Network);
 }
 
 void MainWindow::edit_device(int relay_id, const std::string& device) {
+    if (!find_number(doc_.study().relay_groups, relay_id)) return;
     Study edited = doc_.study();
-    const auto group = [&]() -> protection::RelayGroup& {
-        return *std::find_if(edited.relay_groups.begin(), edited.relay_groups.end(), [relay_id](const auto& r) { return r.id == relay_id; });
-    };
-    if (!find_number(edited.relay_groups, relay_id)) return;
-    const protection::RelayGroup& before = *find_number(doc_.study().relay_groups, relay_id);
-    const auto elements = before.oc_elements.size() + before.distance_zones.size() + before.diff_elements.size();
-    const bool first = device.empty() && before.devices.empty() && elements > 0;
-    const std::string name = device.empty() ? edit::free_device_name(before) : device;
-    if (device.empty() && !study::add_device(edited, relay_id, name)) return;
-
-    protection::RelayDevice draft = *find_element(group().devices, name);
-    std::vector<std::string> taken;
-    for (const auto& d : before.devices) if (d.id != device) taken.push_back(d.id);
-    QString place = tr("At %1").arg(QString::fromStdString(before.name));
-    if (first) place += tr(". The %n element(s) already there will be in this relay", nullptr, static_cast<int>(elements));
-    RelayDialog dialog(draft, place, taken, front());
-    if (dialog.exec() != QDialog::Accepted) return;
-    if (!study::rename_device(edited, relay_id, name, draft.id)) {
-        tell(tr("The name \"%1\" is in use at this breaker.").arg(QString::fromStdString(draft.id)));
-        return;
-    }
-    *find_element(group().devices, draft.id) = draft;
+    Renames renames;
+    const auto name = edit_relay(edited, relay_id, device, renames, front());
+    if (!name) return;
     if (io::JsonModelIO::to_json_string({}, edited.relay_groups) == io::JsonModelIO::to_json_string({}, doc_.study().relay_groups)) return;
-    commit_renamed(device.empty() ? tr("Add Relay") : tr("Change Relay"), std::move(edited), relay_id);
-    relays_->select({relay_id, RelayRef::Part::Device, draft.id});
+    follow_renames(relay_id, renames);
+    doc_.commit(device.empty() ? tr("Add Relay") : tr("Change Relay"), std::move(edited), Document::Change::Relays);
+    relays_->select({relay_id, RelayRef::Part::Device, *name});
 }
 
-void MainWindow::commit_renamed(const QString& what, Study edited, int relay_id) {
-    const auto* from = find_number(doc_.study().relay_groups, relay_id);
-    const auto* to = find_number(edited.relay_groups, relay_id);
-    const auto follow = [&](const auto& old, const auto& now, RelayRef::Part part) {
-        for (std::size_t i = 0; i < std::min(old.size(), now.size()); ++i) {
-            if (old[i].id != now[i].id) coordination_->rename({relay_id, part, old[i].id}, {relay_id, part, now[i].id});
-        }
-    };
-    follow(from->oc_elements, to->oc_elements, RelayRef::Part::Overcurrent); // they keep their order
-    follow(from->distance_zones, to->distance_zones, RelayRef::Part::Zone);
-    doc_.commit(what, std::move(edited), Document::Change::Relays);
+void MainWindow::follow_renames(int relay_id, const std::vector<std::pair<std::string, std::string>>& renames) {
+    for (const auto& [from, to] : renames) {
+        for (const auto part : {RelayRef::Part::Overcurrent, RelayRef::Part::Zone}) coordination_->rename({relay_id, part, from}, {relay_id, part, to});
+    }
 }
 
 // --- Pairs ------------------------------------------------------------------
@@ -523,7 +521,7 @@ void MainWindow::open_relay(int relay_id) {
 
 void MainWindow::pick_relays(int study_id, const std::vector<study::StudyTerminal>& start) {
     if (doc_.study().relay_groups.empty()) {
-        tell(tr("There are no relays yet. Right-click a line or transformer on the diagram to add one."));
+        tell(tr("There are no relays yet. Right-click a line or transformer next to a bus to add a relay group."));
         return;
     }
     const auto* s = find_case(doc_.study().cases.studies, study_id);

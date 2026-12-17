@@ -579,7 +579,8 @@ row to show it on the diagram. [Cases and studies](13-cases-and-studies.md) expl
 
 ### Relays
 
-The **Relays** panel has a tree of breakers, with the relays and elements at each. The middle column sums up the settings, and the right
+The **Relays** panel has a tree of relay groups, with the relays and elements in each. Double-click a group to open its dialog, the same
+one that its mark on the diagram opens. The middle column sums up the settings, and the right
 column has the operating time for the fault on screen. Double-click an element to open its settings in a small window. Each field there
 is committed when you finish it, so there is no **OK** button, and **Ctrl+Z** takes back one field at a time. The lower half lists the
 coordination pairs of the selected relay.

@@ -1,5 +1,6 @@
 #include "one_line_scene.hpp"
 
+#include <vail/protection/coordination.hpp>
 #include <vail/study/pairs.hpp>
 
 #include <vail/edit/diagram.hpp>
@@ -403,8 +404,10 @@ void OneLineScene::update_relays() {
         for (const auto& rg : doc_.study().relay_groups) {
             const study::StudyTerminal where{rg.branch, rg.end};
             if (where != at) continue;
-            names << QString::fromStdString(rg.name) + (rg.in_service ? QString() : tr(" (out of service)"));
-            in_service = in_service || rg.in_service;
+            const bool on = rg.in_service && (rg.devices.empty() || std::any_of(rg.devices.begin(), rg.devices.end(), [](const auto& d) { return d.in_service; }));
+            names << QString::fromStdString(rg.name) + (on ? QString() : tr(" (out of service)"));
+            for (const auto& d : rg.devices) names << tr("Relay %1").arg(QString::fromStdString(d.id)) + (on && !d.in_service ? tr(" (out of service)") : QString());
+            in_service = in_service || on;
             chosen = chosen || rg.id == chosen_relay_;
         }
         using Look = RelayMark::Look;
@@ -412,7 +415,7 @@ void OneLineScene::update_relays() {
         const Look look = picking_ ? (picked ? Look::Picked : Look::Candidate) : in(study_, at) ? Look::InStudy : Look::Plain;
         const auto* branch = item(at.branch);
         m->set_look(look, in_service, chosen && !picking_ && branch && branch->isSelected());
-        m->setToolTip(names.join("\n") + "\n" + (picking_ ? (picked ? tr("Click to leave out of the study") : tr("Click to add to the study")) : tr("Double-click for settings and pairs")));
+        m->setToolTip(names.join("\n") + "\n" + (picking_ ? (picked ? tr("Click to leave out of the study") : tr("Click to add to the study")) : tr("Double-click for its breaker and relays")));
     }
 }
 
@@ -430,6 +433,21 @@ void OneLineScene::set_chosen_relay(int id) {
 const RelayMark* OneLineScene::mark(const study::StudyTerminal& at) const {
     const auto it = marks_.find(at);
     return it == marks_.end() ? nullptr : it->second;
+}
+
+std::optional<study::StudyTerminal> OneLineScene::end_near(Ref branch, QPointF pos) const {
+    Real best = 50.0;
+    std::optional<study::StudyTerminal> found;
+    for (const End end : protection::ends_of(*ctx_.network, branch)) {
+        const auto place = mark_place(ctx_, {branch, end});
+        if (!place) continue;
+        const QPointF d = place->at - pos;
+        if (const Real away = std::hypot(d.x(), d.y()); away < best) {
+            best = away;
+            found = study::StudyTerminal{branch, end};
+        }
+    }
+    return found;
 }
 
 std::optional<study::StudyTerminal> OneLineScene::terminal_at(QPointF pos) const {

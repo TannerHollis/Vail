@@ -42,7 +42,7 @@ public:
     void add_relay(Ref branch, End end);
     void add_element(RelayRef::Part part);
     void delete_selected();
-    /// Open the settings of the selected element in a small window in front of `over`, or ask for those of the breaker.
+    /// Open the settings of the selected element in a small window in front of `over`, or ask for the relay group.
     void open_settings(QWidget* over = nullptr);
     [[nodiscard]] std::optional<study::PairKey> selected_pair() const;
 
@@ -52,8 +52,8 @@ signals:
     /// The user gave an element another name. Elements go by their names, so whoever commits this has to follow it everywhere.
     void renamed(const vail::app::RelayRef& from, const vail::app::RelayRef& to);
     void added(const vail::app::RelayRef& ref);
-    /// The user wants to change what the relays at a breaker have in common: its trip time, name and pilot scheme.
-    void breaker_wanted(int relay_id);
+    /// The user wants to open a relay group: its breaker, its relays, and its pilot scheme.
+    void group_wanted(int relay_id);
     /// The user wants to change one of the relays at a breaker, or with an empty name to add one.
     void device_wanted(int relay_id, const std::string& device);
     void move_wanted(const vail::app::RelayRef& element, const std::string& device);

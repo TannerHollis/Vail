@@ -6,6 +6,7 @@
 #include <cctype>
 #include <map>
 #include <set>
+#include <type_traits>
 
 namespace vail::edit {
 
@@ -58,6 +59,53 @@ std::optional<RelayGroup> blank_relay(const NetworkModel& net, Ref branch, End e
     const auto possible = ends_of(net, branch);
     if (std::find(possible.begin(), possible.end(), end) == possible.end()) return std::nullopt;
     return rg;
+}
+
+int add_relay(const NetworkModel& net, std::vector<RelayGroup>& relays, Ref branch, End end) {
+    auto rg = blank_relay(net, branch, end);
+    if (!rg) return 0;
+    for (const auto& other : relays) rg->id = std::max(rg->id, other.id);
+    ++rg->id;
+    rg->name = "RG" + std::to_string(rg->id);
+    const auto at = terminal_of(net, *rg);
+    if (const Bus* bus = at ? find_id(net.buses(), at->bus) : nullptr; bus && !bus->name.empty()) rg->name += "_" + bus->name;
+    if (is_neutral(end)) rg->name += "_N";
+    relays.push_back(std::move(*rg));
+    return relays.back().id;
+}
+
+namespace {
+
+/// Run `f` on what says whether the breaker is closed, of whichever type that is.
+template <class Lines, class Two, class Three, class F>
+void with_breaker(Lines& lines, Two& two, Three& three, Ref branch, End end, F f) {
+    const auto each = [&branch](auto& all, auto use) {
+        for (auto& x : all) if (x.id == branch.id) use(x);
+    };
+    if (is_neutral(end)) return;
+    if (branch.kind == Kind::Line) each(lines, [&](auto& l) { f(end == End::First ? l.breaker_from_closed : l.breaker_to_closed); });
+    if (branch.kind == Kind::Transformer2W) each(two, [&](auto& x) { f(end == End::First ? x.breaker_primary_closed : x.breaker_secondary_closed); });
+    if (branch.kind == Kind::Transformer3W) {
+        each(three, [&](auto& x) { f(end == End::First ? x.breaker_primary_closed : end == End::Second ? x.breaker_secondary_closed : x.breaker_tertiary_closed); });
+    }
+}
+
+} // namespace
+
+std::optional<bool> breaker_closed(const NetworkModel& net, Ref branch, End end) {
+    std::optional<bool> closed;
+    with_breaker(net.lines(), net.transformers_2w(), net.transformers_3w(), branch, end, [&closed](const auto& state) {
+        if constexpr (std::is_same_v<std::decay_t<decltype(state)>, bool>) closed = state;
+        else closed = state[0] || state[1] || state[2];
+    });
+    return closed;
+}
+
+void set_breaker(NetworkModel& net, Ref branch, End end, bool closed) {
+    with_breaker(net.lines_mut(), net.transformers_2w_mut(), net.transformers_3w_mut(), branch, end, [closed](auto& state) {
+        if constexpr (std::is_same_v<std::decay_t<decltype(state)>, bool>) state = closed;
+        else state.fill(closed);
+    });
 }
 
 InstrumentTransformers blank_transformers(const NetworkModel& net, const RelayGroup& relay) {

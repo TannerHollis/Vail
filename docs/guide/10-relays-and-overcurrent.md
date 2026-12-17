@@ -50,8 +50,21 @@ struct RelayGroup {
 };
 ```
 
-To add a relay group, right-click a line or transformer on the diagram, and choose **Add Relay to** the end that you want. The **Relays**
-panel then lists it under **By breaker**.
+To add a relay group, follow these steps:
+
+1. On the diagram, right-click a line or transformer next to a bus, and choose **Add Relay Group to** that end. If you right-click the
+   middle of the branch, the menu offers every end.
+2. In the dialog, click **Add** for each relay, and then click **OK**.
+
+A square mark appears on the branch, and the **Relays** panel lists the group under **By breaker**. Double-click the mark to open the
+group again. The relay group is also the breaker that its relays trip, so the dialog has these parts:
+
+- **Breaker closed** opens or closes the breaker. The mark of an open breaker is hollow.
+- **Trip time** is the time that the breaker needs to interrupt the current.
+- **Relays** lists the relays with their elements. Add, edit, or remove them, and clear **In service** to take one out.
+- **Pilot scheme** sets how the group works with the one at the other end.
+
+To go on with the settings of the elements, select a relay and click **Settings and Pairs**.
 
 ### Relays and elements
 
@@ -60,7 +73,7 @@ a primary and a backup, and each of them has many elements. Vail keeps these lev
 
 | Level | In the code | What it holds |
 | --- | --- | --- |
-| Breaker | `RelayGroup` | Place, trip time of the breaker, pilot scheme |
+| Relay group, or breaker | `RelayGroup` | Place, trip time of the breaker, pilot scheme |
 | Relay | `RelayDevice` | Records: role, manufacturer, model, serial number, firmware, settings date, notes |
 | Element | `OvercurrentElement` and others | All settings that change a result |
 
@@ -465,7 +478,7 @@ Each element that sees the fault has a time. The relay trips with the first one,
 
 $$t_\text{relay} = \min_{\text{elements}} t_\text{element}, \qquad t_\text{clear} = t_\text{relay} + t_\text{breaker} \tag{7}$$
 
-The breaker time is the field **Trip time** of the **Breaker** dialog. It starts at 0.05 s, which is three cycles at 60 Hz. Zones, differential elements, and pilot
+The breaker time is the field **Trip time** of the **Relay Group** dialog. It starts at 0.05 s, which is three cycles at 60 Hz. Zones, differential elements, and pilot
 schemes compete in the same comparison. The following loop is all there is to it.
 
 ```cpp src/protection/protection_engine.cpp

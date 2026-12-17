@@ -412,7 +412,7 @@ Zone 1 at both ends covers the middle 60% of a line at once. A fault in the last
 after the Zone 2 delay. A *pilot scheme* removes that delay. The relays tell each other what they see, over fiber, radio, or the line itself.
 
 If both ends see the fault in the forward direction, then it's between them. All schemes build on this fact. The following table describes
-the choices under **Scheme** in the **Breaker** dialog.
+the choices under **Scheme** in the **Relay Group** dialog.
 
 | Scheme | Who sends | When this end trips |
 | --- | --- | --- |
@@ -683,7 +683,7 @@ The following table lists the files for this chapter.
 | `src/study/trajectory.cpp` | The path of the impedance as a fault moves |
 | `src/edit/relay_edit.cpp` | $k_0$ from line data, and conversion of ohms |
 | `src/app/reach_plot.cpp` | The **Reach** page |
-| `src/app/breaker_dialog.cpp` | The **Breaker** dialog with the pilot scheme |
+| `src/app/breaker_dialog.cpp` | The **Relay Group** dialog with the pilot scheme |
 | `tests/test_protection.cpp` | Tests of zones, schemes, and stepped events |
 
 ## What to remember

@@ -2,6 +2,7 @@
 
 #include "symbols.hpp"
 
+#include <vail/edit/relay_edit.hpp>
 #include <vail/protection/coordination.hpp>
 
 #include <vail/edit/diagram.hpp>
@@ -602,7 +603,8 @@ void RelayMark::refresh() {
         const auto open = open_ends(ctx_, at_.branch);
         open_ = at_.end == End::First ? open.first : open.second;
     } else {
-        open_ = !ctx_.live(at_.branch, protection::branch_in_service(*ctx_.network, at_.branch));
+        open_ = !ctx_.live(at_.branch, protection::branch_in_service(*ctx_.network, at_.branch)) ||
+                !edit::breaker_closed(*ctx_.network, at_.branch, at_.end).value_or(true);
     }
     update();
 }

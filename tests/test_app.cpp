@@ -2374,15 +2374,15 @@ private slots:
         c.relays->select({1, RelayRef::Part::Relay, {}});
         QVERIFY(!settings->isVisible() && !c.field<QLineEdit>("CT primary") && !c.field<QLineEdit>("Breaker time"));
         const int steps = c.doc().undo_stack().count();
-        fill_in_dialog<BreakerDialog>(c.window, [](BreakerDialog&) {}, [&] { emit c.relays->breaker_wanted(1); });
+        fill_in_dialog<RelayGroupDialog>(c.window, [](RelayGroupDialog&) {}, [&] { emit c.relays->group_wanted(1); });
         QCOMPARE(c.doc().undo_stack().count(), steps); // nothing was changed
-        fill_in_dialog<BreakerDialog>(c.window, [](BreakerDialog& d) {
+        fill_in_dialog<RelayGroupDialog>(c.window, [](RelayGroupDialog& d) {
             for (QLineEdit* e : d.findChildren<QLineEdit*>()) {
                 if (e->text() == "0.05") e->setText("0.033");
             }
             auto* scheme = d.findChild<QComboBox*>("scheme");
             scheme->setCurrentIndex(scheme->findData(static_cast<int>(protection::PilotSchemeType::DCB)));
-        }, [&] { emit c.relays->breaker_wanted(1); });
+        }, [&] { emit c.relays->group_wanted(1); });
         QCOMPARE(rg().breaker_interrupt_time_sec, 0.033);
         QVERIFY(rg().pilot_scheme.scheme_type == protection::PilotSchemeType::DCB);
         QCOMPARE(rg().pilot_scheme.remote_relay_group_id, 2);
@@ -2399,6 +2399,169 @@ private slots:
         c.doc().undo_stack().undo();
         c.doc().undo_stack().undo();
         QCOMPARE(rg().breaker_interrupt_time_sec, 0.05);
+    }
+
+    void relay_groups_are_added_and_opened_on_the_diagram() {
+        Coordination c;
+        const auto& groups = [&]() -> const std::vector<protection::RelayGroup>& { return c.doc().study().relay_groups; };
+        c.window.resize(1400, 900);
+        c.window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&c.window));
+        auto* split = c.window.findChild<SplitView*>();
+        auto* view = split->active();
+        view->zoom_to_fit();
+        // Right-click a point of the diagram, and choose an entry of the menu. Returns all entries.
+        const auto menu_at = [&](QPointF at, const QString& choose) {
+            QStringList texts;
+            QTimer::singleShot(0, &c.window, [&] {
+                auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                if (!menu) return;
+                QAction* chosen = nullptr;
+                for (QAction* a : menu->actions()) {
+                    texts << a->text();
+                    if (!choose.isEmpty() && a->text().startsWith(choose)) chosen = a;
+                }
+                menu->close();
+                if (chosen) chosen->trigger();
+            });
+            emit split->context_menu_requested(view, view->mapFromScene(at));
+            return texts;
+        };
+
+        // Line 4 has no relays. Beside bus 3, the menu offers a relay group for that end only.
+        const Ref line{Kind::Line, 4};
+        c.scene->select({line});
+        std::optional<QPointF> beside;
+        study::StudyTerminal here;
+        auto* item = c.scene->item(line);
+        const QRectF area = item->sceneBoundingRect();
+        for (Real x = area.left(); x <= area.right() && !beside; x += 2.0) {
+            for (Real y = area.top(); y <= area.bottom() && !beside; y += 2.0) {
+                const auto near = c.scene->end_near(line, {x, y});
+                if (!near || near->end != End::Second || !c.scene->items(QPointF(x, y)).contains(item)) continue;
+                beside = QPointF(x, y);
+                here = *near;
+            }
+        }
+        QVERIFY(beside);
+        QStringList texts = menu_at(*beside, {});
+        QCOMPARE(texts.filter("Add Relay Group to").size(), 1);
+        QVERIFY(texts.filter("Add Relay Group to").first().contains(terminal_text(c.doc().study(), here)));
+
+        // It opens like new equipment does, and cancelling adds nothing.
+        const int steps = c.doc().undo_stack().count();
+        const auto in_group = [&](auto f, bool ok) {
+            QTimer::singleShot(0, &c.window, [&c, f, ok] {
+                QTimer::singleShot(0, &c.window, [f, ok] {
+                    auto* d = qobject_cast<RelayGroupDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(d);
+                    f(*d);
+                    if (ok) d->accept();
+                    if (d->isVisible()) d->reject();
+                });
+            });
+        };
+        in_group([](RelayGroupDialog&) {}, false);
+        (void)menu_at(*beside, "Add Relay Group to");
+        QCOMPARE(c.doc().undo_stack().count(), steps);
+        QCOMPARE(groups().size(), 4u);
+
+        const auto add = [&](RelayGroupDialog& d, const QString& name) {
+            QTimer::singleShot(0, &d, [name] {
+                auto* r = qobject_cast<RelayDialog*>(QApplication::activeModalWidget());
+                QVERIFY(r);
+                if (!name.isEmpty()) r->findChildren<QLineEdit*>().first()->setText(name);
+                r->accept();
+                if (r->isVisible()) r->reject();
+            });
+            d.add();
+        };
+        in_group([&](RelayGroupDialog& d) {
+            QCOMPARE(d.relays()->rowCount(), 0);
+            add(d, "Main");
+            add(d, "Spare");
+            QCOMPARE(d.relays()->rowCount(), 2);
+            d.relays()->item(1, 0)->setCheckState(Qt::Unchecked);
+            if (qEnvironmentVariableIsSet("VAIL_SHOTS")) d.grab().save(qEnvironmentVariable("VAIL_SHOTS") + "/group_new.png");
+        }, true);
+        (void)menu_at(*beside, "Add Relay Group to");
+        QCOMPARE(groups().size(), 5u);
+        QCOMPARE(c.doc().undo_stack().count(), steps + 1); // one step for all of it
+        QVERIFY(groups().back().branch == line && groups().back().end == End::Second);
+        QVERIFY(groups().back().name.starts_with("RG5_"));
+        QCOMPARE(groups().back().devices.size(), 2u);
+        QVERIFY(groups().back().devices[0].in_service && !groups().back().devices[1].in_service);
+
+        // Its mark has a menu of its own. Double-clicking it opens the group, where the breaker can open.
+        const auto* mark = c.scene->mark(here);
+        QVERIFY(mark);
+        texts = menu_at(mark->pos(), {});
+        QVERIFY(!texts.filter("Relay Group RG5_").isEmpty() && texts.contains("Open Breaker") && !texts.filter("Delete RG5_").isEmpty());
+        QVERIFY(!texts.contains("Rotate"));
+        bool opened = false;
+        in_group([&](RelayGroupDialog& d) {
+            opened = true;
+            d.findChild<QCheckBox*>("breaker closed")->setChecked(false);
+        }, true);
+        QTest::mouseDClick(view->viewport(), Qt::LeftButton, {}, view->mapFromScene(mark->pos()));
+        QTRY_VERIFY(opened);
+        QCOMPARE(edit::breaker_closed(c.doc().network(), line, End::Second), std::optional(false));
+        QCOMPARE(edit::breaker_closed(c.doc().network(), line, End::First), std::optional(true));
+        texts = menu_at(c.scene->mark(here)->pos(), "Close Breaker");
+        QCOMPARE(edit::breaker_closed(c.doc().network(), line, End::Second), std::optional(true));
+        (void)menu_at(c.scene->mark(here)->pos(), "Delete RG5_");
+        QCOMPARE(groups().size(), 4u);
+    }
+
+    void relays_of_a_group_are_switched_and_removed() {
+        Coordination c;
+        const auto rg = [&]() -> const protection::RelayGroup& { return c.doc().study().relay_groups[0]; };
+        const auto before = rg();
+        const auto open = [&](auto f) { fill_in_dialog<RelayGroupDialog>(c.window, f, [&] { emit c.relays->group_wanted(1); }); };
+        const auto add = [&](RelayGroupDialog& d) {
+            QTimer::singleShot(0, &d, [] { qobject_cast<QDialog*>(QApplication::activeModalWidget())->accept(); });
+            d.add();
+        };
+        // The sample says nothing about its relays. What is there is one relay without a name.
+        open([&](RelayGroupDialog& d) {
+            QCOMPARE(d.relays()->rowCount(), 1);
+            QCOMPARE(d.relays()->item(0, 1)->text(), QString("No name yet"));
+            d.relays()->item(0, 0)->setCheckState(Qt::Unchecked);
+        });
+        QVERIFY(!rg().in_service);
+
+        // Another relay is another one: those elements get a relay of their own, still out of service.
+        const auto curves = c.plot->curves().size();
+        open([&](RelayGroupDialog& d) {
+            add(d);
+            QCOMPARE(d.relays()->rowCount(), 2);
+            if (qEnvironmentVariableIsSet("VAIL_SHOTS")) d.grab().save(qEnvironmentVariable("VAIL_SHOTS") + "/group.png");
+        });
+        QCOMPARE(rg().devices.size(), 2u);
+        QVERIFY(rg().in_service && !rg().devices[0].in_service && rg().devices[1].in_service);
+        QCOMPARE(rg().oc_elements[0].id, std::string("A.67P"));
+        QCOMPARE(c.plot->curves().size(), curves);
+        open([](RelayGroupDialog& d) { d.relays()->item(0, 0)->setCheckState(Qt::Checked); });
+        QVERIFY(rg().devices[0].in_service);
+
+        // Remove the one with the elements. The other stays.
+        open([](RelayGroupDialog& d) {
+            d.relays()->selectRow(0);
+            d.remove();
+            QCOMPARE(d.relays()->rowCount(), 1);
+        });
+        QCOMPARE(rg().devices.size(), 1u);
+        QCOMPARE(rg().devices[0].id, std::string("B"));
+        QVERIFY(rg().oc_elements.empty() && rg().distance_zones.empty());
+        while (c.doc().undo_stack().canUndo()) c.doc().undo_stack().undo();
+        QCOMPARE(rg().oc_elements.size(), before.oc_elements.size());
+        QVERIFY(rg().in_service && rg().devices.empty());
+
+        // Go on with the elements of a relay.
+        c.window.show();
+        open([](RelayGroupDialog& d) { d.findChild<QPushButton*>("settings")->click(); });
+        QVERIFY(c.relays->selected() && c.relays->selected()->relay == 1);
+        QVERIFY(c.relays->isVisible());
     }
 
     void a_breaker_can_have_several_relays() {
@@ -2802,8 +2965,19 @@ private slots:
         };
         for (const auto& rg : w.study().relay_groups) QVERIFY(w.scene->mark({rg.branch, rg.end}));
 
-        // A double-click opens the relay.
+        // A double-click opens the relay group, and from there its settings.
+        bool opened = false;
+        QTimer::singleShot(0, &w.window, [&] { // after the double-click
+            QTimer::singleShot(0, &w.window, [&] {
+                auto* d = qobject_cast<RelayGroupDialog*>(QApplication::activeModalWidget());
+                if (!d) return;
+                opened = true;
+                d->findChild<QPushButton*>("settings")->click();
+                if (d->isVisible()) d->reject();
+            });
+        });
         click(second, true);
+        QTRY_VERIFY(opened);
         QCOMPARE(w.relays->selected()->relay, study::relays_at(w.study(), second).front());
         QVERIFY(w.relays->isVisible());
 

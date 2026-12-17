@@ -14,7 +14,7 @@ follow the fault on screen: place or move a fault, and every time is for that fa
 | Changes | `vail/edit/relay_edit.hpp` | Starting values, checks, deleting, changing units. Used by the panel and by scripts. No Qt |
 | Damage | `vail/protection/damage.hpp` | How long transformers and conductors withstand current. No Qt |
 | Curves | `src/app/curve_plot` | Time-current curves on log-log axes. Draws, measures and drags; stores nothing |
-| Breaker | `src/app/breaker_dialog` | Name, trip time and pilot scheme of the relays at one breaker |
+| Breaker | `src/app/breaker_dialog` | A relay group: its breaker, its relays, and its pilot scheme |
 | Reach | `src/app/reach_plot` | Distance zones and the fault on the R-X plane |
 | Time by distance | `src/app/time_plot`, `vail/study/trip_times.hpp` | Trip times against where the fault is. The second has no Qt and solves the faults |
 | Window | `src/app/study_window` | A window of its own, for another monitor or snapped beside the main one |
@@ -31,7 +31,7 @@ Rules:
   A curve alone cannot show infeed, or a relay that looks the other way.
 - **CT and VT ratios belong to each element, not to the breaker.** Every overcurrent element, distance zone and differential
   element has its own, with its other settings (double-click it in the list). The breaker has only what all its relays share: the trip
-  time, a name and the pilot scheme. Those are in a dialog: double-click the breaker in the list, or right-click the line on the diagram.
+  time, a name and the pilot scheme. Those are in a dialog, with its relays: double-click the mark on the diagram, or the relay group in the list.
   Files from before this had one ratio for each breaker, and open with that ratio on everything there.
 - **No made-up settings.** A new element starts without a pickup, and the first one at a breaker without a CT ratio. An element added while
   another is selected starts with the ratios of that one. The panel says what is missing.
@@ -49,7 +49,8 @@ SUBA Line 2-3
     Z1P   Z2P   51N
 ```
 
-- **Add one** with + > Relay. The first one takes the elements that are already there; the next ones start empty. A breaker
+- **Add one** in the dialog of the relay group. The elements that were there before get a relay of their own first.
+- **Or add one** with + > Relay in the list. The first one takes the elements that are already there; the next ones start empty. A breaker
   without any is fine: it has elements, and nobody has written down which relay they are in. Older files open that way.
 - **Records.** Double-click a relay for its role, manufacturer, model, serial number, firmware, settings date and notes. Everything but the name
   is optional. None of it changes a result.

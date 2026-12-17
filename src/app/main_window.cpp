@@ -2,6 +2,7 @@
 
 #include "equipment_dialog.hpp"
 
+#include <vail/edit/relay_edit.hpp>
 #include <vail/core/benchmarks.hpp>
 #include <vail/study/run.hpp>
 
@@ -101,7 +102,10 @@ MainWindow::MainWindow(QWidget* parent) : Window(parent) {
                 break;
             }
         }
-        show_context_menu(view->viewport()->mapToGlobal(at), relay);
+        const auto selected = scene_->selected();
+        QMenu menu(this);
+        fill_context_menu(menu, relay, relay || selected.size() != 1 ? relay : scene_->end_near(selected.front(), view->mapToScene(at)));
+        menu.exec(view->viewport()->mapToGlobal(at));
     });
     connect(split_, &SplitView::pointer_moved, this, [this](const QPointF& p) {
         position_->setText(QString("%1, %2").arg(p.x(), 0, 'f', 0).arg(p.y(), 0, 'f', 0));
@@ -116,7 +120,7 @@ MainWindow::MainWindow(QWidget* parent) : Window(parent) {
     });
     connect(scene_, &OneLineScene::relay_chosen, this, [this](int id, bool open) {
         scene_->set_chosen_relay(id);
-        if (open) open_relay(id);
+        if (open) QTimer::singleShot(0, this, [this, id] { edit_relay_group(id); }); // the mouse event has to end first
         else if (!relays_->selected() || relays_->selected()->relay != id) relays_->select({id, RelayRef::Part::Relay, {}});
     });
     connect(&doc_, &Document::path_changed, this, &MainWindow::update_title);
@@ -638,8 +642,41 @@ void MainWindow::update_actions() {
                          .arg(net.transformers_2w().size() + net.transformers_3w().size()));
 }
 
-void MainWindow::show_context_menu(const QPoint& global, const std::optional<study::StudyTerminal>& relay) {
-    QMenu menu(this);
+void MainWindow::fill_context_menu(QMenu& menu, const std::optional<study::StudyTerminal>& relay, const std::optional<study::StudyTerminal>& near) {
+    const auto groups = [this, &menu](const study::StudyTerminal& at) {
+        const auto ids = study::relays_at(doc_.study(), at);
+        const QString place = terminal_text(doc_.study(), at).replace("&", "&&");
+        for (const int id : ids) {
+            const QString name = QString::fromStdString(find_number(doc_.study().relay_groups, id)->name).replace("&", "&&");
+            menu.addAction(tr("Relay Group %1...").arg(name), this, [this, id] { edit_relay_group(id); });
+            menu.addAction(tr("Settings and Pairs of %1").arg(name), this, [this, id] { open_relay(id); });
+        }
+        if (ids.empty()) menu.addAction(tr("Add Relay Group to %1...").arg(place), this, [this, at] { add_relay_group(at); });
+        else if (const auto closed = edit::breaker_closed(doc_.network(), at.branch, at.end)) {
+            menu.addAction(*closed ? tr("Open Breaker") : tr("Close Breaker"), this, [this, at, on = !*closed] { switch_breaker(at, on); });
+        }
+        return !ids.empty();
+    };
+    if (relay) {
+        groups(*relay);
+        menu.addSeparator();
+        const int in_tree = pair_cases_->study_id();
+        if (const auto* open = find_number(doc_.study().cases.studies, in_tree)) {
+            const QString name = QString::fromStdString(open->name).replace("&", "&&");
+            const bool in = std::find(open->terminals.begin(), open->terminals.end(), *relay) != open->terminals.end();
+            if (in) menu.addAction(tr("Remove from \"%1\"").arg(name), this, [this, in_tree, at = *relay] { remove_terminal(in_tree, at); });
+            else menu.addAction(tr("Add to \"%1\"").arg(name), this, [this, in_tree, at = *relay] { add_terminals(in_tree, {at}); });
+        }
+        menu.addAction(tr("New Coordination Study Here"), this, [this, branch = relay->branch] { pick_relays(0, terminals_of(branch)); });
+        menu.addSeparator();
+        for (const int id : study::relays_at(doc_.study(), *relay)) {
+            menu.addAction(tr("Delete %1").arg(QString::fromStdString(find_number(doc_.study().relay_groups, id)->name).replace("&", "&&")), this, [this, id] {
+                relays_->select({id, RelayRef::Part::Relay, {}});
+                relays_->delete_selected();
+            });
+        }
+        return;
+    }
     if (scene_->selected().empty()) {
         for (QAction* a : tool_group_->actions()) {
             const auto tool = a->data().value<OneLineScene::Tool>();
@@ -647,6 +684,10 @@ void MainWindow::show_context_menu(const QPoint& global, const std::optional<stu
         }
     } else {
         menu.addAction(properties_);
+        if (near) { // what is at this end comes first
+            menu.addSeparator();
+            groups(*near);
+        }
         menu.addSeparator();
         if (rotate_->isEnabled()) menu.addAction(rotate_);
         if (unbend_->isEnabled()) menu.addAction(unbend_);
@@ -664,32 +705,16 @@ void MainWindow::show_context_menu(const QPoint& global, const std::optional<stu
             const int in_tree = pair_cases_->study_id();
             const auto* open = find_number(doc_.study().cases.studies, in_tree);
             for (const auto& at : terminals_of(branch)) {
-                if (relay && at != *relay) continue;
-                const auto ids = study::relays_at(doc_.study(), at);
-                for (const int id : ids) {
-                    const auto* rg = find_number(doc_.study().relay_groups, id);
-                    menu.addAction(tr("Settings and Pairs of %1").arg(name(rg->name)), this, [this, id] { open_relay(id); });
-                    menu.addAction(tr("Breaker of %1...").arg(name(rg->name)), this, [this, id] { edit_breaker(id); });
-                }
-                if (ids.empty()) {
-                    menu.addAction(tr("Add Relay to %1").arg(name(terminal_text(doc_.study(), at).toStdString())), this, [this, at] {
-                        relays_->add_relay(at.branch, at.end);
-                        open_relay(relays_->selected()->relay);
-                    });
-                } else if (relay && open) {
-                    const bool in = std::find(open->terminals.begin(), open->terminals.end(), at) != open->terminals.end();
-                    if (in) menu.addAction(tr("Remove from \"%1\"").arg(name(open->name)), this, [this, in_tree, at] { remove_terminal(in_tree, at); });
-                    else menu.addAction(tr("Add to \"%1\"").arg(name(open->name)), this, [this, in_tree, at] { add_terminals(in_tree, {at}); });
-                }
+                if (near) break;
+                if (groups(at)) menu.addSeparator();
             }
             menu.addSeparator();
             menu.addAction(tr("New Coordination Study Here"), this, [this, branch] { pick_relays(0, terminals_of(branch)); });
             auto ends = terminals_of(branch);
             std::erase_if(ends, [this](const auto& at) { return is_neutral(at.end) && study::relays_at(doc_.study(), at).empty(); });
-            if (open && !relay && !ends.empty()) menu.addAction((ends.size() == 1 ? tr("Add to \"%1\"") : ends.size() == 2 ? tr("Add Both Ends to \"%1\"") : tr("Add All Ends to \"%1\"")).arg(name(open->name)), this, [this, in_tree, ends] { add_terminals(in_tree, ends); });
+            if (open && !ends.empty()) menu.addAction((ends.size() == 1 ? tr("Add to \"%1\"") : ends.size() == 2 ? tr("Add Both Ends to \"%1\"") : tr("Add All Ends to \"%1\"")).arg(name(open->name)), this, [this, in_tree, ends] { add_terminals(in_tree, ends); });
         }
     }
-    menu.exec(global);
 }
 
 void MainWindow::update_recent(const QString& added) {

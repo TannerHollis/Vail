@@ -11,7 +11,7 @@ outages that were tried below it, and the charts.
 ## The flow
 
 1. **Enter the relays.** Every breaker with relays has a square mark on the diagram, next to its bus. Double-click one for its
-   settings and pairs. Right-click a line or transformer to add relays at an end that has none.
+   breaker and relays. Right-click a branch next to a bus to add a relay group there.
 2. **Start a study.** New Coordination Study highlights every mark. Click the relays the study is about, a second click
    leaves one out again, then press Done or Enter. Esc gives up. To get both ends of a line at once, right-click it and choose
    New Coordination Study Here. "Relays..." in the study's window goes back to the diagram to change the choice.

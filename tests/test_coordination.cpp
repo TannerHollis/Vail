@@ -229,6 +229,26 @@ void editing() {
     const NetworkModel net = benchmarks::create_aspen_benchmark_6bus();
     auto relays = benchmarks::create_aspen_benchmark_relays();
     VAIL_CHECK(!edit::blank_relay(net, {Kind::Line, 99}, End::First));
+    {
+        auto more = relays;
+        VAIL_CHECK(edit::add_relay(net, more, {Kind::Line, 4}, End::Second) == 5 && more.back().name == "RG5_" + net.bus_by_id(net.lines()[3].bus_to).name);
+        VAIL_CHECK(edit::add_relay(net, more, {Kind::Line, 99}, End::First) == 0 && more.size() == relays.size() + 1);
+
+        // A relay group is also a breaker, of a line or a transformer. A neutral has none.
+        NetworkModel n = net;
+        for (const Ref branch : {Ref{Kind::Line, 1}, Ref{Kind::Transformer2W, 1}}) {
+            edit::set_breaker(n, branch, End::Second, false);
+            VAIL_CHECK(edit::breaker_closed(n, branch, End::First) == true && edit::breaker_closed(n, branch, End::Second) == false);
+        }
+        Transformer3W x;
+        x.bus_primary = 4;
+        x.bus_secondary = 3;
+        x.bus_tertiary = 1;
+        const Ref three{Kind::Transformer3W, n.add_transformer_3w(x)};
+        edit::set_breaker(n, three, End::Third, false);
+        VAIL_CHECK(!n.transformers_3w()[0].breaker_tertiary_closed && n.transformers_3w()[0].breaker_primary_closed);
+        VAIL_CHECK(!edit::breaker_closed(n, {Kind::Transformer2W, 1}, End::SecondNeutral) && !edit::breaker_closed(n, {Kind::Line, 99}, End::First));
+    }
     auto added = edit::blank_relay(net, {Kind::Line, 4}, End::Second);
     VAIL_CHECK(added.has_value());
     const auto ratios = edit::blank_overcurrent(net, *added).transformers;

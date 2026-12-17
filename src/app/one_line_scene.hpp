@@ -63,6 +63,8 @@ public:
     void set_chosen_relay(int id);
     /// The terminal whose mark is here, if any.
     [[nodiscard]] std::optional<study::StudyTerminal> terminal_at(QPointF pos) const;
+    /// The end of a branch that this point of it is close to, if any.
+    [[nodiscard]] std::optional<study::StudyTerminal> end_near(Ref branch, QPointF pos) const;
     [[nodiscard]] const RelayMark* mark(const study::StudyTerminal& at) const;
 
     /// Let the user choose relays with clicks, starting from these. Nothing else reacts to the mouse until

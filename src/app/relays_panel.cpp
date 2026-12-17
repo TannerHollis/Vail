@@ -67,7 +67,7 @@ QString curve_name(TCCCurveType type) {
 
 RelaysPanel::RelaysPanel(QWidget* parent)
     : RelayView(parent), tree_(new QTreeWidget), add_(new QToolButton), add_menu_(new QMenu(this)), delete_(new QToolButton),
-      empty_(muted(tr("There are no relays in this study. Right-click a line or transformer on the diagram to add some."))), title_(titled({})),
+      empty_(muted(tr("There are no relays in this study. Right-click a line or transformer next to a bus on the diagram to add a relay group."))), title_(titled({})),
       in_use_(new QCheckBox(tr("In use"))), note_(muted()), form_area_(new QScrollArea), margin_(new QDoubleSpinBox), pairs_title_(titled({})),
       pairs_note_(strip()), pairs_table_(plain_list({tr("Coordination pair"), tr("Result")})), add_pair_(new QToolButton),
       matrix_(new QPushButton(tr("Matrix..."))), remove_(new QPushButton(tr("Delete"))), search_(new QPushButton(tr("Find Worst"))) {
@@ -112,7 +112,7 @@ RelaysPanel::RelaysPanel(QWidget* parent)
     connect(tree_, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint& at) {
         if (!selected_ || !tree_->itemAt(at) || rows_.at(*selected_) != tree_->itemAt(at)) return;
         QMenu menu(this);
-        connect(menu.addAction(selected_->part == Part::Relay ? tr("Breaker...") : selected_->part == Part::Device ? tr("Relay...") : tr("Settings...")), &QAction::triggered, this, [this] { open_settings(); });
+        connect(menu.addAction(selected_->part == Part::Relay ? tr("Relay Group...") : selected_->part == Part::Device ? tr("Relay...") : tr("Settings...")), &QAction::triggered, this, [this] { open_settings(); });
         menu.addSeparator();
         for (QAction* a : add_menu_->actions()) menu.addAction(a);
         menu.addSeparator();
@@ -353,7 +353,7 @@ void RelaysPanel::fill_tree() {
     const QColor faint = ThemeManager::instance().current().muted;
     for (const auto& rg : study_->relay_groups) {
         auto* top = new QTreeWidgetItem(tree_, {QString::fromStdString(rg.name)});
-        top->setToolTip(0, tr("%1\nBreaker time %2 s. Double-click to change it").arg(place_text(rg)).arg(rg.breaker_interrupt_time_sec, 0, 'g', 4));
+        top->setToolTip(0, tr("%1\nBreaker time %2 s. Double-click for its breaker and relays").arg(place_text(rg)).arg(rg.breaker_interrupt_time_sec, 0, 'g', 4));
         QFont bold = top->font(0);
         bold.setWeight(QFont::DemiBold);
         top->setFont(0, bold);
@@ -446,14 +446,10 @@ void RelaysPanel::update_times() {
 
 void RelaysPanel::add_relay(Ref branch, End end) {
     auto relays = study_->relay_groups;
-    auto rg = edit::blank_relay(net(), branch, end);
-    if (!rg) return;
-    for (const auto& other : relays) rg->id = std::max(rg->id, other.id);
-    ++rg->id;
-    rg->name = "Relay " + std::to_string(rg->id);
-    selected_ = {rg->id, Part::Relay, {}};
-    relays.push_back(std::move(*rg));
-    emit edited(tr("Add Relay"), relays);
+    const int id = edit::add_relay(net(), relays, branch, end);
+    if (id == 0) return;
+    selected_ = {id, Part::Relay, {}};
+    emit edited(tr("Add Relay Group"), relays);
 }
 
 void RelaysPanel::add_element(Part part) {
@@ -492,7 +488,7 @@ void RelaysPanel::add_element(Part part) {
 void RelaysPanel::open_settings(QWidget* over) {
     if (!selected_) return;
     if (selected_->part == Part::Relay) {
-        emit breaker_wanted(selected_->relay);
+        emit group_wanted(selected_->relay);
         return;
     }
     if (selected_->part == Part::Device) {
@@ -529,7 +525,7 @@ void RelaysPanel::delete_selected() {
             edit::remove_element(rg, gone.element);
         }
     }
-    emit edited(gone.part == Part::Relay || gone.part == Part::Device ? tr("Delete Relay") : tr("Delete Relay Element"), relays);
+    emit edited(gone.part == Part::Relay ? tr("Delete Relay Group") : gone.part == Part::Device ? tr("Delete Relay") : tr("Delete Relay Element"), relays);
     if (!released.isEmpty()) emit notice(tr("%1 enabled %2, which now works without a condition.").arg(QString::fromStdString(gone.element), released.join(", ")));
 }
 
