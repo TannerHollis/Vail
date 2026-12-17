@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <string>
 
-#define VALE_CHECK(cond)                                                                 \
+#define VAIL_CHECK(cond)                                                                 \
     do {                                                                                 \
         if (!(cond)) {                                                                   \
             throw std::runtime_error(std::string("Check failed: ") + #cond +             \
@@ -13,7 +13,7 @@
         }                                                                                \
     } while (0)
 
-#define VALE_CHECK_NEAR(val, expected, tol)                                              \
+#define VAIL_CHECK_NEAR(val, expected, tol)                                              \
     do {                                                                                 \
         const double _v = static_cast<double>(val);                                      \
         const double _e = static_cast<double>(expected);                                 \
@@ -26,7 +26,7 @@
         }                                                                                \
     } while (0)
 
-namespace vale::tests {
+namespace vail::tests {
 void run_powerflow_tests();
 void run_shortcircuit_tests();
 void run_gpu_compute_tests();
@@ -37,4 +37,5 @@ void run_edit_tests();
 void run_case_tests();
 void run_study_tests();
 void run_pair_tests();
-} // namespace vale::tests
+void run_transformer_tests();
+} // namespace vail::tests

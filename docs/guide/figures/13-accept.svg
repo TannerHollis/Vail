@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 215" width="660" font-family="Segoe UI, sans-serif">
+<rect x="12" y="72" width="130" height="58" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-width="1.3"/>
+<text x="77" y="98.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">New</text>
+<text x="77" y="112.83" font-size="10.3" fill="#5f6368" text-anchor="middle">never accepted</text>
+<path d="M142 101 L231 101" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M236 101 L228.7 104.26 L228.7 97.74 Z" fill="#5f6368"/>
+<text x="189" y="91.85" font-size="11" fill="#188038" text-anchor="middle">Accept</text>
+<rect x="238" y="72" width="150" height="58" rx="6" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/>
+<text x="313" y="98.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Accepted</text>
+<text x="313" y="112.83" font-size="10.3" fill="#5f6368" text-anchor="middle">numbers are stored</text>
+<path d="M388 88 L503 88" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M508 88 L500.7 91.26 L500.7 84.74 Z" fill="#5f6368"/>
+<text x="448" y="78.85" font-size="11" fill="#e37400" text-anchor="middle">numbers differ</text>
+<rect x="510" y="72" width="140" height="58" rx="6" fill="#fef3e0" stroke="#e37400" stroke-width="1.3"/>
+<text x="580" y="98.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Changed</text>
+<text x="580" y="112.83" font-size="10.3" fill="#5f6368" text-anchor="middle">says what differs</text>
+<path d="M508 116 L395 116" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M390 116 L397.3 112.74 L397.3 119.26 Z" fill="#5f6368"/>
+<text x="448" y="134.85" font-size="11" fill="#188038" text-anchor="middle">Accept, or undo</text>
+<path d="M280 70 L280 34 L346 34 L346 65" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M346 70 L342.74 62.7 L349.26 62.7 Z" fill="#5f6368"/>
+<text x="313" y="23.85" font-size="11" fill="#5f6368" text-anchor="middle">model changes, same numbers</text>
+<path d="M77 132 L77 172 L308 172" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M313 172 L305.7 175.26 L305.7 168.74 Z" fill="#5f6368"/>
+<text x="322" y="175.85" font-size="11" fill="#5f6368" text-anchor="start">made in the dialog: accepted at once</text>
+<path d="M313 172 L313 134" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M313 132 L316.26 139.3 L309.74 139.3 Z" fill="#5f6368"/>
+</svg>

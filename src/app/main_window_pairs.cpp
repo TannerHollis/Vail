@@ -7,8 +7,9 @@
 #include "case_tools.hpp"
 #include "pair_dialog.hpp"
 
-#include <vale/io/model_io.hpp>
-#include <vale/study/pairs.hpp>
+#include <vail/edit/relay_edit.hpp>
+#include <vail/io/model_io.hpp>
+#include <vail/study/pairs.hpp>
 
 #include <QApplication>
 #include <QDockWidget>
@@ -20,7 +21,7 @@
 
 #include <set>
 
-namespace vale::app {
+namespace vail::app {
 
 using study::PairKey;
 using What = PairCasesPanel::Row::What;
@@ -93,6 +94,14 @@ void MainWindow::build_pair_panel() {
     connect(pair_cases_, &PairCasesPanel::delete_requested, this, [this](int id) { delete_case({CaseRef::Type::PairCase, id}); });
 
     connect(relays_, &RelaysPanel::breaker_wanted, this, &MainWindow::edit_breaker);
+    connect(relays_, &RelaysPanel::device_wanted, this, &MainWindow::edit_device);
+    connect(relays_, &RelaysPanel::move_wanted, this, [this](const RelayRef& ref, const std::string& device) {
+        Study edited = doc_.study();
+        const auto name = study::move_element(edited, ref.relay, ref.element, device);
+        if (!name) return;
+        commit_renamed(tr("Move to Another Relay"), std::move(edited), ref.relay);
+        relays_->select({ref.relay, ref.part, *name});
+    });
     connect(relays_, &RelaysPanel::pairs_wanted, this, [this](int relay_id) {
         pairs_relay_ = relay_id;
         solve_studies();
@@ -172,11 +181,53 @@ void MainWindow::edit_breaker(int relay_id) {
     Study edited = doc_.study();
     const auto rg = std::find_if(edited.relay_groups.begin(), edited.relay_groups.end(), [relay_id](const auto& r) { return r.id == relay_id; });
     if (rg == edited.relay_groups.end()) return;
-    const QString place = terminal_text(edited, {{rg->is_transformer ? Kind::Transformer2W : Kind::Line, rg->branch_id}, rg->at_from_terminal});
+    const QString place = terminal_text(edited, {rg->branch, rg->end});
     BreakerDialog dialog(doc_.study(), *rg, place, front());
     if (dialog.exec() != QDialog::Accepted) return;
     if (io::JsonModelIO::to_json_string({}, edited.relay_groups) == io::JsonModelIO::to_json_string({}, doc_.study().relay_groups)) return;
     doc_.commit(tr("Change Breaker"), std::move(edited), Document::Change::Relays);
+}
+
+void MainWindow::edit_device(int relay_id, const std::string& device) {
+    Study edited = doc_.study();
+    const auto group = [&]() -> protection::RelayGroup& {
+        return *std::find_if(edited.relay_groups.begin(), edited.relay_groups.end(), [relay_id](const auto& r) { return r.id == relay_id; });
+    };
+    if (!find_number(edited.relay_groups, relay_id)) return;
+    const protection::RelayGroup& before = *find_number(doc_.study().relay_groups, relay_id);
+    const auto elements = before.oc_elements.size() + before.distance_zones.size() + before.diff_elements.size();
+    const bool first = device.empty() && before.devices.empty() && elements > 0;
+    const std::string name = device.empty() ? edit::free_device_name(before) : device;
+    if (device.empty() && !study::add_device(edited, relay_id, name)) return;
+
+    protection::RelayDevice draft = *find_element(group().devices, name);
+    std::vector<std::string> taken;
+    for (const auto& d : before.devices) if (d.id != device) taken.push_back(d.id);
+    QString place = tr("At %1").arg(QString::fromStdString(before.name));
+    if (first) place += tr(". The %n element(s) already there will be in this relay", nullptr, static_cast<int>(elements));
+    RelayDialog dialog(draft, place, taken, front());
+    if (dialog.exec() != QDialog::Accepted) return;
+    if (!study::rename_device(edited, relay_id, name, draft.id)) {
+        tell(tr("The name \"%1\" is in use at this breaker.").arg(QString::fromStdString(draft.id)));
+        return;
+    }
+    *find_element(group().devices, draft.id) = draft;
+    if (io::JsonModelIO::to_json_string({}, edited.relay_groups) == io::JsonModelIO::to_json_string({}, doc_.study().relay_groups)) return;
+    commit_renamed(device.empty() ? tr("Add Relay") : tr("Change Relay"), std::move(edited), relay_id);
+    relays_->select({relay_id, RelayRef::Part::Device, draft.id});
+}
+
+void MainWindow::commit_renamed(const QString& what, Study edited, int relay_id) {
+    const auto* from = find_number(doc_.study().relay_groups, relay_id);
+    const auto* to = find_number(edited.relay_groups, relay_id);
+    const auto follow = [&](const auto& old, const auto& now, RelayRef::Part part) {
+        for (std::size_t i = 0; i < std::min(old.size(), now.size()); ++i) {
+            if (old[i].id != now[i].id) coordination_->rename({relay_id, part, old[i].id}, {relay_id, part, now[i].id});
+        }
+    };
+    follow(from->oc_elements, to->oc_elements, RelayRef::Part::Overcurrent); // they keep their order
+    follow(from->distance_zones, to->distance_zones, RelayRef::Part::Zone);
+    doc_.commit(what, std::move(edited), Document::Change::Relays);
 }
 
 // --- Pairs ------------------------------------------------------------------
@@ -420,9 +471,10 @@ void MainWindow::save_pair_case() {
 
 // --- Terminals --------------------------------------------------------------
 
-std::vector<study::StudyTerminal> MainWindow::terminals_of(Ref branch) {
-    if (branch.kind != Kind::Line && branch.kind != Kind::Transformer2W) return {};
-    return {{branch, true}, {branch, false}};
+std::vector<study::StudyTerminal> MainWindow::terminals_of(Ref branch) const {
+    std::vector<study::StudyTerminal> out;
+    for (const End end : protection::ends_of(doc_.network(), branch)) out.push_back({branch, end});
+    return out;
 }
 
 void MainWindow::add_terminals(int study_id, const std::vector<study::StudyTerminal>& terminals) {
@@ -458,7 +510,7 @@ void MainWindow::open_relay(int relay_id) {
     relays_->select({relay_id, RelayRef::Part::Relay, {}});
     const auto* rg = find_case(doc_.study().relay_groups, relay_id);
     if (!rg) return;
-    show_equipment({rg->is_transformer ? Kind::Transformer2W : Kind::Line, rg->branch_id});
+    show_equipment(rg->branch);
     scene_->set_chosen_relay(relay_id);
     relays_dock_->show();
     relays_dock_->raise();
@@ -525,4 +577,4 @@ void MainWindow::finish_picking(bool accepted) {
     run_case({CaseRef::Type::Study, id});
 }
 
-} // namespace vale::app
+} // namespace vail::app

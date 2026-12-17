@@ -10,7 +10,7 @@ class QLabel;
 class QLineEdit;
 class QToolButton;
 
-namespace vale::app {
+namespace vail::app {
 
 /// Sets the font that code is shown in.
 void use_code_font(QPlainTextEdit* edit);
@@ -125,4 +125,4 @@ private:
     QWidget* line_row_;
 };
 
-} // namespace vale::app
+} // namespace vail::app

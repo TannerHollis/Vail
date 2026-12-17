@@ -2,14 +2,14 @@
 
 #include "theme.hpp"
 
-#include <vale/protection/relay_models.hpp>
+#include <vail/protection/relay_models.hpp>
 
 #include <QWidget>
 
 #include <optional>
 #include <vector>
 
-namespace vale::app {
+namespace vail::app {
 
 /// Distance zones and the fault on the R-X plane, in primary ohms.
 class ReachPlot : public QWidget {
@@ -106,4 +106,4 @@ private:
     std::optional<QPointF> pointer_;
 };
 
-} // namespace vale::app
+} // namespace vail::app

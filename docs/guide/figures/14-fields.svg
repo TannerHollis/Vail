@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 300" width="660" font-family="Segoe UI, sans-serif">
+<rect x="230" y="20" width="200" height="70" rx="6" fill="#f3e8fd" stroke="#7627bb" stroke-width="1.3"/>
+<text x="330" y="45.47" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600" style="font-family:Consolas,monospace">fields(v, line)</text>
+<text x="330" y="59.88" font-size="10.3" fill="#5f6368" text-anchor="middle">one v(&quot;key&quot;, member) for each</text>
+<text x="330" y="73.79" font-size="10.3" fill="#5f6368" text-anchor="middle">member, in study_fields.hpp</text>
+<path d="M330 90 L97.9 137.01" fill="none" stroke="#7627bb" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M93 138 L99.51 133.35 L100.81 139.75 Z" fill="#7627bb"/>
+<rect x="20" y="140" width="146" height="56" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="93" y="165.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Writer</text>
+<text x="93" y="179.83" font-size="10.3" fill="#5f6368" text-anchor="middle">makes the JSON text</text>
+<path d="M330 90 L255.27 135.4" fill="none" stroke="#7627bb" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M251 138 L255.55 131.42 L258.94 136.99 Z" fill="#7627bb"/>
+<rect x="178" y="140" width="146" height="56" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="251" y="165.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Reader</text>
+<text x="251" y="179.83" font-size="10.3" fill="#5f6368" text-anchor="middle">fills a struct from JSON</text>
+<path d="M330 90 L404.73 135.4" fill="none" stroke="#7627bb" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M409 138 L401.06 136.99 L404.45 131.42 Z" fill="#7627bb"/>
+<rect x="336" y="140" width="146" height="56" rx="6" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/>
+<text x="409" y="165.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Getter and Setter</text>
+<text x="409" y="179.83" font-size="10.3" fill="#5f6368" text-anchor="middle">attributes in Python</text>
+<path d="M330 90 L562.1 137.01" fill="none" stroke="#7627bb" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M567 138 L559.19 139.75 L560.49 133.35 Z" fill="#7627bb"/>
+<rect x="494" y="140" width="146" height="56" rx="6" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/>
+<text x="567" y="165.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Describer</text>
+<text x="567" y="179.83" font-size="10.3" fill="#5f6368" text-anchor="middle">name, type, and default</text>
+<path d="M93 196 L93 223" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M93 228 L89.74 220.7 L96.26 220.7 Z" fill="#1a73e8"/>
+<text x="93" y="251.85" font-size="11" fill="#202124" text-anchor="middle">study file, clipboard,</text>
+<text x="93" y="267.85" font-size="11" fill="#202124" text-anchor="middle">C interface</text>
+<path d="M251 196 L251 223" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M251 228 L247.74 220.7 L254.26 220.7 Z" fill="#1a73e8"/>
+<text x="251" y="251.85" font-size="11" fill="#202124" text-anchor="middle">open, paste,</text>
+<text x="251" y="267.85" font-size="11" fill="#202124" text-anchor="middle">scripts that commit</text>
+<path d="M409 196 L409 223" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M409 228 L405.74 220.7 L412.26 220.7 Z" fill="#188038"/>
+<text x="409" y="251.85" font-size="11" fill="#202124" text-anchor="middle">line.x1_pu</text>
+<text x="409" y="267.85" font-size="11" fill="#202124" text-anchor="middle">line.x1_pu = 0.09</text>
+<path d="M567 196 L567 223" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M567 228 L563.74 220.7 L570.26 220.7 Z" fill="#188038"/>
+<text x="567" y="251.85" font-size="11" fill="#202124" text-anchor="middle">generated classes</text>
+<text x="567" y="267.85" font-size="11" fill="#202124" text-anchor="middle">in equipment.py</text>
+</svg>

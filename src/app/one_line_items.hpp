@@ -3,10 +3,10 @@
 #include "document.hpp"
 #include "theme.hpp"
 
-#include <vale/powerflow/power_flow_solver.hpp>
-#include <vale/protection/relay_models.hpp>
-#include <vale/shortcircuit/short_circuit_solver.hpp>
-#include <vale/study/cases.hpp>
+#include <vail/powerflow/power_flow_solver.hpp>
+#include <vail/protection/relay_models.hpp>
+#include <vail/shortcircuit/short_circuit_solver.hpp>
+#include <vail/study/cases.hpp>
 
 #include <QColor>
 #include <QGraphicsItem>
@@ -17,8 +17,10 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <utility>
+#include <vector>
 
-namespace vale::app {
+namespace vail::app {
 
 /// Which part of the fault currents and voltages the diagram shows. Ground is three times the zero sequence.
 enum class FaultQuantity { PhaseA, PhaseB, PhaseC, Ground, Positive, Negative };
@@ -33,6 +35,9 @@ struct DrawContext {
     FaultQuantity quantity{FaultQuantity::PhaseA};
     DiagramColors colors;
     std::map<Ref, int> lanes; // separates parallel branches between the same two buses
+
+    /// What the base model says about equipment, unless the case on screen says otherwise.
+    [[nodiscard]] bool live(Ref ref, bool in_service) const { return !outages.contains(ref) && (in_service || restored.contains(ref)); }
 };
 
 [[nodiscard]] inline QPointF to_qt(DiagramPoint p) { return {p.x, p.y}; }
@@ -40,11 +45,26 @@ struct DrawContext {
 
 /// The full drawn path of a line or two-winding transformer.
 [[nodiscard]] std::vector<DiagramPoint> branch_path(const DrawContext& ctx, Ref ref);
+/// The middle of a breaker or neutral CT, and which way its branch or ground lies. Nothing if the place is not on the diagram.
+struct MarkPlace {
+    QPointF at;
+    QPointF out; // a unit vector
+};
+[[nodiscard]] std::optional<MarkPlace> mark_place(const DrawContext& ctx, const study::StudyTerminal& at);
+/// Whether each end of a line or two-winding transformer is disconnected in what is on screen.
+[[nodiscard]] std::pair<bool, bool> open_ends(const DrawContext& ctx, Ref ref);
 
 /// One selectable piece of equipment. Items hold no data of their own: refresh() redraws from the context.
 class EquipmentItem : public QGraphicsItem {
 public:
     EquipmentItem(Ref ref, const DrawContext& ctx);
+
+    /// Which way fault current flows, next to a bus.
+    struct Arrow {
+        QPointF at;
+        QPointF direction;
+    };
+    [[nodiscard]] const std::vector<Arrow>& arrows() const { return arrows_; }
 
     [[nodiscard]] Ref ref() const { return ref_; }
     void refresh();
@@ -56,11 +76,15 @@ public:
 private:
     enum class Align { Left, Center, Right };
 
-    [[nodiscard]] bool live(bool in_service) const { return !ctx_.outages.contains(ref_) && (in_service || ctx_.restored.contains(ref_)); }
+    [[nodiscard]] bool live(bool in_service) const { return ctx_.live(ref_, in_service); }
+    void paint_arrows(QPainter* p) const;
     void refresh_bus(const Bus& bus);
     void refresh_branch(const std::string& name, int from, int to, bool in_service, bool transformer);
     void refresh_transformer3(const Transformer3W& x);
     void refresh_hanging();
+    /// An arrow on a path, for a current that leaves the bus at its start.
+    void add_arrow(const Seq012& leaving, int bus, QPointF at, QPointF away);
+    void add_end_arrow(const std::optional<Seq012>& leaving, int bus, std::vector<DiagramPoint> path, bool at_start);
     void set_end_label(std::size_t slot, const QString& text, const std::vector<DiagramPoint>& path, bool at_start);
     void set_label(std::size_t slot, const QString& text, QPointF at, Align align, bool vertical = false);
 
@@ -72,6 +96,7 @@ private:
     QPainterPath strokes_;  // conductor and symbol outlines
     QPainterPath outlines_; // symbols filled with the page color, so conductors do not show through
     QPainterPath solids_;   // filled with the line color
+    std::vector<Arrow> arrows_;
     QColor color_;
     Real width_{1.5};
     bool in_service_{true};
@@ -92,16 +117,18 @@ public:
     void set_look(Look look, bool in_service, bool chosen);
     [[nodiscard]] Look look() const { return look_; }
 
-    [[nodiscard]] QRectF boundingRect() const override { return {-13, -13, 26, 26}; }
+    [[nodiscard]] QRectF boundingRect() const override { return is_neutral(at_.end) ? QRectF(-30, -30, 60, 60) : QRectF(-13, -13, 26, 26); }
     void paint(QPainter* p, const QStyleOptionGraphicsItem* option, QWidget* widget) override;
 
 private:
     study::StudyTerminal at_;
+    QPointF out_; // from the winding to ground, for a neutral
     const DrawContext& ctx_;
     QColor color_;
     Look look_{Look::Plain};
     bool in_service_{true};
+    bool open_{false};   // the breaker
     bool chosen_{false}; // the relay panel shows it
 };
 
-} // namespace vale::app
+} // namespace vail::app

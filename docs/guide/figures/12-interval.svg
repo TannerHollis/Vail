@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 205" width="660" font-family="Segoe UI, sans-serif">
+<rect x="130" y="46" width="100" height="30" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="180" y="64.85" font-size="11" fill="#1a73e8" text-anchor="middle">primary relay</text>
+<rect x="230" y="46" width="50" height="30" rx="6" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/>
+<text x="255" y="64.85" font-size="11" fill="#188038" text-anchor="middle"></text>
+<rect x="280" y="46" width="250" height="30" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-width="1.3"/>
+<text x="405" y="64.85" font-size="11" fill="#5f6368" text-anchor="middle">what is left for everything else</text>
+<rect x="130" y="108" width="400" height="30" rx="6" fill="#fef3e0" stroke="#e37400" stroke-width="1.3"/>
+<text x="330" y="126.85" font-size="11" fill="#e37400" text-anchor="middle">backup relay</text>
+<text x="118" y="65.03" font-size="11.5" fill="#202124" text-anchor="end">Primary side</text>
+<text x="118" y="127.03" font-size="11.5" fill="#202124" text-anchor="end">Backup side</text>
+<path d="M255 26 L255 39" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M255 44 L251.74 36.7 L258.26 36.7 Z" fill="#188038"/>
+<text x="255" y="18.85" font-size="11" fill="#188038" text-anchor="middle">breaker, 0.05 s</text>
+<path d="M230 78 L230 178" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M530 78 L530 178" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M236 168 L524 168" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M529 168 L521.7 171.26 L521.7 164.74 Z" fill="#d93025"/>
+<path d="M231 168 L238.3 164.74 L238.3 171.26 Z" fill="#d93025"/>
+<text x="380" y="188.03" font-size="11.5" fill="#d93025" text-anchor="middle" font-weight="600">margin between the relay times, 0.3 s</text>
+<path d="M130 40 L130 150" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="130" y="166.85" font-size="11" fill="#5f6368" text-anchor="middle">fault</text>
+</svg>

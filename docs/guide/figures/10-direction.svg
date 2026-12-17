@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 670 300" width="670" font-family="Segoe UI, sans-serif">
+<path d="M272.0 121.9 A112 112 0 0 1 58.0 188.1 Z" fill="#e6f4ea" stroke="none" stroke-width="0" stroke-linejoin="round"/>
+<circle cx="165" cy="155" r="112" fill="none" fill-opacity="1" stroke="#5f6368" stroke-width="1" stroke-dasharray="3 4"/>
+<path d="M272 121.92 L58 188.08" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M165 155 L198.08 262" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<text x="202.38" y="279.59" font-size="10.5" fill="#188038" text-anchor="middle">torque line</text>
+<path d="M165 155 L233.87 152.38" fill="none" stroke="#1a73e8" stroke-width="2.4" stroke-linejoin="round"/>
+<path d="M238.87 152.19 L231.69 155.73 L231.44 149.21 Z" fill="#1a73e8"/>
+<text x="244.87" y="144.21" font-size="11.5" fill="#1a73e8" text-anchor="start" font-weight="600">−3V<tspan dy="0.25em" font-size="75%">0</tspan></text>
+<path d="M165 155 L170.89 241.64" fill="none" stroke="#d93025" stroke-width="2.4" stroke-linejoin="round"/>
+<path d="M171.23 246.63 L167.48 239.56 L173.99 239.12 Z" fill="#d93025"/>
+<text x="163.23" y="254.65" font-size="11.5" fill="#d93025" text-anchor="end" font-weight="600">3I<tspan dy="0.25em" font-size="75%">0</tspan></text>
+<text x="165" y="20.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">67N: 3I<tspan dy="0.25em" font-size="75%">0</tspan><tspan dy="-0.19em"> against −3V</tspan><tspan dy="0.25em" font-size="75%">0</tspan><tspan dy="-0.19em">, torque angle 75°</tspan></text>
+<text x="191.93" y="94.67" font-size="10.5" fill="#5f6368" text-anchor="middle">reverse</text>
+<text x="231.2" y="204.72" font-size="10.5" fill="#188038" text-anchor="middle">forward</text>
+<path d="M596.9 98.9 A112 112 0 0 1 403.1 211.1 Z" fill="#e6f4ea" stroke="none" stroke-width="0" stroke-linejoin="round"/>
+<circle cx="500" cy="155" r="112" fill="none" fill-opacity="1" stroke="#5f6368" stroke-width="1" stroke-dasharray="3 4"/>
+<path d="M596.95 98.92 L403.05 211.08" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M500 155 L556.08 251.95" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<text x="563.38" y="268.22" font-size="10.5" fill="#188038" text-anchor="middle">torque line</text>
+<path d="M500 155 L568.92 154.94" fill="none" stroke="#1a73e8" stroke-width="2.4" stroke-linejoin="round"/>
+<path d="M573.92 154.94 L566.62 158.2 L566.61 151.68 Z" fill="#1a73e8"/>
+<text x="579.92" y="146.96" font-size="11.5" fill="#1a73e8" text-anchor="start" font-weight="600">j V<tspan dy="0.25em" font-size="75%">bc</tspan></text>
+<path d="M500 155 L505.56 241.66" fill="none" stroke="#d93025" stroke-width="2.4" stroke-linejoin="round"/>
+<path d="M505.88 246.65 L502.16 239.57 L508.67 239.15 Z" fill="#d93025"/>
+<text x="497.88" y="254.68" font-size="11.5" fill="#d93025" text-anchor="end" font-weight="600">I<tspan dy="0.25em" font-size="75%">a</tspan></text>
+<text x="500" y="20.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">67P: I<tspan dy="0.25em" font-size="75%">a</tspan><tspan dy="-0.19em"> against j V</tspan><tspan dy="0.25em" font-size="75%">bc</tspan><tspan dy="-0.19em">, torque angle 60°</tspan></text>
+<text x="512" y="90.28" font-size="10.5" fill="#5f6368" text-anchor="middle">reverse</text>
+<text x="574.79" y="188.82" font-size="10.5" fill="#188038" text-anchor="middle">forward</text>
+</svg>

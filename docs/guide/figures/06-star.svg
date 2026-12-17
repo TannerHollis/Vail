@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 220" width="660" font-family="Segoe UI, sans-serif">
+<text x="160" y="18.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">Star with a point of its own</text>
+<text x="500" y="18.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">Three admittances between the buses</text>
+<path d="M40 100 L83 100" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M117 100 L160 100" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="83" y="94" width="34" height="12" fill="#fff" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="100" y="88.03" font-size="11.5" fill="#1a73e8" text-anchor="middle">Z<tspan dy="0.25em" font-size="75%">p</tspan></text>
+<path d="M160 100 L203 100" fill="none" stroke="#e37400" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M237 100 L280 100" fill="none" stroke="#e37400" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="203" y="94" width="34" height="12" fill="#fff" stroke="#e37400" stroke-width="1.5"/>
+<text x="220" y="88.03" font-size="11.5" fill="#e37400" text-anchor="middle">Z<tspan dy="0.25em" font-size="75%">s</tspan></text>
+<path d="M160 100 L160 128" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M160 162 L160 190" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="154" y="128" width="12" height="34" fill="#fff" stroke="#188038" stroke-width="1.5"/>
+<text x="172" y="149.03" font-size="11.5" fill="#188038" text-anchor="start">Z<tspan dy="0.25em" font-size="75%">t</tspan></text>
+<path d="M40 80 L40 120" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="40" y="72.85" font-size="11" fill="#202124" text-anchor="middle">P</text>
+<path d="M280 80 L280 120" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="280" y="72.85" font-size="11" fill="#202124" text-anchor="middle">S</text>
+<path d="M138 192 L182 192" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="194" y="195.85" font-size="11" fill="#202124" text-anchor="middle">T</text>
+<circle cx="160" cy="100" r="4" fill="#d93025"/>
+<path d="M315 100 L365 100" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M370 100 L362.7 103.26 L362.7 96.74 Z" fill="#5f6368"/>
+<text x="342.5" y="93.67" font-size="10.5" fill="#5f6368" text-anchor="middle">eliminate</text>
+<path d="M400 70 L483 70" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M517 70 L600 70" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="483" y="64" width="34" height="12" fill="#fff" stroke="#202124" stroke-width="1.5"/>
+<path d="M400 110 L440 110 L440 190" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M600 110 L560 110 L560 190" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="434" y="132" width="12" height="34" fill="#fff" stroke="#202124" stroke-width="1.5"/>
+<rect x="554" y="132" width="12" height="34" fill="#fff" stroke="#202124" stroke-width="1.5"/>
+<path d="M400 57 L400 123" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="400" y="49.85" font-size="11" fill="#202124" text-anchor="middle">P</text>
+<path d="M600 57 L600 123" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="600" y="49.85" font-size="11" fill="#202124" text-anchor="middle">S</text>
+<path d="M425 192 L575 192" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="588" y="195.85" font-size="11" fill="#202124" text-anchor="middle">T</text>
+</svg>

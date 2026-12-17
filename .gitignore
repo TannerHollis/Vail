@@ -4,3 +4,6 @@ __pycache__/
 *.pyc
 .vs/
 *.user
+
+# Made by docs/guide/build.py, next to the PDF
+docs/guide/Vail-Guide.html

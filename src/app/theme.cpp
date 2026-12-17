@@ -13,9 +13,9 @@
 #include <iterator>
 
 // Resources in a static library are dropped by the linker unless something asks for them.
-static void load_resources() { Q_INIT_RESOURCE(vale); }
+static void load_resources() { Q_INIT_RESOURCE(vail); }
 
-namespace vale::app {
+namespace vail::app {
 
 namespace {
 
@@ -284,4 +284,4 @@ QIcon themed_icon(const QString& name, const QColor& color) {
     return icon;
 }
 
-} // namespace vale::app
+} // namespace vail::app

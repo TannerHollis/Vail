@@ -1,10 +1,12 @@
-#include <vale/compute/sparse_solver.hpp>
-#include <vale/powerflow/power_flow_solver.hpp>
+#include <vail/compute/sparse_solver.hpp>
+#include <vail/powerflow/power_flow_solver.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <set>
 
-namespace vale::powerflow {
+namespace vail::powerflow {
 
 namespace {
 
@@ -16,11 +18,22 @@ struct BusPowerSpec {
     Real v_set_pu{1.0};
     bool has_gen{false};
 
-    Real p_load0_pu{0.0};
-    Real q_load0_pu{0.0};
-    Real zip_z{0.0};
-    Real zip_i{0.0};
-    Real zip_p{1.0};
+    /// Load as a function of voltage: z V^2 + i V + p. P and Q have their own, because loads with different shares can meet
+    /// at a bus, and a load can have one without the other.
+    struct Zip {
+        Real z{0.0};
+        Real i{0.0};
+        Real p{0.0};
+        void add(Real amount, const Load& ld) {
+            z += amount * ld.zip_z_frac;
+            i += amount * ld.zip_i_frac;
+            p += amount * ld.zip_p_frac;
+        }
+        [[nodiscard]] Real at(Real v) const { return z * v * v + i * v + p; }
+        [[nodiscard]] Real slope_times_v(Real v) const { return 2.0 * z * v * v + i * v; }
+    };
+    Zip p_load;
+    Zip q_load;
 };
 
 std::vector<BusPowerSpec> build_bus_specs(const NetworkModel& net) {
@@ -65,17 +78,8 @@ std::vector<BusPowerSpec> build_bus_specs(const NetworkModel& net) {
         auto idx = net.bus_index(ld.bus_id);
         if (!idx) continue;
         auto& sp = specs[*idx];
-        const Real p_add = ld.p_mw / s_base;
-        const Real q_add = ld.q_mvar / s_base;
-        const Real old_p = sp.p_load0_pu;
-        const Real new_p = old_p + p_add;
-        if (new_p > 1e-12) {
-            sp.zip_z = (sp.zip_z * old_p + ld.zip_z_frac * p_add) / new_p;
-            sp.zip_i = (sp.zip_i * old_p + ld.zip_i_frac * p_add) / new_p;
-            sp.zip_p = (sp.zip_p * old_p + ld.zip_p_frac * p_add) / new_p;
-        }
-        sp.p_load0_pu = new_p;
-        sp.q_load0_pu += q_add;
+        sp.p_load.add(ld.p_mw / s_base, ld);
+        sp.q_load.add(ld.q_mvar / s_base, ld);
     }
 
     return specs;
@@ -108,6 +112,47 @@ void compute_power_injections(
     }
 }
 
+/// Number of branches from a bus to another one without passing through a transformer, or a large number if there is no way.
+int steps_without(const NetworkModel& net, int from, int to, int without_transformer) {
+    std::map<int, std::vector<int>> next;
+    const auto join = [&next](int a, int b) {
+        next[a].push_back(b);
+        next[b].push_back(a);
+    };
+    for (const auto& l : net.lines()) {
+        if (l.in_service && l.breaker_from_closed[0] && l.breaker_to_closed[0]) join(l.bus_from, l.bus_to);
+    }
+    for (const auto& x : net.transformers_2w()) {
+        if (x.in_service && x.id != without_transformer) join(x.bus_primary, x.bus_secondary);
+    }
+    for (const auto& x : net.transformers_3w()) {
+        if (!x.in_service) continue;
+        join(x.bus_primary, x.bus_secondary);
+        join(x.bus_primary, x.bus_tertiary);
+    }
+    std::set<int> seen{from};
+    std::vector<int> here{from};
+    for (int steps = 0; !here.empty(); ++steps) {
+        std::vector<int> after;
+        for (const int bus : here) {
+            if (bus == to) return steps;
+            for (const int n : next[bus]) {
+                if (seen.insert(n).second) after.push_back(n);
+            }
+        }
+        here = std::move(after);
+    }
+    return 1 << 30;
+}
+
+/// Whether a bus is on the primary side of a transformer, where a higher primary tap raises the voltage. On the other side it
+/// lowers it. In a loop, the closer side decides.
+bool on_primary_side(const NetworkModel& net, const Transformer2W& x, int bus) {
+    if (bus == x.bus_primary) return true;
+    if (bus == x.bus_secondary) return false;
+    return steps_without(net, x.bus_primary, bus, x.id) < steps_without(net, x.bus_secondary, bus, x.id);
+}
+
 } // namespace
 
 PowerFlowResult PowerFlowSolver::solve(
@@ -133,6 +178,8 @@ PowerFlowResult PowerFlowSolver::solve(
     bool found_slack = false;
     for (std::size_t i = 0; i < n; ++i) {
         eff_type[i] = net.buses()[i].type;
+        // Nothing holds the voltage of a bus whose sources are all out of service.
+        if (eff_type[i] == BusType::PV && !specs[i].has_gen) eff_type[i] = BusType::PQ;
         if (eff_type[i] == BusType::Slack && !found_slack) {
             slack_idx = i;
             found_slack = true;
@@ -141,7 +188,8 @@ PowerFlowResult PowerFlowSolver::solve(
             v_mag[i] = (eff_type[i] == BusType::PV || eff_type[i] == BusType::Slack) ? specs[i].v_set_pu : 1.0;
             v_ang_rad[i] = (eff_type[i] == BusType::Slack) ? (net.buses()[i].v_ang_deg * kDegToRad) : 0.0;
         } else {
-            v_mag[i] = (eff_type[i] == BusType::PV && specs[i].has_gen) ? specs[i].v_set_pu : net.buses()[i].v_mag_pu;
+            const bool held = eff_type[i] == BusType::PV || eff_type[i] == BusType::Slack;
+            v_mag[i] = (held && specs[i].has_gen) ? specs[i].v_set_pu : net.buses()[i].v_mag_pu;
             v_ang_rad[i] = net.buses()[i].v_ang_deg * kDegToRad;
         }
     }
@@ -156,7 +204,7 @@ PowerFlowResult PowerFlowSolver::solve(
         std::vector<Real> p_rhs(n, 0.0);
 
         for (std::size_t i = 0; i < n; ++i) {
-            p_rhs[i] = specs[i].p_gen_pu - specs[i].p_load0_pu;
+            p_rhs[i] = specs[i].p_gen_pu - specs[i].p_load.at(1.0);
         }
 
         for (const auto& line : net.lines()) {
@@ -187,6 +235,23 @@ PowerFlowResult PowerFlowSolver::solve(
             const Real shift_rad = xfmr.phase_shift_deg * kDegToRad;
             p_rhs[*i_p] -= b * shift_rad;
             p_rhs[*i_s] += b * shift_rad;
+        }
+
+        for (const auto& x : net.transformers_3w()) {
+            const std::array idx{net.bus_index(x.bus_primary), net.bus_index(x.bus_secondary), net.bus_index(x.bus_tertiary)};
+            if (!x.in_service || !idx[0] || !idx[1] || !idx[2]) continue;
+            // The star point is eliminated from the same matrix as in the AC solution, here without resistance.
+            Transformer3W lossless = x;
+            for (Complex* z : {&lossless.z1_p_pu, &lossless.z1_s_pu, &lossless.z1_t_pu}) *z = {0.0, z->imag()};
+            const auto y = net.compute_xfmr3w_nodal_stamp(lossless, 1, false);
+            for (std::size_t a = 0; a < 3; ++a) {
+                for (std::size_t b = 0; b < 3; ++b) {
+                    if (a == b) continue;
+                    const Real susceptance = y[a][b].imag();
+                    b_builder.add(*idx[a], *idx[a], susceptance);
+                    b_builder.add(*idx[a], *idx[b], -susceptance);
+                }
+            }
         }
 
         // Anchor slack bus angle
@@ -222,7 +287,42 @@ PowerFlowResult PowerFlowSolver::solve(
         std::vector<Real> q_clamped_gen(n, 0.0);
         for (std::size_t i = 0; i < n; ++i) q_clamped_gen[i] = specs[i].q_gen_pu;
 
+        // Which limit a bus is held at: 1 the upper, -1 the lower, 0 none. A bus may only come back to regulation a few times,
+        // so that two buses cannot keep each other switching.
+        std::vector<int> at_limit(n, 0);
+        std::vector<int> returns(n, 0);
+        const auto q_needed = [&](std::size_t i, const std::vector<Real>& q_calc) { return q_calc[i] + specs[i].q_load.at(v_mag[i]); };
+        const auto enforce_limits = [&](const std::vector<Real>& q_calc) {
+            bool changed = false;
+            for (std::size_t i = 0; i < n; ++i) {
+                if (eff_type[i] != BusType::PV) continue;
+                const Real q = q_needed(i, q_calc);
+                at_limit[i] = q > specs[i].q_max_pu + 1e-6 ? 1 : q < specs[i].q_min_pu - 1e-6 ? -1 : 0;
+                if (at_limit[i] == 0) continue;
+                eff_type[i] = BusType::PQ;
+                q_clamped_gen[i] = at_limit[i] > 0 ? specs[i].q_max_pu : specs[i].q_min_pu;
+                changed = true;
+            }
+            return changed;
+        };
+        // A source at its upper limit with the voltage above the set point has more than it needs. The same the other way around.
+        const auto release_limits = [&] {
+            bool changed = false;
+            for (std::size_t i = 0; i < n; ++i) {
+                if (at_limit[i] == 0 || returns[i] >= 4) continue;
+                if ((v_mag[i] - specs[i].v_set_pu) * at_limit[i] <= 1e-6) continue;
+                eff_type[i] = BusType::PV;
+                v_mag[i] = specs[i].v_set_pu;
+                at_limit[i] = 0;
+                ++returns[i];
+                changed = true;
+            }
+            return changed;
+        };
+        std::map<int, int> tap_direction; // by transformer: the way it has moved so far
+
         for (int outer = 0; outer < max_outer; ++outer) {
+            result.converged = false;
             const auto ybus = compute::NetworkAdmittanceBuilder::build_powerflow_ybus(net, true);
             std::vector<Real> p_calc(n, 0.0), q_calc(n, 0.0);
 
@@ -230,26 +330,8 @@ PowerFlowResult PowerFlowSolver::solve(
                 result.iterations += 1;
                 compute_power_injections(ybus, v_mag, v_ang_rad, p_calc, q_calc);
 
-                // Check PV bus reactive limits after iteration 2
-                if (options.enforce_q_limits && iter >= 2) {
-                    for (std::size_t i = 0; i < n; ++i) {
-                        if (net.buses()[i].type != BusType::PV || !specs[i].has_gen) continue;
-                        const Real v = v_mag[i];
-                        const Real scale = specs[i].zip_z * v * v + specs[i].zip_i * v + specs[i].zip_p;
-                        const Real q_load = specs[i].q_load0_pu * scale;
-                        const Real q_gen_req = q_calc[i] + q_load;
-
-                        if (eff_type[i] == BusType::PV) {
-                            if (q_gen_req > specs[i].q_max_pu + 1e-6) {
-                                eff_type[i] = BusType::PQ;
-                                q_clamped_gen[i] = specs[i].q_max_pu;
-                            } else if (q_gen_req < specs[i].q_min_pu - 1e-6) {
-                                eff_type[i] = BusType::PQ;
-                                q_clamped_gen[i] = specs[i].q_min_pu;
-                            }
-                        }
-                    }
-                }
+                // The first voltages are only a guess, and say little about the limits.
+                if (options.enforce_q_limits && iter >= 2) enforce_limits(q_calc);
 
                 // Identify active non-slack angle equations and PQ voltage equations
                 std::vector<std::size_t> p_buses;
@@ -278,8 +360,7 @@ PowerFlowResult PowerFlowSolver::solve(
                 for (std::size_t idx_p = 0; idx_p < np; ++idx_p) {
                     const std::size_t i = p_buses[idx_p];
                     const Real v = v_mag[i];
-                    const Real scale = specs[i].zip_z * v * v + specs[i].zip_i * v + specs[i].zip_p;
-                    const Real p_spec = specs[i].p_gen_pu - specs[i].p_load0_pu * scale;
+                    const Real p_spec = specs[i].p_gen_pu - specs[i].p_load.at(v);
                     dp[idx_p] = p_spec - p_calc[i];
                     max_dp = std::max(max_dp, std::abs(dp[idx_p]));
                 }
@@ -287,9 +368,8 @@ PowerFlowResult PowerFlowSolver::solve(
                 for (std::size_t idx_q = 0; idx_q < nq; ++idx_q) {
                     const std::size_t i = q_buses[idx_q];
                     const Real v = v_mag[i];
-                    const Real scale = specs[i].zip_z * v * v + specs[i].zip_i * v + specs[i].zip_p;
                     const Real q_gen = (net.buses()[i].type == BusType::PV) ? q_clamped_gen[i] : specs[i].q_gen_pu;
-                    const Real q_spec = q_gen - specs[i].q_load0_pu * scale;
+                    const Real q_spec = q_gen - specs[i].q_load.at(v);
                     dq[idx_q] = q_spec - q_calc[i];
                     max_dq = std::max(max_dq, std::abs(dq[idx_q]));
                 }
@@ -298,6 +378,7 @@ PowerFlowResult PowerFlowSolver::solve(
                 result.max_q_mismatch_mvar = max_dq * s_base;
 
                 if (std::max(max_dp, max_dq) <= options.tolerance_pu) {
+                    if (options.enforce_q_limits && (enforce_limits(q_calc) || release_limits())) continue;
                     result.converged = true;
                     break;
                 }
@@ -333,9 +414,8 @@ PowerFlowResult PowerFlowSolver::solve(
                         for (std::size_t r = 0; r < nq; ++r) {
                             const std::size_t i = q_buses[r];
                             const Real v = v_mag[i];
-                            const Real scale = specs[i].zip_z * v * v + specs[i].zip_i * v + specs[i].zip_p;
                             const Real q_gen = (net.buses()[i].type == BusType::PV) ? q_clamped_gen[i] : specs[i].q_gen_pu;
-                            const Real q_spec = q_gen - specs[i].q_load0_pu * scale;
+                            const Real q_spec = q_gen - specs[i].q_load.at(v);
                             rhs_q[r] = (q_spec - q_calc[i]) / std::max(0.5, v);
 
                             for (int k = ybus.row_ptr[i]; k < ybus.row_ptr[i + 1]; ++k) {
@@ -415,9 +495,9 @@ PowerFlowResult PowerFlowSolver::solve(
                     const Real mii = p_calc[i] - vi * vi * gii;
                     const Real lii_net = q_calc[i] - vi * vi * bii;
 
-                    // Load derivative dP_load/dV * V = P_load0 * (2*a_Z*V^2 + a_I*V)
-                    const Real dp_load_dv_v = specs[i].p_load0_pu * (2.0 * specs[i].zip_z * vi * vi + specs[i].zip_i * vi);
-                    const Real dq_load_dv_v = specs[i].q_load0_pu * (2.0 * specs[i].zip_z * vi * vi + specs[i].zip_i * vi);
+                    // Load derivative dP_load/dV * V = 2*z*V^2 + i*V
+                    const Real dp_load_dv_v = specs[i].p_load.slope_times_v(vi);
+                    const Real dq_load_dv_v = specs[i].q_load.slope_times_v(vi);
 
                     if (rp >= 0) {
                         jac.add(static_cast<std::size_t>(rp), static_cast<std::size_t>(rp), hii);
@@ -450,7 +530,7 @@ PowerFlowResult PowerFlowSolver::solve(
                 }
             }
 
-            if (!result.converged || !options.enable_ultc) break;
+            if (!result.converged || !options.enable_ultc || outer + 1 == max_outer) break; // every move needs a solution after it
 
             // Check ULTC discrete tap adjustments in outer loop
             bool any_tap_changed = false;
@@ -463,8 +543,11 @@ PowerFlowResult PowerFlowSolver::solve(
                 const Real v_ctrl = v_mag[*idx_ctrl];
                 const Real err = v_ctrl - xfmr.v_target_pu;
                 if (std::abs(err) > xfmr.v_deadband_pu) {
-                    // If secondary is controlled and V_ctrl is low, increase secondary tap or decrease primary tap
-                    const Real step = (err < 0.0) ? -xfmr.tap_step_pu : xfmr.tap_step_pu;
+                    // A higher primary tap lowers the voltage on the secondary side, and raises it on the primary side.
+                    const int way = ((err > 0.0) != on_primary_side(net, xfmr, ctrl_id)) ? 1 : -1;
+                    // Turning around means that one step is larger than the deadband. It stays at the first tap past it.
+                    if (!tap_direction.emplace(xfmr.id, way).second && tap_direction[xfmr.id] != way) continue;
+                    const Real step = way * xfmr.tap_step_pu;
                     const Real new_tap = std::clamp(xfmr.tap_primary_pu + step, xfmr.tap_min_pu, xfmr.tap_max_pu);
                     if (std::abs(new_tap - xfmr.tap_primary_pu) > 1e-6) {
                         xfmr.tap_primary_pu = new_tap;
@@ -487,9 +570,8 @@ PowerFlowResult PowerFlowSolver::solve(
         const auto& b = net.buses()[i];
         const Real v = v_mag[i];
         const Real ang_deg = v_ang_rad[i] * kRadToDeg;
-        const Real scale = specs[i].zip_z * v * v + specs[i].zip_i * v + specs[i].zip_p;
-        const Real p_load_mw = specs[i].p_load0_pu * scale * s_base;
-        const Real q_load_mvar = specs[i].q_load0_pu * scale * s_base;
+        const Real p_load_mw = specs[i].p_load.at(v) * s_base;
+        const Real q_load_mvar = specs[i].q_load.at(v) * s_base;
 
         Real p_gen_mw = specs[i].p_gen_pu * s_base;
         Real q_gen_mvar = specs[i].q_gen_pu * s_base;
@@ -548,7 +630,7 @@ PowerFlowResult PowerFlowSolver::solve(
         const Real kv_from = net.buses()[*i_f].base_kv;
         const Real i_amps = std::abs(units::pu_to_amps(i_ft, s_base, kv_from));
         const Real s_mva = std::abs(s_ft);
-        const Real loading = (line.rate_a_mva > 0.0) ? (100.0 * s_mva / line.rate_a_mva) : 0.0;
+        const Real loading = (line.rate_a_mva > 0.0) ? (100.0 * std::max(s_mva, std::abs(s_tf)) / line.rate_a_mva) : 0.0;
 
         result.branch_results.push_back(BranchPowerFlowResult{
             line.id, false, line.name, line.bus_from, line.bus_to,
@@ -570,12 +652,10 @@ PowerFlowResult PowerFlowSolver::solve(
         const Complex vs = phasor_deg(v_mag[*i_s], v_ang_rad[*i_s] * kRadToDeg);
 
         Transformer2W pf_xfmr = xfmr;
-        if (std::abs(pf_xfmr.phase_shift_deg) < 1e-6) {
-            pf_xfmr.conn_primary = WindingConnection::WyeGrounded;
-            pf_xfmr.conn_secondary = WindingConnection::WyeGrounded;
-        }
+        pf_xfmr.conn_primary = WindingConnection::WyeGrounded;
+        pf_xfmr.conn_secondary = WindingConnection::WyeGrounded;
         Complex y_pp{}, y_ps{}, y_sp{}, y_ss{};
-        NetworkModel::compute_xfmr2w_nodal_stamp(pf_xfmr, 1, true, y_pp, y_ps, y_sp, y_ss);
+        net.compute_xfmr2w_nodal_stamp(pf_xfmr, 1, true, y_pp, y_ps, y_sp, y_ss);
 
         const Complex i_ps = y_pp * vp + y_ps * vs;
         const Complex i_sp = y_sp * vp + y_ss * vs;
@@ -586,7 +666,7 @@ PowerFlowResult PowerFlowSolver::solve(
         const Real kv_p = net.buses()[*i_p].base_kv;
         const Real i_amps = std::abs(units::pu_to_amps(i_ps, s_base, kv_p));
         const Real s_mva = std::abs(s_ps);
-        const Real loading = (xfmr.rate_a_mva > 0.0) ? (100.0 * s_mva / xfmr.rate_a_mva) : 0.0;
+        const Real loading = (xfmr.rate_a_mva > 0.0) ? (100.0 * std::max(s_mva, std::abs(s_sp)) / xfmr.rate_a_mva) : 0.0;
 
         result.branch_results.push_back(BranchPowerFlowResult{
             xfmr.id, true, xfmr.name, xfmr.bus_primary, xfmr.bus_secondary,
@@ -601,7 +681,7 @@ PowerFlowResult PowerFlowSolver::solve(
     for (const auto& x : net.transformers_3w()) {
         const std::array idx{net.bus_index(x.bus_primary), net.bus_index(x.bus_secondary), net.bus_index(x.bus_tertiary)};
         if (!x.in_service || !idx[0] || !idx[1] || !idx[2]) continue;
-        const auto y = NetworkModel::compute_xfmr3w_nodal_stamp(x, 1, false);
+        const auto y = net.compute_xfmr3w_nodal_stamp(x, 1, false);
         std::array<Complex, 3> v{};
         for (std::size_t i = 0; i < 3; ++i) v[i] = phasor_deg(v_mag[*idx[i]], v_ang_rad[*idx[i]] * kRadToDeg);
         Transformer3WPowerFlowResult flow{};
@@ -617,4 +697,4 @@ PowerFlowResult PowerFlowSolver::solve(
     return result;
 }
 
-} // namespace vale::powerflow
+} // namespace vail::powerflow

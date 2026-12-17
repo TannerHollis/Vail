@@ -1,7 +1,9 @@
-# Python scripting in Vale: plan
+# Python scripting in Vail: plan
+
+For a complete explanation with examples, see the [guide](guide/README.md).
 
 **Built so far: stages 1 to 5: the Python module, saved cases, running scripts in the window, completion, and plots
-and data.** The rest is still a plan. Goal: anything that can be done by hand in Vale can be done from a Python script, written and
+and data.** The rest is still a plan. Goal: anything that can be done by hand in Vail can be done from a Python script, written and
 run inside the application, with completion, plots and data output.
 
 ## What it must do
@@ -20,9 +22,9 @@ run inside the application, with completion, plots and data output.
 Working now, without the window:
 
 ```python
-import vale
+import vail
 
-study = vale.open("north.json")                     # or vale.new(), vale.sample("6-bus")
+study = vail.open("north.json")                     # or vail.new(), vail.sample("6-bus")
 
 # Search
 weak = [b for b in study.buses if b.base_kv == 138 and "SUB" in b.name]
@@ -67,19 +69,19 @@ peak.accept()                                      # what later changes are comp
 In a script run from the window (Script > New Script):
 
 ```python
-import vale
+import vail
 
-study = vale.study                                  # the study open in the window
+study = vail.study                                  # the study open in the window
 line = study.lines["LINE_2_3_CKT1"]
 
 with study.edit("Uprate the tie"):                  # one step in Undo
     line.x1_pu *= 0.8
 
-vale.view.select(line)
-vale.view.zoom_to(line, study.buses[4])
-vale.view.split("beside")                           # or "below", or None for one view
-print(vale.view.selected)
-vale.view.show(study.fault(line.point(50), "1LG"))  # a fault, a power flow or a saved case
+vail.view.select(line)
+vail.view.zoom_to(line, study.buses[4])
+vail.view.split("beside")                           # or "below", or None for one view
+print(vail.view.selected)
+vail.view.show(study.fault(line.point(50), "1LG"))  # a fault, a power flow or a saved case
 study.save()
 ```
 
@@ -91,8 +93,8 @@ flow.plot("loading")                                # the most loaded lines and 
 ax = sweep.plot(y="i0")                             # along the line, or one row for each bus
 ax.figure.savefig("sweep.png")                      # ax is an ordinary matplotlib axes
 
-vale.view.show(sweep.table(), "Sweep")              # a table in the Results panel
-vale.to_excel("north.xlsx", {"Buses": flow.bus_table(), "Branches": flow.branch_table()})
+vail.view.show(sweep.table(), "Sweep")              # a table in the Results panel
+vail.to_excel("north.xlsx", {"Buses": flow.bus_table(), "Branches": flow.branch_table()})
 ```
 
 Relays:
@@ -129,10 +131,36 @@ print(study.trip_times([relay.zones["Z2P"], relay], fault))  # the same as a tab
 study.transformers[1].self_cooled_mva = 60          # what a damage curve needs
 line.update(conductor_kcmil=336.4, conductor_start_c=75, conductor_limit_c=200)
 print(line.damage_time(12000))                      # seconds it withstands this
-study.plot_curves([relay, line], fault)             # also in vale.view.show_curves()
+study.plot_curves([relay, line], fault)             # also in vail.view.show_curves()
 
-vale.view.show(relay.zones["Z2P"])                  # opens the coordination window, in a script run from the main window
-vale.view.show_curves(relay, study.relays[2])       # draws these curves there and no others
+vail.view.show(relay.zones["Z2P"])                  # opens the coordination window, in a script run from the main window
+vail.view.show_curves(relay, study.relays[2])       # draws these curves there and no others
+```
+
+Transformer sides, neutrals, and grounding banks:
+
+```python
+study.grounding_banks.add(study.buses[3], name="ZB1", x0_pu=0.1)
+relay = study.relays.add(study.transformers["GSU_T1"], "primary neutral", name="GSU_N")
+relay.overcurrent.add("51G", quantity="3I0", curve="U3", pickup_sec_amps=1, time_dial=2, ct_primary_amps=200)
+fault = study.fault(2, "1LG")
+print(fault.neutral_table())                        # the current up each grounded neutral
+```
+
+A two-winding transformer has the ends "primary" and "secondary", and a three-winding one also "tertiary". An autotransformer and a grounding
+bank have one "neutral".
+
+Several relays at one breaker:
+
+```python
+breaker = study.relays["RG3_SUBA_L2"]
+main = breaker.devices.add("A", role="Primary", model="SEL-421", serial_number="1234")  # takes the elements already there
+spare = breaker.devices.add("B", role="Backup")     # starts empty
+zone = breaker.zones.add("B.Z1P", reach_ohms=8, line_angle_deg=80, ct_primary_amps=800)  # that of A is now "A.Z1P"
+print(main.elements, zone.device)
+main.in_service = False                             # what does B do alone?
+main.in_service = True
+zone.move_to(main)                                  # its name becomes "A.Z1P_2", because A has a Z1P
 ```
 
 Coordination (see COORDINATION_STUDY.md):
@@ -141,14 +169,14 @@ Coordination (see COORDINATION_STUDY.md):
 study.pairs.min_margin_sec = 0.3                    # for every pair without one of its own
 study.pairs.fault_types = ["3LG", "LL", "1LG"]      # leaves out 2LG
 study.pairs.find_worst()                            # results are those of the worst cases
-for pair in study.pairs.of(relay):                  # Vale finds the pairs
+for pair in study.pairs.of(relay):                  # Vail finds the pairs
     print(pair, pair.on, pair.results().problems)
 
 pair = study.pairs["RG1_SUBA_L1", "RG4_SUBB_L2"]    # the one that operates first comes first
 for check in pair.checks:                           # one for every tick of the trip matrix
     print(check.name, check.primary, check.backup)  # "*" is any element of that relay
 pair.tick("Z1P", "67P")                             # another check: a zone against an overcurrent
-study.pairs.add(1, 2, matrix=[("Z2P", "Z2P")])      # a pair that Vale does not find
+study.pairs.add(1, 2, matrix=[("Z2P", "Z2P")])      # a pair that Vail does not find
 
 tried = pair.find_worst(two_out=True, far_end_open=True, ground_r_ohm=20)  # every outage near it, the worst first
 print(tried.table())
@@ -185,31 +213,31 @@ silent new one. Phasors are ordinary Python complex numbers.
 the editor, and a crash in a script or a library cannot take an unsaved study with it.
 
 ```
-Vale window  <------- pipes ------->  Python process
+Vail window  <------- pipes ------->  Python process
   diagram, undo, panels                  your script
-  script editor, output, plots           vale module = the same C++ solver, compiled in
+  script editor, output, plots           vail module = the same C++ solver, compiled in
 ```
 
 - **The solver is compiled into the Python module**, so studies run at full speed without talking to the window.
-- **An edit block sends back one whole study**, which becomes one undo step. That is how Vale's undo works already.
+- **An edit block sends back one whole study**, which becomes one undo step. That is how Vail's undo works already.
 - **If you changed the model by hand while a script was editing it**, the script's edit is refused with a clear message.
   Neither change is silently lost.
 - **Changes outside an edit block** are sent together, as one undo step, before anything that needs the window and when
   the script ends. Changes made before an error are kept.
 - **A request waits while a dialog is open or something is being dragged**, since both work on a copy of the study.
-- **`vale.view.show` sends the conditions, not the numbers.** The window solves them again with the same solver, and
+- **`vail.view.show` sends the conditions, not the numbers.** The window solves them again with the same solver, and
   refuses if the study has changed since.
 - **Run starts a fresh Python.** Run Selection and the console carry on in it, with its variables. Stop asks first, then
   ends Python if the script does not respond.
-- **The same module works without the window**, for scheduled runs and tests. Only `vale.view` needs the window.
-- **Python will ship with Vale**, with numpy, pandas and matplotlib. Until then Vale uses a Python that is installed,
+- **The same module works without the window**, for scheduled runs and tests. Only `vail.view` needs the window.
+- **Python will ship with Vail**, with numpy, pandas and matplotlib. Until then Vail uses a Python that is installed,
   version 3.10 or later. Script > Python lists them.
 - **Opening a study never runs a script.** Scripts are plain `.py` files that run only when the user runs them.
 
 ### One list of fields
 
 Saving, loading and Python all walk one list of fields for each kind of equipment, in `src/io/study_fields.hpp`. After
-changing it, run `python/tools/generate_equipment.py`, which writes `python/vale/equipment.py`: typed classes with a
+changing it, run `python/tools/generate_equipment.py`, which writes `python/vail/equipment.py`: typed classes with a
 one-line description of every property. Completion and help read those. A test fails if the file is out of date or a new
 field has no description.
 
@@ -222,13 +250,13 @@ conditions, not results.
 Running a case goes through one function, `study::run`, for the window, and the same conditions code for Python, so both
 give the same answer. Cases follow the model: deleting equipment takes it out of every outage list and removes fault
 cases placed on it, and renumbering a bus updates the cases that use it. Study files are now version 4, which
-added studies and pairs; older files still open, but older builds of Vale refuse newer files instead of dropping what they do not know.
+added studies and pairs; older files still open, but older builds of Vail refuse newer files instead of dropping what they do not know.
 
 ## The script editor
 
 Scripts open as tabs beside the diagram, so the two can be seen together.
 
-- Highlighting, line numbers, indentation, find and replace, comment toggling, in every Vale theme
+- Highlighting, line numbers, indentation, find and replace, comment toggling, in every Vail theme
 - Completion, parameter hints, hover help and go to definition. These come from **Jedi**, a Python library, using the
   generated type information. Completion runs in its own process, so it keeps working while a script runs
 - Names from the open study complete too: `study.lines["` offers the real line names
@@ -253,14 +281,14 @@ failed is marked too.
 
 ### How completion works
 
-`python/vale/_assist.py` runs in a Python process of its own. It reads scripts and never runs them. Jedi supplies what
-follows from the code; Vale adds what Jedi cannot know:
+`python/vail/_assist.py` runs in a Python process of its own. It reads scripts and never runs them. Jedi supplies what
+follows from the code; Vail adds what Jedi cannot know:
 
 - the names in the open study, wherever a name is accepted: `study.lines["`, `study.fault("`, `load.bus = "`
 - the values a parameter or property takes: fault types, solution methods, bus types
 - completion inside f-strings and in `[b for b in study.buses if b.`
 - descriptions of properties, from the same text that help shows
-- a check for properties that vale equipment and results do not have. It says nothing where the type is not certain
+- a check for properties that vail equipment and results do not have. It says nothing where the type is not certain
 
 Not understood yet: what `b` is in `key=lambda b: b.`, and the keywords of `where()`.
 
@@ -274,7 +302,7 @@ and scripts do not see them.
 - Tables sort by clicking a heading, filter by typing, copy into Excel, and save as CSV. The window shows up to 100,000
   rows.
 - Running a script again replaces the tabs with the same names. Two results with one name from the same script are both kept.
-- Plots need matplotlib in the Python that Vale uses. Tables, CSV and Excel files need nothing extra.
+- Plots need matplotlib in the Python that Vail uses. Tables, CSV and Excel files need nothing extra.
 - With more than eight curves, a sweep plot colors up to three with everything in service, the highest and the lowest. The rest are
   gray.
 
@@ -282,11 +310,11 @@ The editor is adapted from the script editor in mgui Studio and built on Qt's ow
 
 ## The existing Python wrapper
 
-`python/pyvale` is a thin layer over a C interface. It can add buses, lines, two-winding transformers, generators and
+`python/pyvail` is a thin layer over a C interface. It can add buses, lines, two-winding transformers, generators and
 loads, and run basic studies. It cannot change or delete equipment, read it back field by field, or reach three-winding
 transformers, relays or the diagram. Each new function has to be written out by hand in three places.
 
-The new module replaces it. `pyvale.olxapi`, which imitates a few ASPEN calls, can be rebuilt on top if it is wanted.
+The new module replaces it. `pyvail.olxapi`, which imitates a few ASPEN calls, can be rebuilt on top if it is wanted.
 The wrapper's arc-flash function is labelled IEEE 1584-2018 but does not follow that standard, so it is not carried over.
 
 ## Order of work
@@ -296,7 +324,7 @@ Each stage is usable and tested before the next one starts.
 1. **Module. Done.** Model, search, editing, power flow, faults, sweeps and tables, as a Python module without the window.
    Not in it yet: open-conductor faults.
 2. **Cases. Done.** Named power flow and fault cases in the core, in the study file, in the window, and in Python.
-3. **Run scripts in Vale. Done.** Editor tabs, Run and Stop, output, the live connection, undo, selection and zoom.
+3. **Run scripts in Vail. Done.** Editor tabs, Run and Stop, output, the live connection, undo, selection and zoom.
 4. **Completion. Done.** Type information, Jedi, parameter hints, hover help, live study names, error underlining.
 5. **Plots and data. Done.** Results panel, table viewer, CSV and Excel output, ready-made plots for profiles and sweeps.
 6. **Relays. Done.** Settings, operating times, coordination pairs, curve and reach plots, and the coordination window from scripts.

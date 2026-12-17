@@ -29,7 +29,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace vale::app {
+namespace vail::app {
 
 namespace {
 
@@ -312,7 +312,7 @@ ResultsPanel::ResultsPanel(QWidget* parent) : QWidget(parent), tabs_(new QTabWid
     tabs_->setElideMode(Qt::ElideNone); // long names are cut below
     tabs_->tabBar()->setExpanding(false);
     tabs_->hide();
-    empty_->setText(tr("Plots and tables from scripts appear here. Try study.power_flow().plot() or vale.view.show(study.buses.table())."));
+    empty_->setText(tr("Plots and tables from scripts appear here. Try study.power_flow().plot() or vail.view.show(study.buses.table())."));
     empty_->setWordWrap(true);
     empty_->setProperty("role", "muted");
     empty_->setContentsMargins(12, 12, 12, 12);
@@ -422,4 +422,4 @@ void ResultsPanel::save_as(QWidget* page) {
     }
 }
 
-} // namespace vale::app
+} // namespace vail::app

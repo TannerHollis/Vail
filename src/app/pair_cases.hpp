@@ -2,7 +2,7 @@
 
 #include "cases.hpp"
 
-#include <vale/study/results.hpp>
+#include <vail/study/results.hpp>
 
 #include <QTimer>
 #include <QWidget>
@@ -24,7 +24,7 @@ class QTableWidget;
 class QTreeWidget;
 class QTreeWidgetItem;
 
-namespace vale::app {
+namespace vail::app {
 
 /// Looks for the worst outages in the background, one search at a time.
 class SearchRunner : public QObject {
@@ -42,7 +42,7 @@ public:
 signals:
     void progress(int done, int total);
     /// Both are empty if it was stopped.
-    void done(const std::vector<vale::study::PairSearch>& found, const std::vector<vale::study::CoverageSearch>& coverage);
+    void done(const std::vector<vail::study::PairSearch>& found, const std::vector<vail::study::CoverageSearch>& coverage);
 
 private:
     QTimer poll_;
@@ -102,27 +102,27 @@ public:
 
 signals:
     /// The entry says which check it is for.
-    void look_requested(const vale::study::PairKey& key, const vale::study::PairCase& entry);
+    void look_requested(const vail::study::PairKey& key, const vail::study::PairCase& entry);
     /// A check without a fault to show.
-    void check_chosen(const vale::study::PairKey& key, const vale::study::ElementPair& check, bool to_ground);
+    void check_chosen(const vail::study::PairKey& key, const vail::study::ElementPair& check, bool to_ground);
     /// Choose the relays of the study on the diagram, or those of a new one with 0.
     void relays_requested(int study_id);
     void settings_requested(int relay_id, const std::string& element);
-    void matrix_requested(const vale::study::PairKey& key);
-    void find_requested(const std::vector<vale::study::PairKey>& keys, const std::vector<int>& relays = {});
+    void matrix_requested(const vail::study::PairKey& key);
+    void find_requested(const std::vector<vail::study::PairKey>& keys, const std::vector<int>& relays = {});
     void stop_requested();
-    void search_setup_changed(const vale::study::CoordinationSetup& setup);
+    void search_setup_changed(const vail::study::CoordinationSetup& setup);
     /// `row` is the worst case that the outage was listed for.
-    void rule_out_requested(const vale::app::PairCasesPanel::Row& row, const std::vector<vale::Ref>& outages);
-    void bring_back_requested(const vale::app::PairCasesPanel::Row& row, const std::vector<vale::Ref>& outages);
+    void rule_out_requested(const vail::app::PairCasesPanel::Row& row, const std::vector<vail::Ref>& outages);
+    void bring_back_requested(const vail::app::PairCasesPanel::Row& row, const std::vector<vail::Ref>& outages);
     /// Take these conditions and this fault as the worst case, whatever a search finds.
-    void worst_chosen(const vale::app::PairCasesPanel::Row& row, const vale::study::PairCase& entry);
+    void worst_chosen(const vail::app::PairCasesPanel::Row& row, const vail::study::PairCase& entry);
     /// The same, but the user still has to say which conditions.
-    void worst_wanted(const vale::app::PairCasesPanel::Row& row);
-    void worst_released(const vale::app::PairCasesPanel::Row& row, int case_id);
-    void untick_requested(const vale::study::PairKey& key, const vale::study::ElementPair& check);
+    void worst_wanted(const vail::app::PairCasesPanel::Row& row);
+    void worst_released(const vail::app::PairCasesPanel::Row& row, int case_id);
+    void untick_requested(const vail::study::PairKey& key, const vail::study::ElementPair& check);
     void accept_requested(const std::vector<int>& cases);
-    void new_case_requested(const vale::study::PairKey& key, const vale::study::ElementPair& check);
+    void new_case_requested(const vail::study::PairKey& key, const vail::study::ElementPair& check);
     void edit_requested(int case_id);
     void delete_requested(int case_id);
 
@@ -203,4 +203,4 @@ private:
     QPushButton* accept_worst_;
 };
 
-} // namespace vale::app
+} // namespace vail::app

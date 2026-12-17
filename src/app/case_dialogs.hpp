@@ -3,7 +3,7 @@
 #include "document.hpp"
 #include "equipment_dialog.hpp"
 
-#include <vale/study/cases.hpp>
+#include <vail/study/cases.hpp>
 
 #include <QDialog>
 
@@ -22,7 +22,7 @@ class QTableWidget;
 class QTableWidgetItem;
 class QVBoxLayout;
 
-namespace vale::app {
+namespace vail::app {
 
 /// All equipment with the values a case can change. A value typed here takes the place of the one in the base model,
 /// and an emptied cell goes back to it.
@@ -125,4 +125,4 @@ private:
     QPushButton* add_;
 };
 
-} // namespace vale::app
+} // namespace vail::app

@@ -10,7 +10,7 @@
 
 #include <algorithm>
 
-namespace vale::app {
+namespace vail::app {
 
 namespace {
 
@@ -180,4 +180,4 @@ void StudyResultsPanel::show_details() {
     details_->setVisible(!text.isEmpty());
 }
 
-} // namespace vale::app
+} // namespace vail::app

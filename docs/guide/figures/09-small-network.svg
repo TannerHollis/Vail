@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 330" width="680" font-family="Segoe UI, sans-serif">
+<text x="14" y="14.02" font-size="11.5" fill="#1a73e8" text-anchor="start" font-weight="600">Positive and negative</text>
+<path d="M31 74 L49 74" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M34 78 L46 78" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M37 82 L43 82" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M40 74 L40 48" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M40 48 L88 48" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M122 48 L170 48" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="88" y="42" width="34" height="12" fill="#fff" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="105" y="36.02" font-size="11.5" fill="#1a73e8" text-anchor="middle">j0.05</text>
+<path d="M170 31 L170 65" fill="none" stroke="#1a73e8" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="170" y="79.85" font-size="11" fill="#5f6368" text-anchor="middle">HV</text>
+<path d="M170 48 L233 48" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M267 48 L330 48" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="233" y="42" width="34" height="12" fill="#fff" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="250" y="36.02" font-size="11.5" fill="#1a73e8" text-anchor="middle">j0.10</text>
+<path d="M330 31 L330 65" fill="none" stroke="#1a73e8" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="330" y="79.85" font-size="11" fill="#5f6368" text-anchor="middle">LV</text>
+<path d="M330 48 L393 48" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M427 48 L490 48" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="393" y="42" width="34" height="12" fill="#fff" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="410" y="36.02" font-size="11.5" fill="#1a73e8" text-anchor="middle">j0.10</text>
+<path d="M490 31 L490 65" fill="none" stroke="#1a73e8" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="490" y="79.85" font-size="11" fill="#5f6368" text-anchor="middle">END</text>
+<path d="M496 44 l4 -13 l-5 1 l6 -14 l5 0 l-4 9 l5 -1 l-11 18 z" fill="#d93025" stroke="#d93025" stroke-width="0.5" stroke-linejoin="round"/>
+<text x="530" y="52.55" font-size="13" fill="#202124" text-anchor="start" font-weight="600">Z<tspan dy="0.25em" font-size="75%">1</tspan><tspan dy="-0.19em"> = Z</tspan><tspan dy="0.25em" font-size="75%">2</tspan><tspan dy="-0.19em"> = j0.25</tspan></text>
+<text x="14" y="124.03" font-size="11.5" fill="#188038" text-anchor="start" font-weight="600">Zero, wye-grounded to wye-grounded</text>
+<path d="M31 184 L49 184" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M34 188 L46 188" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M37 192 L43 192" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M40 184 L40 158" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M40 158 L88 158" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M122 158 L170 158" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="88" y="152" width="34" height="12" fill="#fff" stroke="#188038" stroke-width="1.5"/>
+<text x="105" y="146.03" font-size="11.5" fill="#188038" text-anchor="middle">j0.04</text>
+<path d="M170 141 L170 175" fill="none" stroke="#188038" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="170" y="189.85" font-size="11" fill="#5f6368" text-anchor="middle">HV</text>
+<path d="M170 158 L233 158" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M267 158 L330 158" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="233" y="152" width="34" height="12" fill="#fff" stroke="#188038" stroke-width="1.5"/>
+<text x="250" y="146.03" font-size="11.5" fill="#188038" text-anchor="middle">j0.10</text>
+<path d="M330 141 L330 175" fill="none" stroke="#188038" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="330" y="189.85" font-size="11" fill="#5f6368" text-anchor="middle">LV</text>
+<path d="M330 158 L393 158" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M427 158 L490 158" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="393" y="152" width="34" height="12" fill="#fff" stroke="#188038" stroke-width="1.5"/>
+<text x="410" y="146.03" font-size="11.5" fill="#188038" text-anchor="middle">j0.30</text>
+<path d="M490 141 L490 175" fill="none" stroke="#188038" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="490" y="189.85" font-size="11" fill="#5f6368" text-anchor="middle">END</text>
+<path d="M496 154 l4 -13 l-5 1 l6 -14 l5 0 l-4 9 l5 -1 l-11 18 z" fill="#d93025" stroke="#d93025" stroke-width="0.5" stroke-linejoin="round"/>
+<text x="530" y="162.55" font-size="13" fill="#202124" text-anchor="start" font-weight="600">Z<tspan dy="0.25em" font-size="75%">0</tspan><tspan dy="-0.19em"> = j0.44</tspan></text>
+<text x="14" y="234.03" font-size="11.5" fill="#188038" text-anchor="start" font-weight="600">Zero, delta to wye-grounded</text>
+<path d="M31 294 L49 294" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M34 298 L46 298" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M37 302 L43 302" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M40 294 L40 268" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M40 268 L88 268" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M122 268 L170 268" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="88" y="262" width="34" height="12" fill="#fff" stroke="#188038" stroke-width="1.5"/>
+<text x="105" y="256.02" font-size="11.5" fill="#188038" text-anchor="middle">j0.04</text>
+<path d="M170 251 L170 285" fill="none" stroke="#188038" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="170" y="299.85" font-size="11" fill="#5f6368" text-anchor="middle">HV</text>
+<path d="M206 268 L206 294" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M197 294 L215 294" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M200 298 L212 298" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M203 302 L209 302" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M206 268 L251 268" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M285 268 L330 268" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="251" y="262" width="34" height="12" fill="#fff" stroke="#188038" stroke-width="1.5"/>
+<text x="268" y="256.02" font-size="11.5" fill="#188038" text-anchor="middle">j0.10</text>
+<text x="187" y="257.5" font-size="10" fill="#d93025" text-anchor="middle">open</text>
+<path d="M330 251 L330 285" fill="none" stroke="#188038" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="330" y="299.85" font-size="11" fill="#5f6368" text-anchor="middle">LV</text>
+<path d="M330 268 L393 268" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M427 268 L490 268" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="393" y="262" width="34" height="12" fill="#fff" stroke="#188038" stroke-width="1.5"/>
+<text x="410" y="256.02" font-size="11.5" fill="#188038" text-anchor="middle">j0.30</text>
+<path d="M490 251 L490 285" fill="none" stroke="#188038" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="490" y="299.85" font-size="11" fill="#5f6368" text-anchor="middle">END</text>
+<path d="M496 264 l4 -13 l-5 1 l6 -14 l5 0 l-4 9 l5 -1 l-11 18 z" fill="#d93025" stroke="#d93025" stroke-width="0.5" stroke-linejoin="round"/>
+<text x="530" y="272.55" font-size="13" fill="#202124" text-anchor="start" font-weight="600">Z<tspan dy="0.25em" font-size="75%">0</tspan><tspan dy="-0.19em"> = j0.40</tspan></text>
+<text x="105" y="75.5" font-size="10" fill="#5f6368" text-anchor="middle">source</text>
+<text x="250" y="75.5" font-size="10" fill="#5f6368" text-anchor="middle">T1</text>
+<text x="410" y="75.5" font-size="10" fill="#5f6368" text-anchor="middle">L1</text>
+</svg>

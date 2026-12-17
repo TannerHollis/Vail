@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 175" width="660" font-family="Segoe UI, sans-serif">
+<path d="M60 55 L600 55" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M210 55 L295 55" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M365 55 L450 55" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="295" y="49" width="70" height="12" fill="#fff" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="330" y="43.02" font-size="11.5" fill="#1a73e8" text-anchor="middle">Series impedance R + jX</text>
+<path d="M60 25 L60 85" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="60" y="17.85" font-size="11" fill="#202124" text-anchor="middle">From bus</text>
+<path d="M600 25 L600 85" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="600" y="17.85" font-size="11" fill="#202124" text-anchor="middle">To bus</text>
+<circle cx="170" cy="55" r="3" fill="#202124"/>
+<path d="M170 55 L170 83" fill="none" stroke="#7627bb" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M170 117 L170 145" fill="none" stroke="#7627bb" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="164" y="83" width="12" height="34" fill="#fff" stroke="#7627bb" stroke-width="1.5"/>
+<text x="182" y="104.03" font-size="11.5" fill="#7627bb" text-anchor="start">jB/2</text>
+<path d="M161 145 L179 145" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M164 149 L176 149" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M167 153 L173 153" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<circle cx="490" cy="55" r="3" fill="#202124"/>
+<path d="M490 55 L490 83" fill="none" stroke="#7627bb" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M490 117 L490 145" fill="none" stroke="#7627bb" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="484" y="83" width="12" height="34" fill="#fff" stroke="#7627bb" stroke-width="1.5"/>
+<text x="502" y="104.03" font-size="11.5" fill="#7627bb" text-anchor="start">jB/2</text>
+<path d="M481 145 L499 145" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M484 149 L496 149" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M487 153 L493 153" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M80 43 L125 43" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M130 43 L122.7 46.26 L122.7 39.74 Z" fill="#5f6368"/>
+<text x="105" y="35.02" font-size="11.5" fill="#5f6368" text-anchor="middle">I<tspan dy="0.25em" font-size="75%">from</tspan></text>
+<path d="M580 43 L535 43" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M530 43 L537.3 39.74 L537.3 46.26 Z" fill="#5f6368"/>
+<text x="555" y="35.02" font-size="11.5" fill="#5f6368" text-anchor="middle">I<tspan dy="0.25em" font-size="75%">to</tspan></text>
+</svg>

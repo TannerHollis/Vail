@@ -13,7 +13,7 @@
 #include <QPainter>
 #include <QTableWidget>
 
-namespace vale::app {
+namespace vail::app {
 
 /// The same width in every form, so that the fields stay where they are when the form changes.
 [[nodiscard]] inline QLabel* form_label(const QString& text, int width = 104) {
@@ -117,4 +117,4 @@ inline QFrame* foot(QDialog* dialog, QLabel* problem) {
     return frame;
 }
 
-} // namespace vale::app
+} // namespace vail::app

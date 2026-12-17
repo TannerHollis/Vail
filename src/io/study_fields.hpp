@@ -1,10 +1,10 @@
 #pragma once
 
-#include <vale/core/network.hpp>
-#include <vale/protection/relay_models.hpp>
-#include <vale/study/cases.hpp>
+#include <vail/core/network.hpp>
+#include <vail/protection/relay_models.hpp>
+#include <vail/study/cases.hpp>
 
-namespace vale::io {
+namespace vail::io {
 
 // ---------------------------------------------------------------------------
 // Each type's fields are listed once, in a fields() overload. The study file's writer and
@@ -129,6 +129,12 @@ template <class V> void fields(V& v, Shunt& o) {
     v("grounded_wye", o.grounded_wye); v("in_service", o.in_service); v("graphic", o.graphic);
 }
 
+template <class V> void fields(V& v, GroundingBank& o) {
+    v("id", o.id); v("name", o.name); v("bus_id", o.bus_id);
+    v("r0_pu", o.r0_pu); v("x0_pu", o.x0_pu); v("rn_pu", o.rn_pu); v("xn_pu", o.xn_pu);
+    v("in_service", o.in_service); v("graphic", o.graphic);
+}
+
 template <class V> void fields(V& v, protection::InstrumentTransformers& o) {
     v("ct_primary_amps", o.ct_primary_amps); v("ct_secondary_amps", o.ct_secondary_amps);
     v("vt_primary_kv_ll", o.vt_primary_kv_ll); v("vt_secondary_v_ll", o.vt_secondary_v_ll);
@@ -186,15 +192,20 @@ template <class V> void fields(V& v, protection::PilotSchemeConfig& o) {
     v("breaker_failure_delay_sec", o.breaker_failure_delay_sec); v("custom_trip_equation", o.custom_trip_equation);
 }
 
-template <class V> void fields(V& v, protection::RelayGroup& o) {
-    v("id", o.id); v("name", o.name); v("branch_id", o.branch_id); v("is_transformer", o.is_transformer);
-    v("at_from_terminal", o.at_from_terminal);
-    v("breaker_interrupt_time_sec", o.breaker_interrupt_time_sec);
-    v("oc_elements", o.oc_elements); v("distance_zones", o.distance_zones); v("diff_elements", o.diff_elements);
-    v("pilot_scheme", o.pilot_scheme); v("in_service", o.in_service);
+template <class V> void fields(V& v, protection::RelayDevice& o) {
+    v("id", o.id); v("role", o.role); v("manufacturer", o.manufacturer); v("model", o.model);
+    v("serial_number", o.serial_number); v("firmware", o.firmware); v("settings_date", o.settings_date);
+    v("notes", o.notes); v("in_service", o.in_service);
 }
 
-template <class V> void fields(V& v, Ref& o) { v("kind", o.kind, Kind::Shunt); v("id", o.id); }
+template <class V> void fields(V& v, Ref& o) { v("kind", o.kind, Kind::GroundingBank); v("id", o.id); }
+
+template <class V> void fields(V& v, protection::RelayGroup& o) {
+    v("id", o.id); v("name", o.name); v("branch", o.branch); v("end", o.end, End::ThirdNeutral);
+    v("breaker_interrupt_time_sec", o.breaker_interrupt_time_sec);
+    v("oc_elements", o.oc_elements); v("distance_zones", o.distance_zones); v("diff_elements", o.diff_elements);
+    v("pilot_scheme", o.pilot_scheme); v("devices", o.devices); v("in_service", o.in_service);
+}
 
 template <class V> void fields(V& v, study::Setting& o) {
     v("on", o.on); v("what", o.what, study::Setting::What::TapTertiary); v("value", o.value);
@@ -234,7 +245,7 @@ template <class V> void fields(V& v, study::FlowNumbers& o) {
     v("loading_pct", o.loading_pct); v("loaded", o.loaded);
 }
 
-template <class V> void fields(V& v, study::StudyTerminal& o) { v("branch", o.branch); v("at_from", o.at_from); }
+template <class V> void fields(V& v, study::StudyTerminal& o) { v("branch", o.branch); v("end", o.end, End::ThirdNeutral); }
 
 template <class V> void fields(V& v, study::CaseStudy& o) {
     v("id", o.id); v("name", o.name); v("type", o.type, study::StudyType::PowerFlow);
@@ -283,4 +294,4 @@ template <class V> void fields(V& v, study::CoordinationSetup& o) {
     v("far_end_open", o.far_end_open); v("ground_r_ohm", o.ground_r_ohm); v("check_load", o.check_load); v("fault_types", o.fault_types);
 }
 
-} // namespace vale::io
+} // namespace vail::io

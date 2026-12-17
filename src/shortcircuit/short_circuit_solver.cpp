@@ -1,12 +1,12 @@
-#include <vale/compute/sparse_solver.hpp>
-#include <vale/shortcircuit/short_circuit_solver.hpp>
+#include <vail/compute/sparse_solver.hpp>
+#include <vail/shortcircuit/short_circuit_solver.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <unordered_map>
 
-namespace vale::shortcircuit {
+namespace vail::shortcircuit {
 
 namespace {
 
@@ -229,8 +229,7 @@ std::vector<Complex> pre_fault_voltages(const NetworkModel& net, const ShortCirc
     for (const auto& x : net.transformers_2w()) {
         if (!x.in_service) continue;
         // Solved voltages already include a shift entered as a number, but not the one caused by the windings.
-        const bool entered = std::abs(x.phase_shift_deg) >= 1e-6;
-        join(x.bus_primary, x.bus_secondary, solved && entered ? 0.0 : NetworkModel::xfmr2w_shift_deg(x));
+        join(x.bus_primary, x.bus_secondary, solved ? NetworkModel::connection_shift_deg(x) : NetworkModel::xfmr2w_shift_deg(x));
     }
     for (const auto& x : net.transformers_3w()) {
         if (!x.in_service) continue;
@@ -425,9 +424,9 @@ void compute_branch_contributions(
         Complex y1_pp{}, y1_ps{}, y1_sp{}, y1_ss{};
         Complex y2_pp{}, y2_ps{}, y2_sp{}, y2_ss{};
         Complex y0_pp{}, y0_ps{}, y0_sp{}, y0_ss{};
-        NetworkModel::compute_xfmr2w_nodal_stamp(xfmr, 1, include_phase_shifts, y1_pp, y1_ps, y1_sp, y1_ss);
-        NetworkModel::compute_xfmr2w_nodal_stamp(xfmr, 2, include_phase_shifts, y2_pp, y2_ps, y2_sp, y2_ss);
-        NetworkModel::compute_xfmr2w_nodal_stamp(xfmr, 0, include_phase_shifts, y0_pp, y0_ps, y0_sp, y0_ss);
+        net.compute_xfmr2w_nodal_stamp(xfmr, 1, include_phase_shifts, y1_pp, y1_ps, y1_sp, y1_ss);
+        net.compute_xfmr2w_nodal_stamp(xfmr, 2, include_phase_shifts, y2_pp, y2_ps, y2_sp, y2_ss);
+        net.compute_xfmr2w_nodal_stamp(xfmr, 0, include_phase_shifts, y0_pp, y0_ps, y0_sp, y0_ss);
 
         BranchFaultContribution br{};
         br.branch_id = xfmr.id;
@@ -469,9 +468,9 @@ void compute_branch_contributions(
     for (const auto& x : net.transformers_3w()) {
         const std::array idx{net.bus_index(x.bus_primary), net.bus_index(x.bus_secondary), net.bus_index(x.bus_tertiary)};
         if (!x.in_service || !idx[0] || !idx[1] || !idx[2]) continue;
-        const auto y0 = NetworkModel::compute_xfmr3w_nodal_stamp(x, 0, include_phase_shifts);
-        const auto y1 = NetworkModel::compute_xfmr3w_nodal_stamp(x, 1, include_phase_shifts);
-        const auto y2 = NetworkModel::compute_xfmr3w_nodal_stamp(x, 2, include_phase_shifts);
+        const auto y0 = net.compute_xfmr3w_nodal_stamp(x, 0, include_phase_shifts);
+        const auto y1 = net.compute_xfmr3w_nodal_stamp(x, 1, include_phase_shifts);
+        const auto y2 = net.compute_xfmr3w_nodal_stamp(x, 2, include_phase_shifts);
         Transformer3WContribution c{};
         c.id = x.id;
         for (std::size_t i = 0; i < 3; ++i) {
@@ -486,7 +485,20 @@ void compute_branch_contributions(
         res.transformer3_contributions.push_back(c);
     }
 
-    // 4. Generators
+    // 4. Grounding banks
+    res.bank_contributions.clear();
+    for (const auto& bank : net.grounding_banks()) {
+        const auto idx = net.bus_index(bank.bus_id);
+        if (!bank.in_service || !idx) continue;
+        const Complex z = bank.z0_fault_pu();
+        GroundingBankContribution c{};
+        c.id = bank.id;
+        c.i_012_pu.v0 = bus_states[*idx].v_012_pu.v0 / (std::abs(z) < 1e-12 ? Complex{0.0, 1e-6} : z);
+        c.i_abc_amps = to_amps(c.i_012_pu.to_abc(), s_base, bus_states[*idx].base_kv);
+        res.bank_contributions.push_back(c);
+    }
+
+    // 5. Generators
     res.source_contributions.clear();
     if (options.pre_fault != PreFaultCondition::FlatStart) return;
     for (const auto& g : net.generators()) {
@@ -517,12 +529,54 @@ BranchEndCurrents branch_end_currents(const FaultResult& fault, const BranchFaul
     return ends;
 }
 
+namespace {
+
+struct InverterCurrents {
+    Real active{0.0};   // positive sequence, in phase with the voltage
+    Real reactive{0.0}; // positive sequence, lagging by 90 degrees
+    Real negative{0.0}; // negative sequence, leading its own voltage by 90 degrees
+};
+
+/// Keep every phase within the limit. The controls give up the less important current first: active current with reactive
+/// priority, and otherwise reactive current of both sequences together.
+InverterCurrents limited(InverterCurrents want, Complex v1_unit, Complex v2_unit, Real limit, bool reactive_first) {
+    const auto highest = [&](const InverterCurrents& c) {
+        const PhaseABC i = Seq012{{0.0, 0.0}, Complex{c.active, -c.reactive} * v1_unit, Complex{0.0, c.negative} * v2_unit}.to_abc();
+        return std::max({std::abs(i.a), std::abs(i.b), std::abs(i.c)});
+    };
+    const auto with = [&](Real active_share, Real reactive_share) {
+        return InverterCurrents{want.active * active_share, want.reactive * reactive_share, want.negative * reactive_share};
+    };
+    // The current grows with each share, so halving finds the largest one that fits.
+    const auto largest = [&](const auto& make) {
+        if (highest(make(1.0)) <= limit) return Real{1.0};
+        Real low = 0.0, high = 1.0;
+        for (int i = 0; i < 50; ++i) {
+            const Real middle = 0.5 * (low + high);
+            (highest(make(middle)) <= limit ? low : high) = middle;
+        }
+        return low;
+    };
+    if (reactive_first) {
+        const Real reactive = largest([&](Real s) { return with(0.0, s); });
+        return with(largest([&](Real s) { return with(s, reactive); }), reactive);
+    }
+    const Real active = largest([&](Real s) { return with(s, 0.0); });
+    return with(active, largest([&](Real s) { return with(active, s); }));
+}
+
+/// Below this part of the voltage before the fault, the grid gives an inverter less and less of an angle to follow.
+constexpr Real kGridToFollow = 0.10;
+
+} // namespace
+
 FaultResult ShortCircuitSolver::simulate_fault(
     const NetworkModel& net,
     const FaultSpec& spec,
     const ShortCircuitOptions& options) {
     FaultResult res{};
     res.spec = spec;
+    res.phase_shifts_included = options.include_transformer_phase_shift;
     if (net.buses().empty()) return res;
 
     // Handle Series Open-Phase Faults (1LO / 2LO) on a line
@@ -569,8 +623,9 @@ FaultResult ShortCircuitSolver::simulate_fault(
         const auto v_pre = pre_fault_voltages(net, options);
         const Complex v_pre_f = v_pre[*idx_f];
         const Complex v_pre_t = v_pre[*idx_t];
-        // Pre-fault current on closed line
-        const Complex dv_pre = v_pre_f - v_pre_t;
+        // Opening a conductor acts like a source that drives the current of before against the impedance around the opening.
+        if (std::abs(target_line->z1_pu()) < 1e-12) return res;
+        const Complex dv_pre = (v_pre_f - v_pre_t) / target_line->z1_pu() * z1_port;
 
         Complex rot1{1.0, 0.0}, rot2{1.0, 0.0};
         if (spec.fault_type == FaultType::Open1Phase_B || spec.fault_type == FaultType::Open2Phase_CA) {
@@ -665,6 +720,8 @@ FaultResult ShortCircuitSolver::simulate_fault(
     Seq012 i_fault{};
     std::vector<SourceContribution> ibr_currents;
     std::vector<Complex> v1_post(n), v2_post(n), v0_post(n);
+    std::vector<Complex> v1_grid; // without any inverter current
+    Real damping = 1.0, last_diff = 0.0;
 
     for (int iter = 0; iter < max_iters; ++iter) {
         i_fault = solve_fault_currents(spec.fault_type, v1_pre[f_idx] + dv1_ibr[f_idx], dv2_ibr[f_idx], z0_th, z1_th, z2_th, zf_pu);
@@ -675,6 +732,7 @@ FaultResult ShortCircuitSolver::simulate_fault(
         }
 
         if (!has_ibrs) break;
+        if (iter == 0) v1_grid = v1_post;
 
         // Evaluate IEEE 2800 voltage-dependent fault current injections for each IBR
         std::vector<Complex> i1_ibr_inj(n, Complex{0.0, 0.0});
@@ -690,24 +748,27 @@ FaultResult ShortCircuitSolver::simulate_fault(
             const Complex v2_term = v2_post[*b_idx];
             const Real v1_mag = std::abs(v1_term);
             const Real v2_mag = std::abs(v2_term);
-            const Complex v1_unit = (v1_mag > 1e-6) ? (v1_term / v1_mag) : Complex{1.0, 0.0};
+            // The controls follow the angle of the voltage. If the fault takes away the voltage of the grid, then all that is left
+            // comes from the inverter's own current, and it would follow itself around forever. Controls hold their angle then.
+            const Complex before_unit = v1_pre[*b_idx] / std::max(1e-9, std::abs(v1_pre[*b_idx]));
+            const Real hold = std::clamp(1.0 - std::abs(v1_grid[*b_idx]) / kGridToFollow, 0.0, 1.0);
+            const Complex followed = (v1_mag > 1e-6 ? v1_term / v1_mag : before_unit) * (1.0 - hold) + before_unit * hold;
+            const Complex v1_unit = std::abs(followed) > 1e-6 ? followed / std::abs(followed) : before_unit;
             const Complex v2_unit = (v2_mag > 1e-6) ? (v2_term / v2_mag) : Complex{1.0, 0.0};
 
             const Real mva_scale = ibr.mva_rating / s_base;
             const Real i_max_sys = ibr.i_max_pu * mva_scale;
 
             // Incremental reactive current boost during voltage sag (< 0.90 pu)
-            const Real iq1_pu = std::clamp(ibr.k_v1 * std::max(0.0, 0.90 - v1_mag), 0.0, ibr.i_max_pu) * mva_scale;
-            const Real iq2_pu = ibr.inject_negative_sequence
+            const Real iq1_wanted = std::clamp(ibr.k_v1 * std::max(0.0, 0.90 - v1_mag), 0.0, ibr.i_max_pu) * mva_scale;
+            const Real iq2_wanted = ibr.inject_negative_sequence
                 ? (std::clamp(ibr.k_v2 * v2_mag, 0.0, 0.5 * ibr.i_max_pu) * mva_scale)
                 : 0.0;
 
-            Real ip1_pu = 0.0;
+            Real ip1_wanted = 0.0;
             Complex already_flowing{0.0, 0.0};
             if (options.pre_fault == PreFaultCondition::PowerFlow) {
-                const Real i_rem_sq = std::max(0.0, i_max_sys * i_max_sys - (iq1_pu + iq2_pu) * (iq1_pu + iq2_pu));
-                const Real ip1_nom = (ibr.p_mw / s_base) / std::max(0.5, v1_mag);
-                ip1_pu = std::min(ip1_nom, std::sqrt(i_rem_sq));
+                ip1_wanted = (ibr.p_mw / s_base) / std::max(0.5, v1_mag);
                 // The solved voltages already include its normal output, so only the change is injected.
                 const Complex v_before = v1_pre[*b_idx];
                 const Real before_mag = std::max(0.5, std::abs(v_before));
@@ -715,9 +776,10 @@ FaultResult ShortCircuitSolver::simulate_fault(
             }
 
             // I1 = (Ip1 - j*Iq1) aligned with terminal positive-sequence voltage phasor
-            const Complex i1 = Complex{ip1_pu, -iq1_pu} * v1_unit;
+            const auto c12 = limited({ip1_wanted, iq1_wanted, iq2_wanted}, v1_unit, v2_unit, i_max_sys, ibr.reactive_priority);
+            const Complex i1 = Complex{c12.active, -c12.reactive} * v1_unit;
             // Negative sequence reactive current opposes V2
-            const Complex i2 = Complex{0.0, iq2_pu} * v2_unit;
+            const Complex i2 = Complex{0.0, c12.negative} * v2_unit;
             i1_ibr_inj[*b_idx] += i1 - already_flowing;
             i2_ibr_inj[*b_idx] += i2;
 
@@ -738,9 +800,15 @@ FaultResult ShortCircuitSolver::simulate_fault(
             max_diff = std::max({max_diff, std::abs(next_dv1[i] - dv1_ibr[i]), std::abs(next_dv2[i] - dv2_ibr[i])});
         }
         // The voltages above belong to the previous injection, so stop before replacing it.
-        if (iter + 1 == max_iters || (iter > 0 && max_diff < 1e-9)) break;
-        dv1_ibr = next_dv1;
-        dv2_ibr = next_dv2;
+        res.inverters_settled = max_diff < 1e-9;
+        if (iter + 1 == max_iters || (iter > 0 && res.inverters_settled)) break;
+        // In a weak network, a full step can overshoot by more than it corrects. Smaller steps get there.
+        if (iter > 1 && max_diff > 0.9 * last_diff) damping = std::max(0.05, 0.5 * damping);
+        last_diff = max_diff;
+        for (std::size_t i = 0; i < n; ++i) {
+            dv1_ibr[i] += damping * (next_dv1[i] - dv1_ibr[i]);
+            dv2_ibr[i] += damping * (next_dv2[i] - dv2_ibr[i]);
+        }
         ibr_currents = std::move(next_currents);
     }
 
@@ -946,6 +1014,7 @@ FaultResult ShortCircuitSolver::simulate_simultaneous_faults(
     FaultResult res{};
     res.success = true;
     res.spec = specs[0];
+    res.phase_shifts_included = options.include_transformer_phase_shift;
     res.effective_fault_bus_id = fault_bus_ids[0];
     const std::size_t f0 = port_bus_indices[0];
     res.fault_base_kv = work_net.buses()[f0].base_kv;
@@ -1192,4 +1261,4 @@ std::vector<FaultSweepSummaryItem> ShortCircuitSolver::run_fault_sweep(
     return results;
 }
 
-} // namespace vale::shortcircuit
+} // namespace vail::shortcircuit

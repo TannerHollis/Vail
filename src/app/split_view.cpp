@@ -11,7 +11,7 @@
 
 #include <algorithm>
 
-namespace vale::app {
+namespace vail::app {
 
 namespace {
 
@@ -174,7 +174,7 @@ void SplitView::update_frames() {
     for (OneLineView* v : views_) {
         // Only worth marking when there is another view it could be confused with.
         const QString edge = !is_split() ? "none" : QString("2px solid %1").arg((v == active_ ? t.accent : t.border).name());
-        const QString css = QString("vale--app--OneLineView { border: none; border-top: %1; }").arg(edge);
+        const QString css = QString("vail--app--OneLineView { border: none; border-top: %1; }").arg(edge);
         if (v->styleSheet() != css) v->setStyleSheet(css);
     }
     for (QWidget* h : handles_) h->update();
@@ -191,4 +191,4 @@ bool SplitView::eventFilter(QObject* watched, QEvent* event) {
     return QWidget::eventFilter(watched, event);
 }
 
-} // namespace vale::app
+} // namespace vail::app

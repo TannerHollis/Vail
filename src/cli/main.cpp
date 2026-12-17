@@ -1,20 +1,20 @@
-#include <vale/compute/gpu_backend.hpp>
-#include <vale/core/benchmarks.hpp>
-#include <vale/io/model_io.hpp>
-#include <vale/powerflow/power_flow_solver.hpp>
-#include <vale/protection/stepped_event.hpp>
-#include <vale/shortcircuit/breaker_duty.hpp>
-#include <vale/shortcircuit/short_circuit_solver.hpp>
+#include <vail/compute/gpu_backend.hpp>
+#include <vail/core/benchmarks.hpp>
+#include <vail/io/model_io.hpp>
+#include <vail/powerflow/power_flow_solver.hpp>
+#include <vail/protection/stepped_event.hpp>
+#include <vail/shortcircuit/breaker_duty.hpp>
+#include <vail/shortcircuit/short_circuit_solver.hpp>
 
 #include <chrono>
 #include <iomanip>
 #include <iostream>
 
 int main() {
-    using namespace vale;
+    using namespace vail;
 
     std::cout << "==============================================================================\n";
-    std::cout << "  VALE POWER SYSTEMS SIMULATOR — Phase 1 & 2 (C++20 + GPU/CPU + Protection)\n";
+    std::cout << "  VAIL POWER SYSTEMS SIMULATOR — Phase 1 & 2 (C++20 + GPU/CPU + Protection)\n";
     std::cout << "  Open-Source ASPEN OneLiner & Power Flow Replacement\n";
     std::cout << "==============================================================================\n\n";
 

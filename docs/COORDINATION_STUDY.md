@@ -1,5 +1,7 @@
 # Coordination studies
 
+For a complete explanation with examples, see the [guide](guide/README.md).
+
 How a coordination study is made, and the rules behind it. Power flow studies are in [STUDIES.md](STUDIES.md).
 
 Relays are entered and chosen on the diagram in the main window. The study itself is in the **coordination window** (F7),
@@ -13,7 +15,7 @@ outages that were tried below it, and the charts.
 2. **Start a study.** New Coordination Study highlights every mark. Click the relays the study is about, a second click
    leaves one out again, then press Done or Enter. Esc gives up. To get both ends of a line at once, right-click it and choose
    New Coordination Study Here. "Relays..." in the study's window goes back to the diagram to change the choice.
-3. **Find the worst cases.** Vale tries nearby outages for every check and ranks them. The engineer rules out those that cannot
+3. **Find the worst cases.** Vail tries nearby outages for every check and ranks them. The engineer rules out those that cannot
    happen, until the worst one left is real, or says what the worst case is. Then they accept it.
 4. **Adjust the checks** of a pair in its trip matrix, and add custom cases.
 
@@ -43,7 +45,9 @@ Study "Line 2-3 upgrade"                         terminals: SUBA Line 2-3, SUBB 
 
 - A **pair** is two relays. A **check** is two of their elements, and a tick in the trip matrix. A check has only the types
   of fault that test its elements. A phase zone, for example, has no 1LG.
-- A **terminal** is one end of a line, or one side of a transformer, with every relay group at it.
+- A **terminal** is one end of a line, one side of a transformer with two or three windings, or a grounded neutral, with every relay
+  group at it. The windings of an autotransformer share one neutral, so they share one terminal there. A grounding bank has only its
+  neutral.
 - A study shows every pair with a relay at one of its terminals, whichever of the two that is. A pair between two of
   its terminals shows once, under the relay that should operate first.
 - Deleting a study deletes no pairs, cases or decisions.
@@ -60,11 +64,14 @@ For relay R on a line from bus A (where it is) to bus B:
 
 The first two are the same pair seen from its two relays, and are stored once.
 
-A **blocking** pair is a relay with reverse elements and the one at the other end of its line. Vale does not add these by
+A **blocking** pair is a relay with reverse elements and the one at the other end of its line. Vail does not add these by
 itself: use New Pair. It is about sensitivity, so it has no margin in seconds. It shows how far the reverse element is above its
 pickup, compared with the forward one.
 
 A transformer without a relay of its own on the far side is looked through.
+
+A relay in a neutral measures 3I0 from ground up into the winding. Vail finds it by itself only as backup for relays on other
+branches at its bus, with faults to ground. Use New Pair for anything else.
 
 Only what the engineer decided is stored: pairs turned off or added by hand, changed ticks, and cases. The rest is found
 again from the model, so a new line brings its pairs along.
@@ -74,7 +81,7 @@ again from the model, so a new line brings its pairs along.
 A grid of checkboxes: the elements of the primary down the side, those of the backup across the top. **Each tick is a check of
 its own**, with a worst case of its own for each type of fault. The row and column "Any" stand for whichever element of that relay trips first.
 
-| Vale ticks | Because |
+| Vail ticks | Because |
 | --- | --- |
 | Any with Any ("Whole relay") | What the system sees: the first trip of one relay against the first trip of the other |
 | Zone 1 / Zone 2, Zone 2 / Zone 2, Zone 2 / Zone 3 | The usual overlaps between steps. Phase with phase, ground with ground |
@@ -92,8 +99,9 @@ Only changes to these ticks are stored, so a new element gets a tick where it sh
 - **Zones**: only where none of the primary's faster zones trips. Zone 2 against Zone 2 therefore counts past the end of Zone 1,
   which is where it matters. If the backup's zone trips where the primary's zone does not reach, it **overreaches**. The details say
   up to which percent of the line each zone trips.
+  Only zones of the same relay count, where a breaker has several: each relay has to coordinate without help from the other.
 - **Overcurrents**: by themselves, also where a zone trips first, because they are what is left when the zones do not operate.
-- **Whole relay**: the first trip of each.
+- **Whole relay**: the first trip of each breaker, of all the relays there that are in service.
 - **The backup sees the fault**: whether any of its elements operates, for every fault that it feeds. This is a note
   rather than a problem, since some backup cannot see to the far end of a line.
 
@@ -108,6 +116,15 @@ relay feeds with only a few amperes.
 
 Only these are reported. How the base model does shows in the list of outages that were tried, as "Nothing". Until a pair has been
 searched it says "not searched".
+
+### Several relays at a breaker
+
+Pairs are between breakers, because it is the breaker that opens. The checks are between elements, so a breaker with relays A and B
+has checks for each: "A Zone 1 / B Zone 2, phase" compares zone 1 of the primary's relay A with zone 2 of the backup's relay B.
+Use the trip matrix to leave out those that do not matter.
+
+To see whether the backup relay alone coordinates, take the other one out of service in its dialog. Worst cases are then out of date,
+since other elements decide, and have to be searched again. Changing the records of a relay, or its name, does not do that.
 
 ### Types of fault
 
@@ -173,7 +190,7 @@ fast enough. That is what the pair checks.
 
 ### Maximum load
 
-A line can have a maximum load: MVA at rated voltage, the largest angle of the current, and the lowest voltage with that current. Vale
+A line can have a maximum load: MVA at rated voltage, the largest angle of the current, and the lowest voltage with that current. Vail
 then shows at what part of that load each phase zone and phase overcurrent element picks up. 100 % or less is a problem. It counts load
 in both directions, the blinders or load area of a zone, its least current, and elements that enable others. Elements that do not trip are
 left out. The Reach page shows the load as a shaded area.
@@ -189,19 +206,19 @@ This is optional twice over: lines without a maximum are not checked, and **Chec
 ## Voltage that a relay remembers
 
 A three-phase fault close to a relay leaves it no voltage to tell the direction from. Real relays use the voltage from
-just before the fault, and so does Vale. Without this, forward elements also operated for faults on their own bus.
+just before the fault, and so does Vail. Without this, forward elements also operated for faults on their own bus.
 
 ## Where it is
 
-- `include/vale/study/coverage.hpp`: how far relays see, and load. `src/study/search_common.*`: what that search shares with pairs.
-- `include/vale/protection/pairs.hpp`: finding pairs, the trip matrix, and judging one fault. `include/vale/study/pairs.hpp`:
+- `include/vail/study/coverage.hpp`: how far relays see, and load. `src/study/search_common.*`: what that search shares with pairs.
+- `include/vail/protection/pairs.hpp`: finding pairs, the trip matrix, and judging one fault. `include/vail/study/pairs.hpp`:
   what is stored about pairs, their cases, and the search. Neither has Qt in it.
 - `src/app/relays_panel.*`: the relays and their pairs, in the main window. `src/app/one_line_scene.*`: their marks on the diagram
   and choosing them for a study.
 - `src/app/study_window.*`: the coordination window. `src/app/pair_cases.*`: the study's tree, the outages that were tried, and the
   search in the background. `src/app/coordination_panel.*`: the charts. `src/app/pair_dialog.*`: the trip matrix.
   `src/app/main_window_pairs.cpp`: what connects them.
-- `python/vale/_pairs.py`: `study.pairs`, for scripts.
+- `python/vail/_pairs.py`: `study.pairs`, for scripts.
 
 ## Not covered yet
 

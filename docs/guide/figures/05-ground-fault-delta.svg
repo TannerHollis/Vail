@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 250" width="660" font-family="Segoe UI, sans-serif">
+<text x="130" y="18.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">Delta side: current in a and b only</text>
+<text x="490" y="18.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">Wye side: current in phase A only</text>
+<path d="M30 60 L200 60" fill="none" stroke="#d93025" stroke-width="2.2" stroke-linejoin="round"/>
+<text x="18" y="64.2" font-size="12" fill="#d93025" text-anchor="middle" font-weight="600">a</text>
+<path d="M30 130 L200 130" fill="none" stroke="#1a73e8" stroke-width="2.2" stroke-linejoin="round"/>
+<text x="18" y="134.2" font-size="12" fill="#1a73e8" text-anchor="middle" font-weight="600">b</text>
+<path d="M30 200 L200 200" fill="none" stroke="#dadce0" stroke-width="2.2" stroke-linejoin="round"/>
+<text x="18" y="204.2" font-size="12" fill="#188038" text-anchor="middle" font-weight="600">c</text>
+<path d="M200 60 L225 60" fill="none" stroke="#202124" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M200 130 L225 130" fill="none" stroke="#202124" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M225 60 L225 77" fill="none" stroke="#202124" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M225 113 L225 130" fill="none" stroke="#202124" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M225 77.0 c10 0 10 9 0 9 c10 0 10 9 0 9 c10 0 10 9 0 9 c10 0 10 9 0 9 " fill="none" stroke="#202124" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M200 130 L259 130" fill="none" stroke="#dadce0" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M200 200 L259 200" fill="none" stroke="#dadce0" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M259 130 L259 147" fill="none" stroke="#dadce0" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M259 183 L259 200" fill="none" stroke="#dadce0" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M259 147.0 c10 0 10 9 0 9 c10 0 10 9 0 9 c10 0 10 9 0 9 c10 0 10 9 0 9 " fill="none" stroke="#dadce0" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M200 60 L293 60" fill="none" stroke="#dadce0" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M200 200 L293 200" fill="none" stroke="#dadce0" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M293 60 L293 112" fill="none" stroke="#dadce0" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M293 148 L293 200" fill="none" stroke="#dadce0" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M293 112.0 c10 0 10 9 0 9 c10 0 10 9 0 9 c10 0 10 9 0 9 c10 0 10 9 0 9 " fill="none" stroke="#dadce0" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M70 48 L135 48" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M140 48 L132.7 51.26 L132.7 44.74 Z" fill="#d93025"/>
+<path d="M140 142 L75 142" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M70 142 L77.3 138.74 L77.3 145.26 Z" fill="#1a73e8"/>
+<path d="M360 60 L385 60" fill="none" stroke="#202124" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M385 60 c0 -10 9 -10 9 0 c0 -10 9 -10 9 0 c0 -10 9 -10 9 0 c0 -10 9 -10 9 0 " fill="none" stroke="#202124" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M421 60 L620 60" fill="none" stroke="#d93025" stroke-width="2.2" stroke-linejoin="round"/>
+<text x="636" y="64.2" font-size="12" fill="#d93025" text-anchor="middle" font-weight="600">A</text>
+<path d="M360 130 L385 130" fill="none" stroke="#dadce0" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M385 130 c0 -10 9 -10 9 0 c0 -10 9 -10 9 0 c0 -10 9 -10 9 0 c0 -10 9 -10 9 0 " fill="none" stroke="#dadce0" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M421 130 L620 130" fill="none" stroke="#dadce0" stroke-width="2.2" stroke-linejoin="round"/>
+<text x="636" y="134.2" font-size="12" fill="#1a73e8" text-anchor="middle" font-weight="600">B</text>
+<path d="M360 200 L385 200" fill="none" stroke="#dadce0" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M385 200 c0 -10 9 -10 9 0 c0 -10 9 -10 9 0 c0 -10 9 -10 9 0 c0 -10 9 -10 9 0 " fill="none" stroke="#dadce0" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M421 200 L620 200" fill="none" stroke="#dadce0" stroke-width="2.2" stroke-linejoin="round"/>
+<text x="636" y="204.2" font-size="12" fill="#188038" text-anchor="middle" font-weight="600">C</text>
+<path d="M360 60 L360 218" fill="none" stroke="#202124" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M351 218 L369 218" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M354 222 L366 222" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M357 226 L363 226" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M450 48 L515 48" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M520 48 L512.7 51.26 L512.7 44.74 Z" fill="#d93025"/>
+<path d="M600 60 l4 -13 l-5 1 l6 -14 l5 0 l-4 9 l5 -1 l-11 18 z" fill="#d93025" stroke="#d93025" stroke-width="0.5" stroke-linejoin="round"/>
+<path d="M600 60 L600 218" fill="none" stroke="#d93025" stroke-width="1.8" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M591 218 L609 218" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M594 222 L606 222" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M597 226 L603 226" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M590 236 L380 236" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M375 236 L382.3 232.74 L382.3 239.26 Z" fill="#5f6368"/>
+<text x="482.5" y="229.68" font-size="10.5" fill="#5f6368" text-anchor="middle">returns through ground and the neutral</text>
+</svg>

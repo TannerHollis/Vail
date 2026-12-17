@@ -1,11 +1,11 @@
-#include <vale/io/json.hpp>
+#include <vail/io/json.hpp>
 
 #include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
 
-namespace vale::io::json {
+namespace vail::io::json {
 
 namespace {
 
@@ -235,4 +235,4 @@ void write(std::string& out, const Value& value) {
     }
 }
 
-} // namespace vale::io::json
+} // namespace vail::io::json

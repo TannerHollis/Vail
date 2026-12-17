@@ -4,8 +4,8 @@
 #include "form_kit.hpp"
 #include "panels.hpp"
 
-#include <vale/study/pairs.hpp>
-#include <vale/study/run.hpp>
+#include <vail/study/pairs.hpp>
+#include <vail/study/run.hpp>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -20,7 +20,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace vale::app {
+namespace vail::app {
 
 using study::Setting;
 
@@ -51,6 +51,7 @@ void each_removable(const NetworkModel& net, F f) {
     all(Kind::Inverter, net.ibrs());
     all(Kind::Load, net.loads());
     all(Kind::Shunt, net.shunts());
+    all(Kind::GroundingBank, net.grounding_banks());
 }
 
 /// Put `ref` in the list or take it out, keeping the order of the others.
@@ -381,10 +382,10 @@ CaseDialog::CaseDialog(const Study& study, study::PairCase& draft, QWidget* pare
 void CaseStudyDialog::pick_terminals(const Study& study, study::CaseStudy& draft) {
     auto all = draft.terminals;
     for (const auto& rg : study.relay_groups) {
-        const study::StudyTerminal at{{rg.is_transformer ? Kind::Transformer2W : Kind::Line, rg.branch_id}, rg.at_from_terminal};
+        const study::StudyTerminal at{rg.branch, rg.end};
         if (std::find(all.begin(), all.end(), at) == all.end()) all.push_back(at);
     }
-    std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return std::pair(a.branch, b.at_from) < std::pair(b.branch, a.at_from); }); // first end first
+    std::sort(all.begin(), all.end());
     auto* list = new QListWidget;
     list->setObjectName("terminals");
     list->setSpacing(2);
@@ -499,4 +500,4 @@ void OutagesDialog::update_count() {
     add_->setEnabled(count > 0);
 }
 
-} // namespace vale::app
+} // namespace vail::app

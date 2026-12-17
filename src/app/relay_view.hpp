@@ -4,7 +4,7 @@
 #include "document.hpp"
 #include "panels.hpp"
 
-#include <vale/protection/stepped_event.hpp>
+#include <vail/protection/stepped_event.hpp>
 
 #include <QWidget>
 
@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace vale::app {
+namespace vail::app {
 
 template <class List>
 auto* find_element(List& items, const std::string& id) {
@@ -57,7 +57,8 @@ protected:
     }
     [[nodiscard]] QString place_text(const protection::RelayGroup& relay) const {
         const Bus* bus = bus_of(relay);
-        const QString branch = equipment_name(net(), {relay.is_transformer ? Kind::Transformer2W : Kind::Line, relay.branch_id});
+        const QString branch = equipment_name(net(), relay.branch);
+        if (is_neutral(relay.end)) return tr("%1, %2").arg(branch, QString::fromStdString(protection::end_name(net(), relay.branch, relay.end)));
         return bus ? tr("%1, at %2 %3").arg(branch).arg(bus->id).arg(QString::fromStdString(bus->name)) : branch;
     }
     [[nodiscard]] bool exists(const RelayRef& ref) const {
@@ -65,6 +66,7 @@ protected:
         if (!rg) return false;
         if (ref.part == Part::Overcurrent) return find_element(rg->oc_elements, ref.element) != nullptr;
         if (ref.part == Part::Zone) return find_element(rg->distance_zones, ref.element) != nullptr;
+        if (ref.part == Part::Device) return find_element(rg->devices, ref.element) != nullptr;
         return true;
     }
     /// What a relay does in the fault on screen, or null.
@@ -95,4 +97,4 @@ protected:
     bool quiet_{false};
 };
 
-} // namespace vale::app
+} // namespace vail::app

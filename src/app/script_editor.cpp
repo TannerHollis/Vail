@@ -19,7 +19,7 @@
 
 #include <algorithm>
 
-namespace vale::app {
+namespace vail::app {
 
 namespace {
 
@@ -757,4 +757,4 @@ bool FindBar::eventFilter(QObject* watched, QEvent* event) {
     return QWidget::eventFilter(watched, event);
 }
 
-} // namespace vale::app
+} // namespace vail::app

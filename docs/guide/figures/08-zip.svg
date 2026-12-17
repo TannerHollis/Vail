@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 290" width="660" font-family="Segoe UI, sans-serif">
+<rect x="60" y="14" width="570" height="230" fill="#fff" stroke="#dadce0"/>
+<path d="M60 14 L60 244" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="60" y="258.5" font-size="10" fill="#5f6368" text-anchor="middle">0.7</text>
+<path d="M202.5 14 L202.5 244" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="202.5" y="258.5" font-size="10" fill="#5f6368" text-anchor="middle">0.8</text>
+<path d="M345 14 L345 244" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="345" y="258.5" font-size="10" fill="#5f6368" text-anchor="middle">0.9</text>
+<path d="M487.5 14 L487.5 244" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="487.5" y="258.5" font-size="10" fill="#5f6368" text-anchor="middle">1</text>
+<path d="M630 14 L630 244" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="630" y="258.5" font-size="10" fill="#5f6368" text-anchor="middle">1.1</text>
+<path d="M60 244 L630 244" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="247.5" font-size="10" fill="#5f6368" text-anchor="end">0.4</text>
+<path d="M60 186.5 L630 186.5" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="190" font-size="10" fill="#5f6368" text-anchor="end">0.6</text>
+<path d="M60 129 L630 129" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="132.5" font-size="10" fill="#5f6368" text-anchor="end">0.8</text>
+<path d="M60 71.5 L630 71.5" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="75" font-size="10" fill="#5f6368" text-anchor="end">1</text>
+<path d="M60 14 L630 14" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="17.5" font-size="10" fill="#5f6368" text-anchor="end">1.2</text>
+<text x="345" y="275.85" font-size="11" fill="#5f6368" text-anchor="middle">Voltage, per unit</text>
+<text x="24" y="132.85" font-size="11" fill="#5f6368" text-anchor="middle" transform="rotate(-90 24 129)">Share of the entered power</text>
+<path d="M60 71.5 L74.25 71.5 L88.5 71.5 L102.75 71.5 L117 71.5 L131.25 71.5 L145.5 71.5 L159.75 71.5 L174 71.5 L188.25 71.5 L202.5 71.5 L216.75 71.5 L231 71.5 L245.25 71.5 L259.5 71.5 L273.75 71.5 L288 71.5 L302.25 71.5 L316.5 71.5 L330.75 71.5 L345 71.5 L359.25 71.5 L373.5 71.5 L387.75 71.5 L402 71.5 L416.25 71.5 L430.5 71.5 L444.75 71.5 L459 71.5 L473.25 71.5 L487.5 71.5 L501.75 71.5 L516 71.5 L530.25 71.5 L544.5 71.5 L558.75 71.5 L573 71.5 L587.25 71.5 L601.5 71.5 L615.75 71.5 L630 71.5" fill="none" stroke="#5f6368" stroke-width="2.4" stroke-linejoin="round"/>
+<path d="M60 157.75 L74.25 154.88 L88.5 152 L102.75 149.12 L117 146.25 L131.25 143.38 L145.5 140.5 L159.75 137.62 L174 134.75 L188.25 131.88 L202.5 129 L216.75 126.13 L231 123.25 L245.25 120.38 L259.5 117.5 L273.75 114.62 L288 111.75 L302.25 108.88 L316.5 106 L330.75 103.13 L345 100.25 L359.25 97.38 L373.5 94.5 L387.75 91.62 L402 88.75 L416.25 85.88 L430.5 83 L444.75 80.12 L459 77.25 L473.25 74.38 L487.5 71.5 L501.75 68.62 L516 65.75 L530.25 62.87 L544.5 60 L558.75 57.12 L573 54.25 L587.25 51.38 L601.5 48.5 L615.75 45.63 L630 42.75" fill="none" stroke="#188038" stroke-width="2.4" stroke-linejoin="round"/>
+<path d="M60 218.13 L74.25 214.07 L88.5 209.96 L102.75 205.79 L117 201.56 L131.25 197.28 L145.5 192.94 L159.75 188.54 L174 184.09 L188.25 179.57 L202.5 175 L216.75 170.37 L231 165.69 L245.25 160.94 L259.5 156.14 L273.75 151.28 L288 146.37 L302.25 141.39 L316.5 136.36 L330.75 131.27 L345 126.13 L359.25 120.92 L373.5 115.66 L387.75 110.34 L402 104.97 L416.25 99.53 L430.5 94.04 L444.75 88.49 L459 82.89 L473.25 77.22 L487.5 71.5 L501.75 65.72 L516 59.89 L530.25 53.99 L544.5 48.04 L558.75 42.03 L573 35.96 L587.25 29.84 L601.5 23.66 L615.75 17.42" fill="none" stroke="#e37400" stroke-width="2.4" stroke-linejoin="round"/>
+<path d="M60 126.7 L74.25 125.03 L88.5 123.34 L102.75 121.65 L117 119.94 L131.25 118.22 L145.5 116.49 L159.75 114.75 L174 112.99 L188.25 111.23 L202.5 109.45 L216.75 107.66 L231 105.86 L245.25 104.05 L259.5 102.23 L273.75 100.39 L288 98.55 L302.25 96.69 L316.5 94.82 L330.75 92.94 L345 91.05 L359.25 89.15 L373.5 87.23 L387.75 85.31 L402 83.37 L416.25 81.42 L430.5 79.46 L444.75 77.49 L459 75.5 L473.25 73.51 L487.5 71.5 L501.75 69.48 L516 67.45 L530.25 65.41 L544.5 63.36 L558.75 61.29 L573 59.22 L587.25 57.13 L601.5 55.03 L615.75 52.92 L630 50.8" fill="none" stroke="#1a73e8" stroke-width="2.4" stroke-linejoin="round" stroke-dasharray="7 4"/>
+<text x="74.25" y="65.29" font-size="11" fill="#5f6368" text-anchor="start" font-weight="600">constant power</text>
+<text x="74.25" y="96.91" font-size="11" fill="#1a73e8" text-anchor="start" font-weight="600">bus 3: 20% Z, 30% I, 50% P</text>
+<text x="188.25" y="148.66" font-size="11" fill="#188038" text-anchor="start" font-weight="600">constant current</text>
+<text x="245.25" y="184.6" font-size="11" fill="#e37400" text-anchor="start" font-weight="600">constant impedance</text>
+</svg>

@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 205" width="680" font-family="Segoe UI, sans-serif">
+<text x="104" y="16.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">During the fault</text>
+<text x="340" y="16.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">Before the fault</text>
+<text x="576" y="16.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">Change caused by the fault</text>
+<text x="222" y="87" font-size="20" fill="#5f6368" text-anchor="middle" font-weight="600">=</text>
+<text x="458" y="87" font-size="20" fill="#5f6368" text-anchor="middle" font-weight="600">+</text>
+<path d="M25 80 L25 102" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<circle cx="25" cy="115" r="13" fill="#fff" fill-opacity="1" stroke="#202124" stroke-width="1.5"/>
+<path d="M17.85 115 q3.58 -7.15 7.15 0 q3.58 7.15 7.15 0" fill="none" stroke="#202124" stroke-width="1.4" stroke-linejoin="round"/>
+<path d="M25 128 L25 150" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="45" y="119.2" font-size="12" fill="#202124" text-anchor="start" font-style="italic">E</text>
+<path d="M16 150 L34 150" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M19 154 L31 154" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M22 158 L28 158" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M25 80 L63 80" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M97 80 L135 80" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="63" y="74" width="34" height="12" fill="#fff" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="80" y="68.03" font-size="11.5" fill="#1a73e8" text-anchor="middle">Z<tspan dy="0.25em" font-size="75%">1</tspan></text>
+<path d="M135 58 L135 102" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<path d="M135 92 L172 92 L172 150" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M163 150 L181 150" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M166 154 L178 154" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M169 158 L175 158" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M172 100 L172 127" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M172 132 L168.74 124.7 L175.26 124.7 Z" fill="#d93025"/>
+<text x="180" y="122.2" font-size="12" fill="#d93025" text-anchor="start">I<tspan dy="0.25em" font-size="75%">f</tspan></text>
+<text x="135" y="51.02" font-size="11.5" fill="#202124" text-anchor="middle">V = 0</text>
+<path d="M261 80 L261 102" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<circle cx="261" cy="115" r="13" fill="#fff" fill-opacity="1" stroke="#202124" stroke-width="1.5"/>
+<path d="M253.85 115 q3.58 -7.15 7.15 0 q3.58 7.15 7.15 0" fill="none" stroke="#202124" stroke-width="1.4" stroke-linejoin="round"/>
+<path d="M261 128 L261 150" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="281" y="119.2" font-size="12" fill="#202124" text-anchor="start" font-style="italic">E</text>
+<path d="M252 150 L270 150" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M255 154 L267 154" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M258 158 L264 158" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M261 80 L299 80" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M333 80 L371 80" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="299" y="74" width="34" height="12" fill="#fff" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="316" y="68.03" font-size="11.5" fill="#1a73e8" text-anchor="middle">Z<tspan dy="0.25em" font-size="75%">1</tspan></text>
+<path d="M371 58 L371 102" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="371" y="51.02" font-size="11.5" fill="#202124" text-anchor="middle">V<tspan dy="0.25em" font-size="75%">pre</tspan></text>
+<text x="404" y="96.03" font-size="11.5" fill="#5f6368" text-anchor="middle">I = 0</text>
+<path d="M497 80 L497 150" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="506" y="121.67" font-size="10.5" fill="#5f6368" text-anchor="start">source</text>
+<text x="506" y="135.54" font-size="10.5" fill="#5f6368" text-anchor="start">at zero</text>
+<path d="M488 150 L506 150" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M491 154 L503 154" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M494 158 L500 158" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M497 80 L535 80" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M569 80 L607 80" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="535" y="74" width="34" height="12" fill="#fff" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="552" y="68.03" font-size="11.5" fill="#1a73e8" text-anchor="middle">Z<tspan dy="0.25em" font-size="75%">1</tspan></text>
+<path d="M607 58 L607 102" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<path d="M607 92 L644 92 L644 108" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<circle cx="644" cy="121" r="13" fill="#fff" fill-opacity="1" stroke="#d93025" stroke-width="1.5"/>
+<path d="M636.85 121 q3.58 -7.15 7.15 0 q3.58 7.15 7.15 0" fill="none" stroke="#d93025" stroke-width="1.4" stroke-linejoin="round"/>
+<path d="M644 134 L644 150" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M635 150 L653 150" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M638 154 L650 154" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M641 158 L647 158" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="628" y="125.03" font-size="11.5" fill="#d93025" text-anchor="end">-V<tspan dy="0.25em" font-size="75%">pre</tspan></text>
+<text x="607" y="51.02" font-size="11.5" fill="#202124" text-anchor="middle">-Z<tspan dy="0.25em" font-size="75%">1</tspan><tspan dy="-0.19em"> I</tspan><tspan dy="0.25em" font-size="75%">f</tspan></text>
+<text x="340" y="191.85" font-size="11" fill="#5f6368" text-anchor="middle">The middle circuit is the power flow. Only the right one has to be solved for each fault.</text>
+</svg>

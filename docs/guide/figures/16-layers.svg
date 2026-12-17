@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 300" width="660" font-family="Segoe UI, sans-serif">
+<rect x="20" y="16" width="620" height="42" rx="6" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/>
+<text x="330" y="34.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Your script</text>
+<text x="330" y="48.83" font-size="10.3" fill="#5f6368" text-anchor="middle">study.lines[&quot;LINE_2_3_CKT1&quot;].x1_pu = 0.09</text>
+<rect x="20" y="80" width="150" height="74" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="95" y="107.47" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600" style="font-family:Consolas,monospace">equipment.py</text>
+<text x="95" y="121.88" font-size="10.3" fill="#5f6368" text-anchor="middle">one class for each kind,</text>
+<text x="95" y="135.78" font-size="10.3" fill="#5f6368" text-anchor="middle">generated</text>
+<rect x="177" y="80" width="150" height="74" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="252" y="107.47" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600" style="font-family:Consolas,monospace">_⁠base.py</text>
+<text x="252" y="121.88" font-size="10.3" fill="#5f6368" text-anchor="middle">handles, collections,</text>
+<text x="252" y="135.78" font-size="10.3" fill="#5f6368" text-anchor="middle">and methods by hand</text>
+<rect x="334" y="80" width="150" height="74" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="409" y="114.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600" style="font-family:Consolas,monospace">_⁠study.py</text>
+<text x="409" y="128.83" font-size="10.3" fill="#5f6368" text-anchor="middle">solve, edit, save</text>
+<rect x="491" y="80" width="149" height="74" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="565.5" y="114.75" font-size="11.5" fill="#202124" text-anchor="middle" font-weight="600" style="font-family:Consolas,monospace">results.py, table.py</text>
+<text x="565.5" y="127.84" font-size="9.3" fill="#5f6368" text-anchor="middle">what comes back</text>
+<rect x="20" y="178" width="620" height="44" rx="6" fill="#f3e8fd" stroke="#7627bb" stroke-width="1.3"/>
+<text x="330" y="197.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600" style="font-family:Consolas,monospace">_⁠core.pyd</text>
+<text x="330" y="211.83" font-size="10.3" fill="#5f6368" text-anchor="middle">C++ module on the stable interface of Python: get, set, add, remove, power_flow, faults</text>
+<rect x="20" y="246" width="620" height="40" rx="6" fill="#e0f2f1" stroke="#00796b" stroke-width="1.3"/>
+<text x="330" y="263.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Core library</text>
+<text x="330" y="277.83" font-size="10.3" fill="#5f6368" text-anchor="middle">the same network, solvers, and relay models as in the window</text>
+<path d="M330 63 L330 76" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M330 81 L326.74 73.7 L333.26 73.7 Z" fill="#5f6368"/>
+<path d="M330 58 L333.26 65.3 L326.74 65.3 Z" fill="#5f6368"/>
+<path d="M330 159 L330 172" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M330 177 L326.74 169.7 L333.26 169.7 Z" fill="#5f6368"/>
+<path d="M330 154 L333.26 161.3 L326.74 161.3 Z" fill="#5f6368"/>
+<path d="M330 227 L330 240" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M330 245 L326.74 237.7 L333.26 237.7 Z" fill="#5f6368"/>
+<path d="M330 222 L333.26 229.3 L326.74 229.3 Z" fill="#5f6368"/>
+</svg>

@@ -2,7 +2,7 @@
 
 #include "document.hpp"
 
-#include <vale/study/pairs.hpp>
+#include <vail/study/pairs.hpp>
 
 #include <QDialog>
 
@@ -16,7 +16,7 @@ class QLineEdit;
 class QPlainTextEdit;
 class QScrollArea;
 
-namespace vale::app {
+namespace vail::app {
 
 /// A pair of relays and its trip matrix: a checkbox for every check, which is two elements that have to coordinate. The
 /// first row and column stand for any element of the relay.
@@ -53,4 +53,4 @@ private:
     std::map<study::ElementPair, QCheckBox*> cells_;
 };
 
-} // namespace vale::app
+} // namespace vail::app

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 236" width="660" font-family="Segoe UI, sans-serif">
+<text x="150" y="18.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">230 kV side, delta</text>
+<text x="480" y="18.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">69 kV side, wye-grounded</text>
+<path d="M46 50 L290 50" fill="none" stroke="#d93025" stroke-width="2.2" stroke-linejoin="round"/>
+<text x="32" y="54.55" font-size="13" fill="#202124" text-anchor="middle" font-weight="600">A</text>
+<path d="M46 110 L290 110" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="32" y="114.55" font-size="13" fill="#202124" text-anchor="middle" font-weight="600">B</text>
+<path d="M46 170 L290 170" fill="none" stroke="#d93025" stroke-width="2.2" stroke-linejoin="round"/>
+<text x="32" y="174.55" font-size="13" fill="#202124" text-anchor="middle" font-weight="600">C</text>
+<path d="M60 50 L107 50" fill="none" stroke="#d93025" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M112 50 L104.7 53.26 L104.7 46.74 Z" fill="#d93025"/>
+<text x="92" y="40.85" font-size="11" fill="#d93025" text-anchor="middle">483.1 A</text>
+<path d="M112 170 L65 170" fill="none" stroke="#d93025" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M60 170 L67.3 166.74 L67.3 173.26 Z" fill="#d93025"/>
+<text x="92" y="188.85" font-size="11" fill="#d93025" text-anchor="middle">483.1 A</text>
+<text x="92" y="100.85" font-size="11" fill="#5f6368" text-anchor="middle">0 A</text>
+<path d="M170 50 L170 63" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M170 97 L170 110" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="164" y="63" width="12" height="34" fill="#fff" stroke="#202124" stroke-width="1.5"/>
+<path d="M215 110 L215 123" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M215 157 L215 170" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="209" y="123" width="12" height="34" fill="#fff" stroke="#202124" stroke-width="1.5"/>
+<path d="M280 50 L280 93" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M280 127 L280 170" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="274" y="93" width="12" height="34" fill="#fff" stroke="#d93025" stroke-width="1.5"/>
+<circle cx="170" cy="50" r="3" fill="#202124"/>
+<circle cx="170" cy="110" r="3" fill="#202124"/>
+<circle cx="215" cy="110" r="3" fill="#202124"/>
+<circle cx="215" cy="170" r="3" fill="#202124"/>
+<circle cx="280" cy="50" r="3" fill="#d93025"/>
+<circle cx="280" cy="170" r="3" fill="#d93025"/>
+<path d="M330 30 L330 195" fill="none" stroke="#5f6368" stroke-width="1" stroke-linejoin="round" stroke-dasharray="4 4"/>
+<path d="M385 50 L475.5 50" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M509.5 50 L600 50" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="475.5" y="44" width="34" height="12" fill="#fff" stroke="#d93025" stroke-width="1.5"/>
+<text x="614" y="54.55" font-size="13" fill="#202124" text-anchor="middle" font-weight="600">a</text>
+<path d="M385 110 L475.5 110" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M509.5 110 L600 110" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="475.5" y="104" width="34" height="12" fill="#fff" stroke="#202124" stroke-width="1.5"/>
+<text x="614" y="114.55" font-size="13" fill="#202124" text-anchor="middle" font-weight="600">b</text>
+<path d="M385 170 L475.5 170" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M509.5 170 L600 170" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="475.5" y="164" width="34" height="12" fill="#fff" stroke="#202124" stroke-width="1.5"/>
+<text x="614" y="174.55" font-size="13" fill="#202124" text-anchor="middle" font-weight="600">c</text>
+<path d="M385 50 L385 200" fill="none" stroke="#d93025" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M385 110 L385 110" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M376 200 L394 200" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M379 204 L391 204" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M382 208 L388 208" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M540 50 L585 50" fill="none" stroke="#d93025" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M590 50 L582.7 53.26 L582.7 46.74 Z" fill="#d93025"/>
+<text x="560" y="40.85" font-size="11" fill="#d93025" text-anchor="middle">2,789.1 A</text>
+<path d="M385 196 L385 187" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M385 182 L388.26 189.3 L381.74 189.3 Z" fill="#d93025"/>
+<text x="396" y="199.85" font-size="11" fill="#d93025" text-anchor="start">2,789.1 A up the neutral</text>
+<text x="330" y="229.85" font-size="11" fill="#5f6368" text-anchor="middle">Turns: 230 / (69 / √3) = 5.774, and 2,789.1 / 5.774 = 483.1</text>
+</svg>

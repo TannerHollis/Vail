@@ -16,7 +16,7 @@
 
 #include <algorithm>
 
-namespace vale::app {
+namespace vail::app {
 
 using study::StudyType;
 using Type = CaseRef::Type;
@@ -115,12 +115,26 @@ void MainWindow::switch_service() {
     const bool of_pair = open_pair_case() != nullptr;
     const study::Case* c = of_pair ? static_cast<const study::Case*>(open_pair_case()) : contingency();
     const auto refs = scene_->selected();
-    if (!c || refs.empty()) return;
     // All of them go the way of the first that can.
     const auto first = std::find_if(refs.begin(), refs.end(), [](Ref r) { return study::can_be_out(r.kind); });
     if (first == refs.end()) return;
+    if (!c && look_) {
+        statusBar()->showMessage(tr("Vail found this case. Go back to the base model, or make a case of your own, to change what is in service."), 10000);
+        return;
+    }
+    if (!c && std::any_of(refs.begin(), refs.end(), [this](Ref r) { return scene_->switched_by_case(r); })) {
+        statusBar()->showMessage(tr("The case on the diagram decides whether this is in service. Edit that case to change it."), 10000);
+        return;
+    }
     const bool to_service = !study::in_service(network(), *first);
     Study edited = doc_.study();
+    if (!c) { // the base model
+        for (const Ref& ref : refs) {
+            if (study::can_be_out(ref.kind)) study::set_in_service(edited.network, ref, to_service);
+        }
+        doc_.commit(to_service ? tr("Put in Service") : tr("Take Out of Service"), std::move(edited), Document::Change::Network);
+        return;
+    }
     study::Case& draft = of_pair ? static_cast<study::Case&>(*find_case(edited.cases.pair_cases, c->id)) : *find_case(edited.cases.contingencies, c->id);
     for (const Ref& ref : refs) {
         if (!study::can_be_out(ref.kind)) continue;
@@ -333,10 +347,10 @@ void MainWindow::update_case_actions() {
     if (!c) c = open_pair_case();
     const auto refs = scene_->selected();
     const auto first = std::find_if(refs.begin(), refs.end(), [](Ref r) { return study::can_be_out(r.kind); });
-    switch_service_->setEnabled(c && first != refs.end());
+    switch_service_->setEnabled(first != refs.end());
     const bool in = first == refs.end() || study::in_service(network(), *first);
     const QString name = c ? QString::fromStdString(c->name).replace("&", "&&") : QString();
-    switch_service_->setText(!c ? tr("Take &Out in Contingency") : in ? tr("Take &Out in \"%1\"").arg(name) : tr("&Put in Service in \"%1\"").arg(name));
+    switch_service_->setText(!c ? (in ? tr("Take &Out of Service") : tr("&Put in Service")) : in ? tr("Take &Out in \"%1\"").arg(name) : tr("&Put in Service in \"%1\"").arg(name));
 }
 
 // --- Making and changing ----------------------------------------------------
@@ -523,4 +537,4 @@ void MainWindow::delete_case(CaseRef ref) {
     doc_.commit(what, std::move(edited), Document::Change::Cases);
 }
 
-} // namespace vale::app
+} // namespace vail::app

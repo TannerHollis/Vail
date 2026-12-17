@@ -1,13 +1,13 @@
 #include "test_harness.hpp"
 
-#include <vale/core/benchmarks.hpp>
-#include <vale/io/model_io.hpp>
-#include <vale/powerflow/power_flow_solver.hpp>
-#include <vale/protection/stepped_event.hpp>
+#include <vail/core/benchmarks.hpp>
+#include <vail/io/model_io.hpp>
+#include <vail/powerflow/power_flow_solver.hpp>
+#include <vail/protection/stepped_event.hpp>
 
 #include <filesystem>
 
-namespace vale::tests {
+namespace vail::tests {
 
 namespace {
 
@@ -48,29 +48,29 @@ void run_study_file_tests() {
     const std::string text = io::JsonModelIO::to_json_string(net, relays);
     const auto back = io::JsonModelIO::from_json_string(text);
     const auto& n = back.network;
-    VALE_CHECK(back.warnings.empty());
-    VALE_CHECK(io::JsonModelIO::to_json_string(n, back.relay_groups) == text);
+    VAIL_CHECK(back.warnings.empty());
+    VAIL_CHECK(io::JsonModelIO::to_json_string(n, back.relay_groups) == text);
 
-    VALE_CHECK(n.loads().size() == net.loads().size());
-    VALE_CHECK(n.shunts().size() == net.shunts().size());
-    VALE_CHECK(n.ibrs().size() == net.ibrs().size());
-    VALE_CHECK(n.substations().size() == net.substations().size());
-    VALE_CHECK(n.buses()[0].name == net.buses()[0].name);
-    VALE_CHECK(n.lines()[0].r1_pu == net.lines()[0].r1_pu);
-    VALE_CHECK(n.lines()[0].breaker_to_closed == net.lines()[0].breaker_to_closed);
-    VALE_CHECK(n.lines()[0].graphic.bends == net.lines()[0].graphic.bends);
-    VALE_CHECK(n.transformers_2w()[0].tap_primary_pu == 0.975);
-    VALE_CHECK(n.transformers_2w()[1].has_buried_tertiary_delta);
-    VALE_CHECK(n.transformers_2w()[1].x0_tertiary_pu == 0.12);
-    VALE_CHECK(n.transformers_3w().size() == 1);
-    VALE_CHECK(n.transformers_3w()[0].z0_t_pu == x3.z0_t_pu);
-    VALE_CHECK(n.transformers_3w()[0].graphic.center == x3.graphic.center);
-    VALE_CHECK(back.relay_groups.size() == relays.size());
-    VALE_CHECK(back.relay_groups[0].distance_zones.size() == relays[0].distance_zones.size());
-    VALE_CHECK(back.relay_groups[0].distance_zones[2].reach_ohms == relays[0].distance_zones[2].reach_ohms);
-    VALE_CHECK(back.relay_groups[0].oc_elements[0].tabular_points == relays[0].oc_elements[0].tabular_points);
-    VALE_CHECK(back.relay_groups[0].distance_zones[1].enabled_by == relays[0].oc_elements[0].id && !back.relay_groups[0].distance_zones[1].trips);
-    VALE_CHECK(back.relay_groups[0].pilot_scheme.custom_trip_equation == relays[0].pilot_scheme.custom_trip_equation);
+    VAIL_CHECK(n.loads().size() == net.loads().size());
+    VAIL_CHECK(n.shunts().size() == net.shunts().size());
+    VAIL_CHECK(n.ibrs().size() == net.ibrs().size());
+    VAIL_CHECK(n.substations().size() == net.substations().size());
+    VAIL_CHECK(n.buses()[0].name == net.buses()[0].name);
+    VAIL_CHECK(n.lines()[0].r1_pu == net.lines()[0].r1_pu);
+    VAIL_CHECK(n.lines()[0].breaker_to_closed == net.lines()[0].breaker_to_closed);
+    VAIL_CHECK(n.lines()[0].graphic.bends == net.lines()[0].graphic.bends);
+    VAIL_CHECK(n.transformers_2w()[0].tap_primary_pu == 0.975);
+    VAIL_CHECK(n.transformers_2w()[1].has_buried_tertiary_delta);
+    VAIL_CHECK(n.transformers_2w()[1].x0_tertiary_pu == 0.12);
+    VAIL_CHECK(n.transformers_3w().size() == 1);
+    VAIL_CHECK(n.transformers_3w()[0].z0_t_pu == x3.z0_t_pu);
+    VAIL_CHECK(n.transformers_3w()[0].graphic.center == x3.graphic.center);
+    VAIL_CHECK(back.relay_groups.size() == relays.size());
+    VAIL_CHECK(back.relay_groups[0].distance_zones.size() == relays[0].distance_zones.size());
+    VAIL_CHECK(back.relay_groups[0].distance_zones[2].reach_ohms == relays[0].distance_zones[2].reach_ohms);
+    VAIL_CHECK(back.relay_groups[0].oc_elements[0].tabular_points == relays[0].oc_elements[0].tabular_points);
+    VAIL_CHECK(back.relay_groups[0].distance_zones[1].enabled_by == relays[0].oc_elements[0].id && !back.relay_groups[0].distance_zones[1].trips);
+    VAIL_CHECK(back.relay_groups[0].pilot_scheme.custom_trip_equation == relays[0].pilot_scheme.custom_trip_equation);
 
     // Reopened studies must give the same answers, not merely the same counts.
     {
@@ -80,14 +80,14 @@ void run_study_file_tests() {
         const auto fault = shortcircuit::FaultSpec::sliding_fault(1, 85.0, shortcircuit::FaultType::LG_A);
         const auto ev_a = protection::ProtectionEngine::run_stepped_event(before, groups, fault, {});
         const auto ev_b = protection::ProtectionEngine::run_stepped_event(after.network, after.relay_groups, fault, {});
-        VALE_CHECK(ev_a.timeline.size() == ev_b.timeline.size());
-        VALE_CHECK(ev_a.total_clearing_time_sec == ev_b.total_clearing_time_sec);
+        VAIL_CHECK(ev_a.timeline.size() == ev_b.timeline.size());
+        VAIL_CHECK(ev_a.total_clearing_time_sec == ev_b.total_clearing_time_sec);
         const auto pf_a = powerflow::PowerFlowSolver::solve(before);
         const auto pf_b = powerflow::PowerFlowSolver::solve(after.network);
-        VALE_CHECK(pf_a.converged && pf_b.converged);
+        VAIL_CHECK(pf_a.converged && pf_b.converged);
         for (std::size_t i = 0; i < pf_a.bus_results.size(); ++i) {
-            VALE_CHECK(pf_a.bus_results[i].v_mag_pu == pf_b.bus_results[i].v_mag_pu);
-            VALE_CHECK(pf_a.bus_results[i].v_ang_deg == pf_b.bus_results[i].v_ang_deg);
+            VAIL_CHECK(pf_a.bus_results[i].v_mag_pu == pf_b.bus_results[i].v_mag_pu);
+            VAIL_CHECK(pf_a.bus_results[i].v_ang_deg == pf_b.bus_results[i].v_ang_deg);
         }
     }
 
@@ -97,13 +97,13 @@ void run_study_file_tests() {
             "buses": [{"id": 1, "name": "A", "base_kv": 138.0, "has_pos": 1}, {"id": 2, "name": "B", "base_kv": 138.0, "has_pos": 0}],
             "lines": [{"id": 1, "name": "L", "ckt": "2", "bus_from": 1, "bus_to": 2, "r1_pu": 0.01, "x1_pu": 0.08}],
             "relay_groups": [{"id": 1, "name": "RG", "branch_id": 1, "oc_count": 2}]})");
-    VALE_CHECK(!old.warnings.empty());
-    VALE_CHECK(old.network.buses()[0].has_position && !old.network.buses()[1].has_position);
-    VALE_CHECK(old.network.lines()[0].x2_pu == 0.08 && old.network.lines()[0].circuit_id == "2");
+    VAIL_CHECK(!old.warnings.empty());
+    VAIL_CHECK(old.network.buses()[0].has_position && !old.network.buses()[1].has_position);
+    VAIL_CHECK(old.network.lines()[0].x2_pu == 0.08 && old.network.lines()[0].circuit_id == "2");
 
     // Relays used to have one CT and VT ratio for all their elements.
     const auto shared = io::JsonModelIO::from_json_string(
-        R"({"format": "vale-study", "version": 4, "buses": [{"id": 1, "base_kv": 69.0}, {"id": 2, "base_kv": 69.0}],
+        R"({"format": "vail-study", "version": 4, "buses": [{"id": 1, "base_kv": 69.0}, {"id": 2, "base_kv": 69.0}],
             "lines": [{"id": 1, "bus_from": 1, "bus_to": 2, "x1_pu": 0.08}],
             "relay_groups": [{"id": 1, "branch_id": 1, "oc_elements": [{"id": "51P"}], "distance_zones": [{"id": "Z1P"}], "diff_elements": [{"id": "87L"}],
                 "transformers": {"ct_primary_amps": 1200, "ct_secondary_amps": 1, "vt_primary_kv_ll": 69, "vt_secondary_v_ll": 120}}]})");
@@ -111,38 +111,39 @@ void run_study_file_tests() {
         return r.ct_primary_amps == 1200.0 && r.ct_secondary_amps == 1.0 && r.vt_primary_kv_ll == 69.0 && r.vt_secondary_v_ll == 120.0;
     };
     const auto& rg = shared.relay_groups[0];
-    VALE_CHECK(has_ratio(rg.oc_elements[0].transformers) && has_ratio(rg.distance_zones[0].transformers) && has_ratio(rg.diff_elements[0].transformers));
+    VAIL_CHECK(has_ratio(rg.oc_elements[0].transformers) && has_ratio(rg.distance_zones[0].transformers) && has_ratio(rg.diff_elements[0].transformers));
 
     // Damaged files are refused instead of opening as a partial network.
-    VALE_CHECK(rejects(""));
-    VALE_CHECK(rejects("{}"));
-    VALE_CHECK(rejects(text.substr(0, text.size() / 2)));
-    VALE_CHECK(rejects(R"({"format": "vale-study", "version": 99, "buses": []})"));
-    VALE_CHECK(rejects(R"({"buses": [{"id": 1}, {"id": 1}]})"));
-    VALE_CHECK(rejects(R"({"buses": [{"id": 1}], "loads": [{"id": 1, "bus_id": 7}]})"));
-    VALE_CHECK(rejects(R"({"buses": [{"id": 1, "base_kv": "138"}]})"));
+    VAIL_CHECK(rejects(""));
+    VAIL_CHECK(rejects("{}"));
+    VAIL_CHECK(rejects(text.substr(0, text.size() / 2)));
+    VAIL_CHECK(rejects(R"({"format": "vail-study", "version": 99, "buses": []})"));
+    VAIL_CHECK(!rejects(R"({"format": "vale-study", "version": 4, "buses": []})")); // as it was once spelled
+    VAIL_CHECK(rejects(R"({"buses": [{"id": 1}, {"id": 1}]})"));
+    VAIL_CHECK(rejects(R"({"buses": [{"id": 1}], "loads": [{"id": 1, "bus_id": 7}]})"));
+    VAIL_CHECK(rejects(R"({"buses": [{"id": 1, "base_kv": "138"}]})"));
 
     // File round trip, including a non-ASCII name and overwriting an existing file.
-    const auto path = std::filesystem::temp_directory_path() / std::filesystem::path(u8"vale_tést_study.json");
+    const auto path = std::filesystem::temp_directory_path() / std::filesystem::path(u8"vail_tést_study.json");
     const auto u8 = path.u8string();
     const std::string utf8(u8.begin(), u8.end());
-    VALE_CHECK(io::JsonModelIO::save_file(utf8, NetworkModel{}, {}));
-    VALE_CHECK(io::JsonModelIO::save_file(utf8, net, relays));
+    VAIL_CHECK(io::JsonModelIO::save_file(utf8, NetworkModel{}, {}));
+    VAIL_CHECK(io::JsonModelIO::save_file(utf8, net, relays));
     const auto loaded = io::JsonModelIO::load_file(utf8);
     std::filesystem::remove(path);
-    VALE_CHECK(io::JsonModelIO::to_json_string(loaded.network, loaded.relay_groups) == text);
+    VAIL_CHECK(io::JsonModelIO::to_json_string(loaded.network, loaded.relay_groups) == text);
 
     // Renumbering and deleting keep every reference consistent.
-    VALE_CHECK(!net.renumber_bus(3, 4));
-    VALE_CHECK(net.renumber_bus(3, 300));
-    VALE_CHECK(!net.bus_index(3) && net.bus_by_id(300).name == "SUBB_138");
-    VALE_CHECK(net.transformers_3w()[0].bus_secondary == 300);
-    VALE_CHECK(io::JsonModelIO::to_json_string(
+    VAIL_CHECK(!net.renumber_bus(3, 4));
+    VAIL_CHECK(net.renumber_bus(3, 300));
+    VAIL_CHECK(!net.bus_index(3) && net.bus_by_id(300).name == "SUBB_138");
+    VAIL_CHECK(net.transformers_3w()[0].bus_secondary == 300);
+    VAIL_CHECK(io::JsonModelIO::to_json_string(
         io::JsonModelIO::from_json_string(io::JsonModelIO::to_json_string(net)).network) ==
         io::JsonModelIO::to_json_string(net));
-    VALE_CHECK(net.remove_bus(300));
-    VALE_CHECK(net.transformers_3w().empty() && net.mutuals().empty());
+    VAIL_CHECK(net.remove_bus(300));
+    VAIL_CHECK(net.transformers_3w().empty() && net.mutuals().empty());
     (void)io::JsonModelIO::from_json_string(io::JsonModelIO::to_json_string(net));
 }
 
-} // namespace vale::tests
+} // namespace vail::tests

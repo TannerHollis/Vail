@@ -11,7 +11,7 @@
 
 #include <algorithm>
 
-namespace vale::app {
+namespace vail::app {
 
 namespace {
 
@@ -36,7 +36,7 @@ ScriptHost::ScriptHost(Document& doc, Answer answer, QObject* parent) : QObject(
 ScriptHost::~ScriptHost() { end_process(); }
 
 QString ScriptHost::package_folder() {
-    const QString chosen = qEnvironmentVariable("VALE_PYTHON_PACKAGE");
+    const QString chosen = qEnvironmentVariable("VAIL_PYTHON_PACKAGE");
     return chosen.isEmpty() ? QDir(QCoreApplication::applicationDirPath()).filePath("python") : chosen;
 }
 
@@ -84,7 +84,7 @@ std::vector<PythonInstall> ScriptHost::installed() {
 }
 
 QString ScriptHost::python() {
-    if (const QString path = qEnvironmentVariable("VALE_PYTHON"); !path.isEmpty()) return path;
+    if (const QString path = qEnvironmentVariable("VAIL_PYTHON"); !path.isEmpty()) return path;
     if (const QString path = QSettings().value("python").toString(); QFileInfo(path).isFile()) return path;
     const auto all = installed();
     return all.empty() ? QString() : all.front().path;
@@ -130,8 +130,8 @@ bool ScriptHost::start_process(const QString& folder) {
     };
     const QString program = python();
     if (program.isEmpty()) return fail(tr("No Python 3.10 or later was found. Install one, or choose it in Script > Python."));
-    if (!QFileInfo(QDir(package_folder()).filePath("vale/_host.py")).isFile()) {
-        return fail(tr("The vale Python module is missing from %1.").arg(QDir::toNativeSeparators(package_folder())));
+    if (!QFileInfo(QDir(package_folder()).filePath("vail/_host.py")).isFile()) {
+        return fail(tr("The vail Python module is missing from %1.").arg(QDir::toNativeSeparators(package_folder())));
     }
     process_ = new QProcess(this);
     received_.clear();
@@ -157,7 +157,7 @@ bool ScriptHost::start_process(const QString& folder) {
     });
     // The package folder takes the place of the working folder on the search path, so a file there called
     // queue.py, say, cannot stand in for one of Python's own.
-    process_->start(program, {"-X", "utf8", "-c", "import sys; sys.path[0] = sys.argv.pop(1); from vale._host import main; main()",
+    process_->start(program, {"-X", "utf8", "-c", "import sys; sys.path[0] = sys.argv.pop(1); from vail._host import main; main()",
                               QDir::toNativeSeparators(package_folder())});
     return true;
 }
@@ -239,4 +239,4 @@ void ScriptHost::finish(Status status, int line) {
     emit finished(status, line);
 }
 
-} // namespace vale::app
+} // namespace vail::app

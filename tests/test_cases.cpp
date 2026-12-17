@@ -1,11 +1,11 @@
 #include "test_harness.hpp"
 
-#include <vale/core/benchmarks.hpp>
-#include <vale/study/run.hpp>
+#include <vail/core/benchmarks.hpp>
+#include <vail/study/run.hpp>
 
 #include <algorithm>
 
-namespace vale::tests {
+namespace vail::tests {
 
 namespace {
 
@@ -52,61 +52,61 @@ void check_file() {
     const auto s = sample_with_cases();
     const std::string text = io::JsonModelIO::to_json_string(s);
     const auto back = io::JsonModelIO::from_json_string(text);
-    VALE_CHECK(io::JsonModelIO::to_json_string(back) == text);
-    VALE_CHECK(back.cases.power_flow[0].outages == s.cases.power_flow[0].outages);
-    VALE_CHECK(back.cases.fault[0].type == shortcircuit::FaultType::LG_B);
+    VAIL_CHECK(io::JsonModelIO::to_json_string(back) == text);
+    VAIL_CHECK(back.cases.power_flow[0].outages == s.cases.power_flow[0].outages);
+    VAIL_CHECK(back.cases.fault[0].type == shortcircuit::FaultType::LG_B);
 
     // Files from before cases existed still open.
     std::string older = io::JsonModelIO::to_json_string(s.network);
     const auto version = older.find("\"version\": 4");
-    VALE_CHECK(version != std::string::npos);
+    VAIL_CHECK(version != std::string::npos);
     older.replace(version, 12, "\"version\": 2");
-    older.replace(older.find("power_flow_cases"), 16, "unknown_to_vale_");
-    VALE_CHECK(io::JsonModelIO::from_json_string(older).cases.power_flow.empty());
+    older.replace(older.find("power_flow_cases"), 16, "unknown_to_vail_");
+    VAIL_CHECK(io::JsonModelIO::from_json_string(older).cases.power_flow.empty());
 
     auto broken = s;
     broken.cases.fault[1].bus_id = 99;
-    VALE_CHECK(refused(io::JsonModelIO::to_json_string(broken)));
+    VAIL_CHECK(refused(io::JsonModelIO::to_json_string(broken)));
     broken = s;
     broken.cases.power_flow[0].outages.push_back({Kind::Load, 99});
-    VALE_CHECK(refused(io::JsonModelIO::to_json_string(broken)));
+    VAIL_CHECK(refused(io::JsonModelIO::to_json_string(broken)));
     broken = s;
     broken.cases.power_flow[0].outages.push_back({Kind::Bus, 3});
-    VALE_CHECK(refused(io::JsonModelIO::to_json_string(broken)));
+    VAIL_CHECK(refused(io::JsonModelIO::to_json_string(broken)));
     broken = s;
     broken.cases.fault[1].id = 1;
-    VALE_CHECK(refused(io::JsonModelIO::to_json_string(broken)));
+    VAIL_CHECK(refused(io::JsonModelIO::to_json_string(broken)));
 }
 
 void check_editing() {
     auto s = sample_with_cases();
     edit::remove(s, {{Kind::Line, 2}});
-    VALE_CHECK(s.cases.power_flow[0].outages == std::vector<Ref>({{Kind::Inverter, 1}}));
-    VALE_CHECK(s.cases.fault.size() == 2 && s.cases.fault[0].outages.empty());
+    VAIL_CHECK(s.cases.power_flow[0].outages == std::vector<Ref>({{Kind::Inverter, 1}}));
+    VAIL_CHECK(s.cases.fault.size() == 2 && s.cases.fault[0].outages.empty());
     edit::remove(s, {{Kind::Line, 1}});
-    VALE_CHECK(s.cases.fault.size() == 1 && s.cases.fault[0].name == "Bus 3");
+    VAIL_CHECK(s.cases.fault.size() == 1 && s.cases.fault[0].name == "Bus 3");
 
-    VALE_CHECK(!edit::renumber_bus(s, 3, 4));
-    VALE_CHECK(edit::renumber_bus(s, 3, 300));
-    VALE_CHECK(s.cases.fault[0].bus_id == 300 && s.network.bus_index(300));
+    VAIL_CHECK(!edit::renumber_bus(s, 3, 4));
+    VAIL_CHECK(edit::renumber_bus(s, 3, 300));
+    VAIL_CHECK(s.cases.fault[0].bus_id == 300 && s.network.bus_index(300));
     (void)io::JsonModelIO::from_json_string(io::JsonModelIO::to_json_string(s));
     edit::remove(s, {{Kind::Bus, 300}});
-    VALE_CHECK(s.cases.fault.empty());
+    VAIL_CHECK(s.cases.fault.empty());
 }
 
 void check_running() {
     const auto s = sample_with_cases();
     const auto flow = study::run(s.network, s.cases.power_flow[0]);
-    VALE_CHECK(flow.result && flow.result->converged);
+    VAIL_CHECK(flow.result && flow.result->converged);
     auto same = s.network;
     for (auto& l : same.loads_mut()) { l.p_mw *= 1.15; l.q_mvar *= 1.15; }
     same.lines_mut()[1].in_service = false;
     same.ibrs_mut()[0].in_service = false;
     const auto expected_flow = powerflow::PowerFlowSolver::solve(same);
-    VALE_CHECK_NEAR(flow.result->total_load_mw, expected_flow.total_load_mw, 1e-3);
-    VALE_CHECK_NEAR(flow.result->total_loss_mw, expected_flow.total_loss_mw, 1e-3);
-    for (const auto& b : flow.result->branch_results) VALE_CHECK(b.is_transformer || b.branch_id != 2);
-    VALE_CHECK(s.network.lines()[1].in_service); // the study itself is untouched
+    VAIL_CHECK_NEAR(flow.result->total_load_mw, expected_flow.total_load_mw, 1e-3);
+    VAIL_CHECK_NEAR(flow.result->total_loss_mw, expected_flow.total_loss_mw, 1e-3);
+    for (const auto& b : flow.result->branch_results) VAIL_CHECK(b.is_transformer || b.branch_id != 2);
+    VAIL_CHECK(s.network.lines()[1].in_service); // the study itself is untouched
 
     // The same conditions made by hand give the same answer.
     auto by_hand = s.network;
@@ -116,17 +116,17 @@ void check_running() {
     spec.use_physical_ohms = true;
     spec.r_fault_ohms = 5.0;
     const auto expected = shortcircuit::ShortCircuitSolver::simulate_fault(by_hand, spec);
-    VALE_CHECK(fault.result.has_value());
-    VALE_CHECK_NEAR(fault.result->max_phase_fault_amps, expected.max_phase_fault_amps, 1e-9);
+    VAIL_CHECK(fault.result.has_value());
+    VAIL_CHECK_NEAR(fault.result->max_phase_fault_amps, expected.max_phase_fault_amps, 1e-9);
 
     auto impossible = s.cases.fault[0];
     impossible.outages = {{Kind::Line, 1}};
     const auto none = study::run(s.network, impossible);
-    VALE_CHECK(!none.result && !none.problem.empty());
+    VAIL_CHECK(!none.result && !none.problem.empty());
     auto empty = s.cases.power_flow[0];
     empty.outages.clear();
     const auto nothing = study::run(NetworkModel{}, empty);
-    VALE_CHECK(!nothing.result && !nothing.issues.empty());
+    VAIL_CHECK(!nothing.result && !nothing.issues.empty());
 }
 
 } // namespace
@@ -137,4 +137,4 @@ void run_case_tests() {
     check_running();
 }
 
-} // namespace vale::tests
+} // namespace vail::tests

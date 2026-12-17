@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 150" width="660" font-family="Segoe UI, sans-serif">
+<path d="M30 70 L630 70" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<circle cx="60" cy="70" r="6" fill="none" fill-opacity="1" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="60" y="56.02" font-size="11.5" fill="#1a73e8" text-anchor="middle" font-weight="600">0 ms</text>
+<text x="60" y="97.85" font-size="11" fill="#202124" text-anchor="middle">you press Stop</text>
+<circle cx="230" cy="70" r="6" fill="none" fill-opacity="1" stroke="#188038" stroke-width="1.5"/>
+<text x="230" y="56.02" font-size="11.5" fill="#188038" text-anchor="middle" font-weight="600">right after</text>
+<text x="230" y="97.85" font-size="11" fill="#202124" text-anchor="middle">KeyboardInterrupt</text>
+<text x="230" y="112.85" font-size="11" fill="#202124" text-anchor="middle">in the script</text>
+<circle cx="540" cy="70" r="6" fill="none" fill-opacity="1" stroke="#d93025" stroke-width="1.5"/>
+<text x="540" y="56.02" font-size="11.5" fill="#d93025" text-anchor="middle" font-weight="600">1,500 ms</text>
+<text x="540" y="97.85" font-size="11" fill="#202124" text-anchor="middle">the window ends</text>
+<text x="540" y="112.85" font-size="11" fill="#202124" text-anchor="middle">the process</text>
+<text x="385" y="63.67" font-size="10.5" fill="#e37400" text-anchor="middle">only if the script has not ended</text>
+</svg>

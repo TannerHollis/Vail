@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 250" width="660" font-family="Segoe UI, sans-serif">
+<rect x="12" y="40" width="116" height="74" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="70" y="74.75" font-size="11.5" fill="#202124" text-anchor="middle" font-weight="600">parse</text>
+<text x="70" y="87.84" font-size="9.3" fill="#5f6368" text-anchor="middle">text to JSON values</text>
+<path d="M70 114 L70 145" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M70 150 L66.74 142.7 L73.26 142.7 Z" fill="#d93025"/>
+<text x="70" y="171.68" font-size="10.5" fill="#d93025" text-anchor="middle">Line 12: expected &#x27;:&#x27;</text>
+<rect x="142" y="40" width="116" height="74" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="200" y="68.47" font-size="11.5" fill="#202124" text-anchor="middle" font-weight="600">format, version</text>
+<text x="200" y="81.56" font-size="9.3" fill="#5f6368" text-anchor="middle">is it a study, and can</text>
+<text x="200" y="94.12" font-size="9.3" fill="#5f6368" text-anchor="middle">this Vail read it?</text>
+<path d="M128 77 L137 77" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M142 77 L134.7 80.26 L134.7 73.74 Z" fill="#1a73e8"/>
+<path d="M200 114 L200 145" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M200 150 L196.74 142.7 L203.26 142.7 Z" fill="#d93025"/>
+<text x="200" y="171.68" font-size="10.5" fill="#d93025" text-anchor="middle">not a Vail study file</text>
+<rect x="272" y="40" width="116" height="74" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="330" y="68.47" font-size="11.5" fill="#202124" text-anchor="middle" font-weight="600">read fields</text>
+<text x="330" y="81.56" font-size="9.3" fill="#5f6368" text-anchor="middle">missing keys keep</text>
+<text x="330" y="94.12" font-size="9.3" fill="#5f6368" text-anchor="middle">their default</text>
+<path d="M258 77 L267 77" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M272 77 L264.7 80.26 L264.7 73.74 Z" fill="#1a73e8"/>
+<path d="M330 114 L330 145" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M330 150 L326.74 142.7 L333.26 142.7 Z" fill="#d93025"/>
+<text x="330" y="171.68" font-size="10.5" fill="#d93025" text-anchor="middle">should be a number</text>
+<rect x="402" y="40" width="116" height="74" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="460" y="74.75" font-size="11.5" fill="#202124" text-anchor="middle" font-weight="600">convert</text>
+<text x="460" y="87.84" font-size="9.3" fill="#5f6368" text-anchor="middle">older versions</text>
+<path d="M388 77 L397 77" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M402 77 L394.7 80.26 L394.7 73.74 Z" fill="#1a73e8"/>
+<path d="M460 114 L460 145" fill="none" stroke="#e37400" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M460 150 L456.74 142.7 L463.26 142.7 Z" fill="#e37400"/>
+<text x="460" y="171.68" font-size="10.5" fill="#e37400" text-anchor="middle">adds a warning</text>
+<rect x="532" y="40" width="116" height="74" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="590" y="74.75" font-size="11.5" fill="#202124" text-anchor="middle" font-weight="600">check references</text>
+<text x="590" y="87.84" font-size="9.3" fill="#5f6368" text-anchor="middle">numbers and links</text>
+<path d="M518 77 L527 77" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M532 77 L524.7 80.26 L524.7 73.74 Z" fill="#1a73e8"/>
+<path d="M590 114 L590 145" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M590 150 L586.74 142.7 L593.26 142.7 Z" fill="#d93025"/>
+<text x="590" y="171.68" font-size="10.5" fill="#d93025" text-anchor="middle">not in the file</text>
+<path d="M12 190 L648 190" fill="none" stroke="#5f6368" stroke-width="0.8" stroke-linejoin="round"/>
+<text x="330" y="216.03" font-size="11.5" fill="#5f6368" text-anchor="middle">A red arrow ends the attempt with that message, and the study that is open stays as it is.</text>
+</svg>

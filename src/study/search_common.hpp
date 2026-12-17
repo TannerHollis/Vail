@@ -1,17 +1,20 @@
 #pragma once
 
-#include <vale/edit/study_edit.hpp>
-#include <vale/protection/relay_models.hpp>
-#include <vale/shortcircuit/short_circuit_solver.hpp>
+#include <vail/edit/study_edit.hpp>
+#include <vail/protection/coordination.hpp>
+#include <vail/protection/relay_models.hpp>
+#include <vail/shortcircuit/short_circuit_solver.hpp>
 
 #include <set>
 #include <string>
 #include <vector>
 
 /// What the searches for pairs and for coverage share.
-namespace vale::study {
+namespace vail::study {
 
 [[nodiscard]] Ref branch_of(const protection::RelayGroup& relay);
+/// The bus that a relay is at, and those that it looks at.
+[[nodiscard]] std::set<int> buses_of(const protection::Terminal& at);
 [[nodiscard]] bool same_outage(std::vector<Ref> a, std::vector<Ref> b);
 
 /// Whether the network lacks what this type of fault needs.
@@ -24,10 +27,14 @@ namespace vale::study {
 [[nodiscard]] std::size_t count_sets(std::size_t near, bool two_out);
 [[nodiscard]] NetworkModel with_outages(const NetworkModel& net, const std::vector<Ref>& outages);
 
+/// Part of every signature. Raise it when the solver or the relays calculate something differently, so that a search from before
+/// counts as out of date.
+inline constexpr const char* kSearchVersion = "v2|";
+
 /// The same on every computer.
 [[nodiscard]] std::string hash_of(const std::string& text);
 /// The network without what only matters for the drawing.
 [[nodiscard]] std::string network_text(const NetworkModel& net);
 [[nodiscard]] std::string relays_text(const edit::Study& study, const std::vector<int>& relays);
 
-} // namespace vale::study
+} // namespace vail::study

@@ -1,14 +1,25 @@
-#include <vale/protection/stepped_event.hpp>
+#include <vail/protection/stepped_event.hpp>
 
-#include <vale/protection/coordination.hpp>
+#include <vail/protection/coordination.hpp>
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <map>
 #include <sstream>
 #include <tuple>
 
-namespace vale::protection {
+namespace vail::protection {
+
+namespace {
+
+template <class T>
+const T* find_id(const std::vector<T>& items, int id) {
+    for (const T& item : items) if (item.id == id) return &item;
+    return nullptr;
+}
+
+} // namespace
 
 std::optional<Real> OvercurrentElement::compute_curve_time_sec(Real multiple_m) const noexcept {
     if (!enabled || multiple_m < 1.001) {
@@ -113,6 +124,8 @@ bool DistanceZone::is_impedance_inside(
     Complex v_loop_fault,
     Complex v_loop_mem) const noexcept {
     if (!enabled) return false;
+    // A bolted fault at the relay measures zero, give or take rounding. Zero is on the edge of a directional zone, and counts as in.
+    const Real edge = 1e-6 * std::max(1.0, reach_ohms);
 
     // 1. Load encroachment first
     if (load_encroachment_enabled && load_blocking == LoadBlocking::Blinders) {
@@ -139,7 +152,7 @@ bool DistanceZone::is_impedance_inside(
         // never causes a forward Mho zone to operate for reverse faults in the third quadrant
         if (reverse_offset_ohms == 0.0 && direction != DirectionMode::NonDirectional) {
             const Real proj = (z_app_ohms * std::conj(unit_line)).real();
-            if (proj < 0.0) return false;
+            if (proj < -edge) return false;
         }
 
         // Forward reach point Z_R on line angle, reverse offset point Z_off
@@ -164,7 +177,7 @@ bool DistanceZone::is_impedance_inside(
         // which is equivalent to Re( (Z_reach - Z) * conj(Z - Z_origin) ) >= 0, or |Z - Z_center| <= radius.
         const Complex z_center = (z_reach + z_origin) * 0.5;
         const Real radius = std::abs(z_reach - z_origin) * 0.5;
-        return std::abs(z_app_ohms - z_center) <= (radius + 1e-9);
+        return std::abs(z_app_ohms - z_center) <= (radius + edge);
     }
 
     // Quadrilateral Characteristic on the R-X plane:
@@ -175,17 +188,17 @@ bool DistanceZone::is_impedance_inside(
     if (direction == DirectionMode::Forward) {
         // Directional check: torque projection along line angle must be >= -reverse_offset_ohms
         const Real proj = (z_app_ohms * std::conj(unit_line)).real();
-        if (proj < -reverse_offset_ohms) return false;
+        if (proj < -reverse_offset_ohms - edge) return false;
 
         // Top reactance blinder with optional tilt angle: X <= reach_ohms + R * tan(tilt)
         const Real x_max = reach_ohms + r_val * std::tan(quad_tilt_deg * kDegToRad);
-        if (x_val > x_max || x_val < -reverse_offset_ohms) return false;
+        if (x_val > x_max || x_val < -reverse_offset_ohms - edge) return false;
         if (r_val > quad_r_right_ohms || r_val < -quad_r_left_ohms) return false;
         return true;
     } else if (direction == DirectionMode::Reverse) {
         const Real proj = (z_app_ohms * std::conj(unit_line)).real();
-        if (proj < -reverse_offset_ohms) return false;
-        if (x_val < -reach_ohms || x_val > reverse_offset_ohms) return false;
+        if (proj < -reverse_offset_ohms - edge) return false;
+        if (x_val < -reach_ohms || x_val > reverse_offset_ohms + edge) return false;
         if (r_val > quad_r_right_ohms || r_val < -quad_r_left_ohms) return false;
         return true;
     } else {
@@ -318,9 +331,49 @@ private:
 Real remote_ct_ratio(const RelayGroup& remote, const DifferentialElement& local) {
     const DifferentialElement* partner = nullptr;
     for (const auto& d : remote.diff_elements) {
-        if (d.enabled && (!partner || d.id == local.id)) partner = &d;
+        if (remote.uses(d) && (!partner || d.id == local.id)) partner = &d;
     }
     return (partner ? *partner : local).transformers.ct_ratio();
+}
+
+/// Below this part of the voltage before the fault, the angle of what is left means nothing, and the memory takes over.
+constexpr Real kMemoryBelow = 0.005;
+
+/// The voltage to compare a current with: that of the fault, or with a bolted fault next to the relay the one from before.
+Complex with_memory(Complex during, Complex before) noexcept {
+    return std::abs(during) < kMemoryBelow * std::abs(before) ? before : during;
+}
+
+/// The part of currents at the side of a transformer that a differential element can compare with another side: without zero
+/// sequence, which a delta keeps to one side, and turned by the shift of the windings. Positive and negative sequence turn in
+/// opposite directions.
+PhaseABC compensated(const PhaseABC& i, Real turn_deg, Real scale) noexcept {
+    const Seq012 s = i.to_012();
+    return Seq012{{0.0, 0.0}, s.v1 * phasor_deg(scale, turn_deg), s.v2 * phasor_deg(scale, -turn_deg)}.to_abc();
+}
+
+constexpr Real kNever = 1e9;
+
+/// A relay during a stepped event.
+struct TimedRelay {
+    std::map<std::string, Real> progress; // by element: the part of its time that has passed
+    std::optional<Real> opens;            // when its breaker opens, once it has tripped
+    bool open{false};
+};
+
+struct NextTrip {
+    Real trips{kNever};
+    std::string element;
+};
+
+enum class Looks { Forward, Reverse, Both };
+
+/// Where an element of a relay looks. Elements of a pilot scheme have their role by name, but never against their direction.
+Looks looks(const RelayGroup& rg, const std::string& id) {
+    const auto of = [](DirectionMode d) { return d == DirectionMode::Forward ? Looks::Forward : d == DirectionMode::Reverse ? Looks::Reverse : Looks::Both; };
+    for (const auto& e : rg.oc_elements) if (e.id == id) return of(e.direction);
+    for (const auto& z : rg.distance_zones) if (z.id == id) return of(z.direction);
+    return Looks::Both;
 }
 
 /// Check directional supervision for an OvercurrentElement
@@ -360,9 +413,7 @@ bool check_oc_direction(
             const std::array<Complex, 3> phases{v.a, v.b, v.c};
             return (phases[(p + 1) % 3] - phases[(p + 2) % 3]) * Complex{0.0, 1.0};
         };
-        v_pol = quadrature(v_sec_abc);
-        // A fault at the relay leaves no voltage, so it goes by the one from before the fault.
-        if (std::abs(v_pol) < 1e-6) v_pol = quadrature(v_memory_sec_abc);
+        v_pol = with_memory(quadrature(v_sec_abc), quadrature(v_memory_sec_abc));
     }
 
     if (std::abs(v_pol) < 1e-6 || std::abs(i_op) < 1e-6) {
@@ -377,14 +428,16 @@ bool check_oc_direction(
     const Real torque = (i_op * std::conj(v_ref)).real();
     const bool seq_dir_ok = (oc.direction == DirectionMode::Forward) ? (torque >= 0.0) : (torque < 0.0);
 
-    // Supervise residual 3I0 directional check with positive-sequence directional check (32P)
-    // to prevent false forward operation during zero-sequence mutual induction current reversal on parallel lines
-    if (std::abs(i_sec_012.v1) > 1e-4 && std::abs(v_sec_012.v1) > 1e-4) {
-        const Complex v1_ref = v_sec_012.v1 * phasor_deg(1.0, -std::abs(oc.mta_deg));
-        const Real t_pos = (i_sec_012.v1 * std::conj(v1_ref)).real();
-        const bool pos_dir_ok = (oc.direction == DirectionMode::Forward) ? (t_pos >= 0.0) : (t_pos < 0.0);
-        return seq_dir_ok && pos_dir_ok;
-    }
+    // A second opinion. The zero-sequence coupling between parallel lines can drive a current through a healthy line that looks like
+    // a forward fault at both ends. Negative sequence does not couple, and load has none, so it decides for unbalanced faults.
+    const bool unbalanced = oc.quantity == OCQuantity::NeutralResidual3I0 || oc.quantity == OCQuantity::NegativeSeq3I2;
+    const auto agrees = [&](Complex v, Complex i) {
+        const Real t = (i * std::conj(v * phasor_deg(1.0, -std::abs(oc.mta_deg)))).real();
+        return (oc.direction == DirectionMode::Forward) ? (t >= 0.0) : (t < 0.0);
+    };
+    if (unbalanced && std::abs(i_sec_012.v2) > 1e-4 && std::abs(v_sec_012.v2) > 1e-4) return seq_dir_ok && agrees(-v_sec_012.v2, i_sec_012.v2);
+    const Complex v1 = with_memory(v_sec_012.v1, v_memory_sec_abc.to_012().v1);
+    if (std::abs(i_sec_012.v1) > 1e-4 && std::abs(v1) > 1e-4) return seq_dir_ok && agrees(v1, i_sec_012.v1);
     return seq_dir_ok;
 }
 
@@ -443,12 +496,9 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
     std::vector<RelayGroupEvaluation> evals(num_rg);
     if (!fault_result.success || num_rg == 0) return evals;
 
-    // Map branch_id -> BranchFaultContribution separately for lines and transformers
-    std::unordered_map<int, const shortcircuit::BranchFaultContribution*> line_branch_map;
-    std::unordered_map<int, const shortcircuit::BranchFaultContribution*> xfmr_branch_map;
+    std::unordered_map<int, const shortcircuit::BranchFaultContribution*> line_branch_map; // for parallel lines
     for (const auto& br : fault_result.branch_contributions) {
-        if (br.is_transformer) xfmr_branch_map[br.branch_id] = &br;
-        else                   line_branch_map[br.branch_id] = &br;
+        if (!br.is_transformer) line_branch_map[br.branch_id] = &br;
     }
 
     // Map bus_id -> BusFaultState
@@ -469,24 +519,22 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
         auto& ev = evals[idx];
         ev.relay_group_id = rg.id;
         ev.relay_group_name = rg.name;
-        ev.branch_id = rg.branch_id;
+        ev.branch_id = rg.branch.id;
 
         if (!rg.in_service) continue;
 
-        const auto& target_map = rg.is_transformer ? xfmr_branch_map : line_branch_map;
-        auto it_br = target_map.find(rg.branch_id);
-        if (it_br == target_map.end()) continue;
-        const auto& br = *(it_br->second);
-        const auto ends = shortcircuit::branch_end_currents(fault_result, br);
-        if (!(rg.at_from_terminal ? ends.from : ends.to)) continue; // the fault holds this breaker open
+        const auto at = terminal_of(net, rg);
+        const auto current = at ? current_at(net, fault_result, rg.branch, rg.end) : std::nullopt;
+        if (!current) continue; // out of service, or the fault holds this breaker open
+        const bool in_neutral = is_neutral(rg.end);
 
-        ev.terminal_bus_id = rg.at_from_terminal ? br.bus_from : br.bus_to;
+        ev.terminal_bus_id = at->bus;
         auto it_bus = bus_map.find(ev.terminal_bus_id);
         if (it_bus == bus_map.end()) continue;
         const auto& bus_state = *(it_bus->second);
 
         // Primary currents (Amps) and voltages (Volts LN)
-        const PhaseABC i_pri_amps = rg.at_from_terminal ? br.i_from_abc_amps : br.i_to_abc_amps;
+        const PhaseABC i_pri_amps = *current;
         ev.i_abc_amps = i_pri_amps;
         ev.i_012_amps = i_pri_amps.to_012();
         ev.v_abc_kv = bus_state.v_abc_kv_ln;
@@ -499,7 +547,7 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
 
         // 1A. Evaluate Overcurrent Elements (50 / 51 / 67)
         for (const auto& oc : rg.oc_elements) {
-            if (!oc.enabled || !oc.transformers.known()) continue;
+            if (!rg.uses(oc) || !oc.transformers.known() || (in_neutral && oc.quantity != OCQuantity::NeutralResidual3I0)) continue;
 
             const Real to_sec_v = 1000.0 / oc.transformers.vt_ratio();
             const PhaseABC i_sec_abc = scaled(ev.i_abc_amps, 1.0 / oc.transformers.ct_ratio());
@@ -581,7 +629,7 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
 
         // Evaluate Distance Zones (21P / 21G)
         for (const auto& dz : rg.distance_zones) {
-            if (!dz.enabled || !dz.transformers.known()) continue;
+            if (!rg.uses(dz) || !dz.transformers.known() || in_neutral) continue;
             const Real pri_to_sec_z = dz.transformers.z_ohms_pri_to_sec_factor();
             const Real least_amps = dz.min_current_pct / 100.0 * dz.transformers.ct_primary_amps;
 
@@ -604,7 +652,7 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
             // Local sequence directional supervision (32P) using uncompensated local terminal current
             bool dir_32_ok = true;
             if (dz.direction != DirectionMode::NonDirectional && std::abs(ev.i_012_amps.v1) > 1e-4 * dz.transformers.ct_ratio()) {
-                const Complex v1_ref = ev.v_012_kv.v1 * phasor_deg(1.0, -dz.line_angle_deg);
+                const Complex v1_ref = with_memory(ev.v_012_kv.v1, v_pre_kv_ln.to_012().v1) * phasor_deg(1.0, -dz.line_angle_deg);
                 const Real t_32 = (ev.i_012_amps.v1 * std::conj(v1_ref)).real();
                 dir_32_ok = (dz.direction == DirectionMode::Forward) ? (t_32 >= 0.0) : (t_32 < 0.0);
             }
@@ -680,22 +728,26 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
         // Determine pilot transmit assertions (Permissive TX from Zone 2 / Forward 67N, Blocking TX from Reverse Z3/67R)
         for (const auto& op : ev.element_ops) {
             if (!op.picked_up) continue;
+            const std::string called = rg.short_name(op.element_id);
+            const Looks way = looks(rg, op.element_id);
+            if (way == Looks::Reverse && rg.pilot_scheme.scheme_type != PilotSchemeType::DCB) continue;
+            if (way == Looks::Forward && rg.pilot_scheme.scheme_type == PilotSchemeType::DCB) continue;
             if (rg.pilot_scheme.scheme_type == PilotSchemeType::PUTT) {
-                if (op.element_id.find("Z1") != std::string::npos) {
+                if (called.find("Z1") != std::string::npos) {
                     ev.asserts_permissive_tx = true;
                 }
             } else if (rg.pilot_scheme.scheme_type == PilotSchemeType::POTT ||
                        rg.pilot_scheme.scheme_type == PilotSchemeType::DCUB) {
-                if (op.element_id.find("Z2") != std::string::npos ||
-                    op.element_id.find("67") != std::string::npos ||
-                    op.element_id.find("Z1") != std::string::npos) {
+                if (called.find("Z2") != std::string::npos ||
+                    called.find("67") != std::string::npos ||
+                    called.find("Z1") != std::string::npos) {
                     ev.asserts_permissive_tx = true;
                 }
             } else if (rg.pilot_scheme.scheme_type == PilotSchemeType::DCB) {
                 // Reverse elements send blocking carrier
-                if (op.element_id.find("R") != std::string::npos ||
-                    op.element_id.find("Z3") != std::string::npos ||
-                    op.element_id.find("Z4") != std::string::npos) {
+                if (way == Looks::Reverse || called.find("R") != std::string::npos ||
+                    called.find("Z3") != std::string::npos ||
+                    called.find("Z4") != std::string::npos) {
                     ev.asserts_blocking_tx = true;
                 }
             }
@@ -710,33 +762,42 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
 
         // 2A. Differential Elements (87L / 87T)
         for (const auto& df : rg.diff_elements) {
-            if (!df.enabled || df.pickup_diff_sec_amps <= 0.0 || !df.transformers.known()) continue; // not entered yet
+            if (!rg.uses(df) || is_neutral(rg.end) || df.pickup_diff_sec_amps <= 0.0 || !df.transformers.known()) continue; // not entered yet
             const Real ct_local = df.transformers.ct_ratio();
             ElementOperation op{};
             op.element_id = df.id;
             op.element_type = "DIFF";
 
-            Complex i_loc = ev.i_abc_amps.a / ct_local;
-            Complex i_rem{0.0, 0.0};
-            if (df.remote_relay_group_id >= 0) {
-                auto it_rem = rg_id_to_idx.find(df.remote_relay_group_id);
-                if (it_rem != rg_id_to_idx.end()) {
-                    // Find phase with largest differential current |I_loc + I_rem|
-                    const auto& rem_ev = evals[it_rem->second];
-                    const auto [loc, rem] = std::pair{ev.i_abc_amps, rem_ev.i_abc_amps};
-                    const Real ct_remote = remote_ct_ratio(relay_groups[it_rem->second], df);
-                    if (ct_remote <= 0.0) continue; // not entered yet
-                    const std::array<std::tuple<Complex, Complex, const char*>, 3> phases{{
-                        {loc.a / ct_local, rem.a / ct_remote, "A"}, {loc.b / ct_local, rem.b / ct_remote, "B"}, {loc.c / ct_local, rem.c / ct_remote, "C"}}};
-                    Real most = -1.0;
-                    for (const auto& [l, r, phase] : phases) {
-                        if (std::abs(l + r) <= most) continue;
-                        most = std::abs(l + r);
-                        i_loc = l;
-                        i_rem = r;
-                        op.active_loop = phase;
-                    }
-                }
+            // Without the currents of the other end there is nothing to compare. Real relays block then as well.
+            const auto it_rem = rg_id_to_idx.find(df.remote_relay_group_id);
+            if (it_rem == rg_id_to_idx.end() || !relay_groups[it_rem->second].in_service) continue;
+            const auto& remote = relay_groups[it_rem->second];
+            if (remote.branch != rg.branch || remote.end == rg.end || is_neutral(remote.end)) continue;
+            Real ct_remote = remote_ct_ratio(remote, df);
+            if (ct_remote <= 0.0) continue; // not entered yet
+            PhaseABC loc = ev.i_abc_amps, rem = evals[it_rem->second].i_abc_amps;
+            if (rg.branch.kind == Kind::Transformer3W) continue; // the third side is missing
+            if (rg.branch.kind == Kind::Transformer2W) {
+                const auto* x = find_id(net.transformers_2w(), rg.branch.id);
+                const auto here = terminal_of(net, rg), there = terminal_of(net, remote);
+                if (!x || !here || !there) continue;
+                // The primary side leads by the shift. What the far side has is turned and scaled to look like this side.
+                const Real lead = (fault_result.phase_shifts_included ? NetworkModel::xfmr2w_shift_deg(*x) : 0.0) * (rg.end == End::First ? 1.0 : -1.0);
+                loc = compensated(loc, 0.0, 1.0);
+                rem = compensated(rem, lead, net.bus_by_id(there->bus).base_kv / net.bus_by_id(here->bus).base_kv);
+                ct_remote = ct_local; // a relay's tap settings make up for the voltages and the CT ratios together
+            }
+            // The phase with the largest differential current decides
+            Complex i_loc{}, i_rem{};
+            const std::array<std::tuple<Complex, Complex, const char*>, 3> phases{{
+                {loc.a / ct_local, rem.a / ct_remote, "A"}, {loc.b / ct_local, rem.b / ct_remote, "B"}, {loc.c / ct_local, rem.c / ct_remote, "C"}}};
+            Real most = -1.0;
+            for (const auto& [l, r, phase] : phases) {
+                if (std::abs(l + r) <= most) continue;
+                most = std::abs(l + r);
+                i_loc = l;
+                i_rem = r;
+                op.active_loop = phase;
             }
 
             const Real i_diff = std::abs(i_loc + i_rem);
@@ -754,7 +815,7 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
                         const Complex ratio = i_rem / i_loc;
                         const Real r_mag = std::abs(ratio);
                         const Real r_ang = std::abs(angle_deg(ratio)); // 180 deg = external through fault
-                        const Real half_sector = (360.0 - df.alpha_restraint_angle_deg) * 0.5;
+                        const Real half_sector = df.alpha_restraint_angle_deg * 0.5; // to each side of 180 deg
                         const bool inside_restraint =
                             (r_mag >= (1.0 / df.alpha_restraint_ratio) && r_mag <= df.alpha_restraint_ratio) &&
                             (r_ang >= (180.0 - half_sector));
@@ -792,8 +853,11 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
         }
         // Check if remote terminal breaker of this line is open (for POTT Echo logic!)
         for (const auto& l : net.lines()) {
-            if (!rg.is_transformer && l.id == rg.branch_id) {
-                remote_breaker_open = rg.at_from_terminal ? (!l.breaker_to_closed[0]) : (!l.breaker_from_closed[0]);
+            if (rg.branch == Ref{Kind::Line, l.id}) {
+                remote_breaker_open = rg.end == End::First ? (!l.breaker_to_closed[0]) : (!l.breaker_from_closed[0]);
+                // The fault itself can hold it open, too.
+                remote_breaker_open = remote_breaker_open || (fault_result.spec.target_line_id == l.id &&
+                    fault_result.spec.location_kind == (rg.end == End::First ? shortcircuit::FaultLocationKind::LineEndTo : shortcircuit::FaultLocationKind::LineEndFrom));
                 break;
             }
         }
@@ -804,8 +868,8 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
         if (ps.scheme_type != PilotSchemeType::StepDistanceAndOC) {
             bool local_z2_or_67_picked_up = false;
             for (const auto& op : ev.element_ops) {
-                if (op.picked_up && (op.element_id.find("Z2") != std::string::npos ||
-                                     op.element_id.find("67") != std::string::npos)) {
+                const std::string called = rg.short_name(op.element_id);
+                if (op.picked_up && looks(rg, op.element_id) != Looks::Reverse && (called.find("Z2") != std::string::npos || called.find("67") != std::string::npos)) {
                     local_z2_or_67_picked_up = true;
                     break;
                 }
@@ -874,117 +938,112 @@ SteppedEventReport ProtectionEngine::run_stepped_event(
     int max_steps) {
     SteppedEventReport report{};
     NetworkModel work_net = net;
-    std::vector<RelayGroup> active_relays = relay_groups;
-    shortcircuit::FaultSpec current_spec = fault_spec;
 
     const Real freq = work_net.frequency_hz();
-    Real current_time_sec = 0.0;
+    constexpr Real kTogether = 0.002; // breakers this close to each other open in one step
+    Real now = 0.0;
 
-    for (int step = 0; step < max_steps; ++step) {
-        const auto fault_res = shortcircuit::ShortCircuitSolver::simulate_fault(work_net, current_spec, sc_options);
+    std::vector<TimedRelay> states(relay_groups.size());
+    const auto record = [&](int step, Real at, SteppedEventType type, const RelayGroupEvaluation& ev, const std::string& element, Real amps, std::string text) {
+        report.timeline.push_back(SteppedEventRecord{
+            step, at, at * freq, type, ev.relay_group_id, ev.relay_group_name, element, ev.branch_id, ev.terminal_bus_id, amps, 0.0, std::move(text)});
+    };
+    const auto cleared = [&](int step, Real at, int branch_id, int bus_id, const char* text) {
+        report.fault_isolated = true;
+        report.total_clearing_time_sec = at;
+        report.total_clearing_cycles = at * freq;
+        report.timeline.push_back(SteppedEventRecord{
+            step, at, at * freq, SteppedEventType::FaultCleared, -1, "SYSTEM", "CLEARED", branch_id, bus_id, 0.0, 0.0, text});
+    };
+
+    for (int step = 0; step < max_steps && !report.fault_isolated; ++step) {
+        const auto fault_res = shortcircuit::ShortCircuitSolver::simulate_fault(work_net, fault_spec, sc_options);
         if (!fault_res.success) break;
-
         if (step == 0) {
             report.timeline.push_back(SteppedEventRecord{
                 0, 0.0, 0.0, SteppedEventType::FaultInception, -1, "SYSTEM", "FAULT",
-                current_spec.target_line_id, fault_res.effective_fault_bus_id,
+                fault_spec.target_line_id, fault_res.effective_fault_bus_id,
                 fault_res.max_phase_fault_amps, 0.0,
                 "Fault inception (" + std::to_string(static_cast<int>(fault_res.max_phase_fault_amps)) + " A)"
             });
         }
-
-        // Check if fault current has dropped to ~0 (fault isolated!)
         if (fault_res.max_phase_fault_amps < 1.0) {
-            report.fault_isolated = true;
-            report.total_clearing_time_sec = current_time_sec;
-            report.total_clearing_cycles = current_time_sec * freq;
-            report.timeline.push_back(SteppedEventRecord{
-                step, current_time_sec, current_time_sec * freq, SteppedEventType::FaultCleared,
-                -1, "SYSTEM", "CLEARED", current_spec.target_line_id, fault_res.effective_fault_bus_id,
-                0.0, 0.0, "Fault completely isolated from all sources"
-            });
+            cleared(step, now, fault_spec.target_line_id, fault_res.effective_fault_bus_id, "Fault completely isolated from all sources");
             break;
         }
 
-        auto evals = evaluate_relays(work_net, active_relays, fault_res);
-        report.snapshots.push_back(SteppedEventStepSnapshot{step, current_time_sec, fault_res, evals});
+        const auto evals = evaluate_relays(work_net, relay_groups, fault_res);
+        report.snapshots.push_back(SteppedEventStepSnapshot{step, now, fault_res, evals});
         report.total_steps = step + 1;
 
-        // Find the earliest breaker clearing event among all active relays that haven't tripped yet
-        Real earliest_clear_dt = 1e9;
-        for (const auto& ev : evals) {
-            if (ev.will_trip && ev.fastest_breaker_clear_time_sec < earliest_clear_dt) {
-                earliest_clear_dt = ev.fastest_breaker_clear_time_sec;
-            }
-        }
-
-        if (earliest_clear_dt >= 1e8) {
-            // No remaining relays will trip
-            break;
-        }
-
-        // Trip all relays that assert a trip command before the earliest breaker finishes parting its contacts
-        bool any_breaker_opened = false;
-        Real step_max_clear_dt = earliest_clear_dt;
-        for (std::size_t idx = 0; idx < evals.size(); ++idx) {
-            const auto& ev = evals[idx];
-            if (!ev.will_trip) continue;
-            if (ev.fastest_relay_time_sec <= earliest_clear_dt + 0.002) {
-                step_max_clear_dt = std::max(step_max_clear_dt, ev.fastest_breaker_clear_time_sec);
-                const Real t_trip = current_time_sec + ev.fastest_relay_time_sec;
-                const Real t_open = current_time_sec + ev.fastest_breaker_clear_time_sec;
-
-                report.timeline.push_back(SteppedEventRecord{
-                    step + 1, t_trip, t_trip * freq, SteppedEventType::RelayTripCommand,
-                    ev.relay_group_id, ev.relay_group_name, ev.fastest_element_id,
-                    ev.branch_id, ev.terminal_bus_id, fault_res.max_phase_fault_amps,
-                    0.0, ev.relay_group_name + " element " + ev.fastest_element_id + " asserted TRIP"
-                });
-
-                report.timeline.push_back(SteppedEventRecord{
-                    step + 1, t_open, t_open * freq, SteppedEventType::BreakerOpened,
-                    ev.relay_group_id, ev.relay_group_name, ev.fastest_element_id,
-                    ev.branch_id, ev.terminal_bus_id, fault_res.max_phase_fault_amps,
-                    0.0, "Breaker opened at " + ev.relay_group_name
-                });
-
-                // Open the corresponding branch terminal in work_net and disable this relay group
-                active_relays[idx].in_service = false;
-                const bool from_side = active_relays[idx].at_from_terminal;
-                const int br_id = active_relays[idx].branch_id;
-
-                for (auto& line : work_net.lines_mut()) {
-                    if (line.id == br_id) {
-                        if (from_side) line.breaker_from_closed = {false, false, false};
-                        else           line.breaker_to_closed   = {false, false, false};
-
-                        if ((current_spec.location_kind == shortcircuit::FaultLocationKind::SlidingLine ||
-                             current_spec.location_kind == shortcircuit::FaultLocationKind::LineEndFrom ||
-                             current_spec.location_kind == shortcircuit::FaultLocationKind::LineEndTo) &&
-                            current_spec.target_line_id == br_id) {
-                            if (!line.breaker_from_closed[0] && !line.breaker_to_closed[0]) {
-                                // Both ends of the faulted line are now open => Fault is cleared!
-                                report.fault_isolated = true;
-                                report.total_clearing_time_sec = current_time_sec + step_max_clear_dt;
-                                report.total_clearing_cycles = report.total_clearing_time_sec * freq;
-                                report.timeline.push_back(SteppedEventRecord{
-                                    step + 1, report.total_clearing_time_sec, report.total_clearing_cycles, SteppedEventType::FaultCleared,
-                                    -1, "SYSTEM", "CLEARED", br_id, fault_res.effective_fault_bus_id,
-                                    0.0, 0.0, "Both line terminals opened — fault isolated"
-                                });
-                            }
-                        }
-                    }
+        // When each relay trips if nothing changes first. An element that was already timing only needs the rest of its time.
+        std::vector<NextTrip> next(evals.size());
+        Real earliest_open = kNever;
+        for (std::size_t i = 0; i < evals.size(); ++i) {
+            auto& state = states[i];
+            if (state.open) continue;
+            if (!state.opens) {
+                std::map<std::string, Real> still;
+                for (const auto& op : evals[i].element_ops) {
+                    if (!op.picked_up || !op.relay_operate_time_sec) continue;
+                    const auto before = state.progress.find(op.element_id);
+                    const Real done = before == state.progress.end() ? 0.0 : before->second;
+                    still[op.element_id] = done; // an element that dropped out starts again
+                    const Real at = now + std::max(0.0, 1.0 - done) * *op.relay_operate_time_sec;
+                    if (at < next[i].trips) next[i] = {at, op.element_id};
                 }
-                any_breaker_opened = true;
+                state.progress = std::move(still);
+            }
+            earliest_open = std::min(earliest_open, state.opens.value_or(next[i].trips + relay_groups[i].breaker_interrupt_time_sec));
+        }
+        if (earliest_open >= 0.5 * kNever) break; // nothing is left that trips
+
+        // Trips up to then stand, also if the fault changes afterward. A tripped breaker opens.
+        for (std::size_t i = 0; i < evals.size(); ++i) {
+            auto& state = states[i];
+            if (state.open || state.opens || next[i].trips > earliest_open) continue;
+            state.opens = next[i].trips + relay_groups[i].breaker_interrupt_time_sec;
+            record(step + 1, next[i].trips, SteppedEventType::RelayTripCommand, evals[i], next[i].element, fault_res.max_phase_fault_amps,
+                   evals[i].relay_group_name + " element " + next[i].element + " asserted TRIP");
+        }
+        Real step_end = earliest_open;
+        for (std::size_t i = 0; i < evals.size(); ++i) {
+            auto& state = states[i];
+            if (state.open || !state.opens || *state.opens > earliest_open + kTogether) continue;
+            state.open = true;
+            step_end = std::max(step_end, *state.opens);
+            record(step + 1, *state.opens, SteppedEventType::BreakerOpened, evals[i], next[i].element, fault_res.max_phase_fault_amps,
+                   "Breaker opened at " + evals[i].relay_group_name);
+
+            // The model has no breakers at the sides of a transformer, so it goes out as a whole.
+            const Ref opened = relay_groups[i].branch;
+            for (auto& x : work_net.transformers_2w_mut()) if (opened == Ref{Kind::Transformer2W, x.id}) x.in_service = false;
+            for (auto& x : work_net.transformers_3w_mut()) if (opened == Ref{Kind::Transformer3W, x.id}) x.in_service = false;
+            for (auto& g : work_net.grounding_banks_mut()) if (opened == Ref{Kind::GroundingBank, g.id}) g.in_service = false;
+            for (auto& line : work_net.lines_mut()) {
+                if (opened != Ref{Kind::Line, line.id}) continue;
+                (relay_groups[i].end == End::First ? line.breaker_from_closed : line.breaker_to_closed) = {false, false, false};
+            }
+        }
+        if (fault_spec.location_kind != shortcircuit::FaultLocationKind::Bus) {
+            const auto* line = find_id(work_net.lines(), fault_spec.target_line_id);
+            if (line && !line->breaker_from_closed[0] && !line->breaker_to_closed[0]) {
+                cleared(step + 1, step_end, line->id, fault_res.effective_fault_bus_id, "Both line terminals opened — fault isolated");
             }
         }
 
-        current_time_sec += step_max_clear_dt;
-        if (report.fault_isolated || !any_breaker_opened) break;
+        // What each element has done of its time with the currents up to now
+        for (std::size_t i = 0; i < evals.size(); ++i) {
+            for (const auto& op : evals[i].element_ops) {
+                const auto it = states[i].progress.find(op.element_id);
+                if (it != states[i].progress.end() && op.relay_operate_time_sec && *op.relay_operate_time_sec > 0.0) it->second += (step_end - now) / *op.relay_operate_time_sec;
+            }
+        }
+        now = step_end;
     }
+    std::stable_sort(report.timeline.begin(), report.timeline.end(), [](const auto& a, const auto& b) { return a.time_sec < b.time_sec; });
 
     return report;
 }
 
-} // namespace vale::protection
+} // namespace vail::protection

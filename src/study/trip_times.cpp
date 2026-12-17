@@ -1,13 +1,13 @@
-#include <vale/study/trip_times.hpp>
+#include <vail/study/trip_times.hpp>
 
-#include <vale/protection/coordination.hpp>
-#include <vale/protection/stepped_event.hpp>
-#include <vale/study/run.hpp>
-#include <vale/study/trajectory.hpp>
+#include <vail/protection/coordination.hpp>
+#include <vail/protection/stepped_event.hpp>
+#include <vail/study/run.hpp>
+#include <vail/study/trajectory.hpp>
 
 #include <algorithm>
 
-namespace vale::study {
+namespace vail::study {
 
 namespace {
 
@@ -49,8 +49,8 @@ std::vector<PathLine> path_to(const NetworkModel& net, const protection::RelayGr
     if (!relay) return {{line_id, true}};
     std::vector<PathLine> path;
     const auto at = protection::terminal_of(net, *relay);
-    const bool leads_there = at && !relay->is_transformer && relay->branch_id != line_id && (line->bus_from == at->remote_bus || line->bus_to == at->remote_bus);
-    if (leads_there) path.push_back({relay->branch_id, relay->at_from_terminal});
+    const bool leads_there = at && relay->branch.kind == Kind::Line && relay->branch.id != line_id && (line->bus_from == at->remote_bus || line->bus_to == at->remote_bus);
+    if (leads_there) path.push_back({relay->branch.id, relay->end == End::First});
     path.push_back({line_id, counts_from_first_bus(net, *relay, line_id)});
     return path;
 }
@@ -91,7 +91,7 @@ std::vector<LineTimes> times_along(const NetworkModel& net, const std::vector<pr
         fault.where = shortcircuit::FaultLocationKind::SlidingLine;
         fault.line_id = line.line_id;
         const auto* primary = request.check ? find_id(relays, request.check->key.primary_id) : nullptr;
-        const bool judged = primary && !primary->is_transformer && primary->branch_id == line.line_id;
+        const bool judged = primary && primary->branch == Ref{Kind::Line, line.line_id};
         const auto solve_at = [&](const std::vector<Real>& percents) {
             std::vector<Real> from_first = percents;
             if (!line.from_first) for (Real& p : from_first) p = 100.0 - p;
@@ -123,4 +123,4 @@ std::vector<LineTimes> times_along(const NetworkModel& net, const std::vector<pr
     return out;
 }
 
-} // namespace vale::study
+} // namespace vail::study

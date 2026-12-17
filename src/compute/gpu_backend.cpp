@@ -1,4 +1,4 @@
-#include <vale/compute/gpu_backend.hpp>
+#include <vail/compute/gpu_backend.hpp>
 
 #include <algorithm>
 #include <cstring>
@@ -10,7 +10,7 @@
 #include <dlfcn.h>
 #endif
 
-namespace vale::compute {
+namespace vail::compute {
 
 namespace {
 
@@ -40,32 +40,32 @@ constexpr cl_mem_flags CL_MEM_WRITE_ONLY = (1ULL << 1);
 constexpr cl_mem_flags CL_MEM_COPY_HOST_PTR = (1ULL << 5);
 
 #if defined(_WIN32)
-#define VALE_CL_API __stdcall
+#define VAIL_CL_API __stdcall
 #else
-#define VALE_CL_API
+#define VAIL_CL_API
 #endif
 
-using PFN_clGetPlatformIDs = cl_int(VALE_CL_API*)(cl_uint, cl_platform_id*, cl_uint*);
-using PFN_clGetDeviceIDs = cl_int(VALE_CL_API*)(cl_platform_id, cl_device_type, cl_uint, cl_device_id*, cl_uint*);
-using PFN_clGetDeviceInfo = cl_int(VALE_CL_API*)(cl_device_id, cl_uint, std::size_t, void*, std::size_t*);
-using PFN_clCreateContext = cl_context(VALE_CL_API*)(const void*, cl_uint, const cl_device_id*, void*, void*, cl_int*);
-using PFN_clCreateCommandQueue = cl_command_queue(VALE_CL_API*)(cl_context, cl_device_id, cl_ulong, cl_int*);
-using PFN_clCreateProgramWithSource = cl_program(VALE_CL_API*)(cl_context, cl_uint, const char**, const std::size_t*, cl_int*);
-using PFN_clBuildProgram = cl_int(VALE_CL_API*)(cl_program, cl_uint, const cl_device_id*, const char*, void*, void*);
-using PFN_clCreateKernel = cl_kernel(VALE_CL_API*)(cl_program, const char*, cl_int*);
-using PFN_clCreateBuffer = cl_mem(VALE_CL_API*)(cl_context, cl_mem_flags, std::size_t, void*, cl_int*);
-using PFN_clSetKernelArg = cl_int(VALE_CL_API*)(cl_kernel, cl_uint, std::size_t, const void*);
-using PFN_clEnqueueNDRangeKernel = cl_int(VALE_CL_API*)(
+using PFN_clGetPlatformIDs = cl_int(VAIL_CL_API*)(cl_uint, cl_platform_id*, cl_uint*);
+using PFN_clGetDeviceIDs = cl_int(VAIL_CL_API*)(cl_platform_id, cl_device_type, cl_uint, cl_device_id*, cl_uint*);
+using PFN_clGetDeviceInfo = cl_int(VAIL_CL_API*)(cl_device_id, cl_uint, std::size_t, void*, std::size_t*);
+using PFN_clCreateContext = cl_context(VAIL_CL_API*)(const void*, cl_uint, const cl_device_id*, void*, void*, cl_int*);
+using PFN_clCreateCommandQueue = cl_command_queue(VAIL_CL_API*)(cl_context, cl_device_id, cl_ulong, cl_int*);
+using PFN_clCreateProgramWithSource = cl_program(VAIL_CL_API*)(cl_context, cl_uint, const char**, const std::size_t*, cl_int*);
+using PFN_clBuildProgram = cl_int(VAIL_CL_API*)(cl_program, cl_uint, const cl_device_id*, const char*, void*, void*);
+using PFN_clCreateKernel = cl_kernel(VAIL_CL_API*)(cl_program, const char*, cl_int*);
+using PFN_clCreateBuffer = cl_mem(VAIL_CL_API*)(cl_context, cl_mem_flags, std::size_t, void*, cl_int*);
+using PFN_clSetKernelArg = cl_int(VAIL_CL_API*)(cl_kernel, cl_uint, std::size_t, const void*);
+using PFN_clEnqueueNDRangeKernel = cl_int(VAIL_CL_API*)(
     cl_command_queue, cl_kernel, cl_uint, const std::size_t*, const std::size_t*, const std::size_t*,
     cl_uint, const void*, void*);
-using PFN_clEnqueueReadBuffer = cl_int(VALE_CL_API*)(
+using PFN_clEnqueueReadBuffer = cl_int(VAIL_CL_API*)(
     cl_command_queue, cl_mem, cl_uint, std::size_t, std::size_t, void*, cl_uint, const void*, void*);
-using PFN_clFinish = cl_int(VALE_CL_API*)(cl_command_queue);
-using PFN_clReleaseMemObject = cl_int(VALE_CL_API*)(cl_mem);
-using PFN_clReleaseKernel = cl_int(VALE_CL_API*)(cl_kernel);
-using PFN_clReleaseProgram = cl_int(VALE_CL_API*)(cl_program);
-using PFN_clReleaseCommandQueue = cl_int(VALE_CL_API*)(cl_command_queue);
-using PFN_clReleaseContext = cl_int(VALE_CL_API*)(cl_context);
+using PFN_clFinish = cl_int(VAIL_CL_API*)(cl_command_queue);
+using PFN_clReleaseMemObject = cl_int(VAIL_CL_API*)(cl_mem);
+using PFN_clReleaseKernel = cl_int(VAIL_CL_API*)(cl_kernel);
+using PFN_clReleaseProgram = cl_int(VAIL_CL_API*)(cl_program);
+using PFN_clReleaseCommandQueue = cl_int(VAIL_CL_API*)(cl_command_queue);
+using PFN_clReleaseContext = cl_int(VAIL_CL_API*)(cl_context);
 
 // Host-side single-task solver (shared by CPU multi-threaded worker and verified against GPU kernel)
 BatchedFaultOutput solve_single_fault_cpu(const BatchedFaultTask& t) noexcept {
@@ -310,7 +310,7 @@ struct GpuComputeBackend::Impl {
 
     Impl() {
         info.compute_units = std::max(1u, std::thread::hardware_concurrency());
-#if defined(VALE_ENABLE_GPU)
+#if defined(VAIL_ENABLE_GPU)
         init_opencl();
 #endif
     }
@@ -645,4 +645,4 @@ std::vector<Complex> GpuComputeBackend::compute_batched_post_fault_v1(
     return v1_post;
 }
 
-} // namespace vale::compute
+} // namespace vail::compute

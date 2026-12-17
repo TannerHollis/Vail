@@ -12,7 +12,7 @@
 #include <optional>
 #include <vector>
 
-namespace vale::app {
+namespace vail::app {
 
 /// A Python installation that scripts can run in.
 struct PythonInstall {
@@ -21,7 +21,7 @@ struct PythonInstall {
 };
 
 /// Runs scripts in a Python process of their own, and passes their requests to the window.
-/// The other end, and the format of the messages, is python/vale/_host.py.
+/// The other end, and the format of the messages, is python/vail/_host.py.
 class ScriptHost : public QObject {
     Q_OBJECT
 
@@ -40,7 +40,7 @@ public:
     /// The one the user chose, or else the best one. Empty if there is none.
     [[nodiscard]] static QString python();
     static void choose(const QString& path);
-    /// The folder that holds the vale package.
+    /// The folder that holds the vail package.
     [[nodiscard]] static QString package_folder();
 
     /// Run a whole script in a fresh process. `path` is empty for one that was never saved.
@@ -57,7 +57,7 @@ signals:
     void started();
     void output(const QString& text, bool error);
     /// `line` is where in the script an error happened, or 0.
-    void finished(vale::app::ScriptHost::Status status, int line);
+    void finished(vail::app::ScriptHost::Status status, int line);
 
 private:
     void begin(QJsonObject request);
@@ -81,4 +81,4 @@ private:
     int python_revision_{-1}; // which version of the study the process has
 };
 
-} // namespace vale::app
+} // namespace vail::app

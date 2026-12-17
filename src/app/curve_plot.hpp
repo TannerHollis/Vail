@@ -2,8 +2,8 @@
 
 #include "theme.hpp"
 
-#include <vale/core/equipment_ref.hpp>
-#include <vale/protection/damage.hpp>
+#include <vail/core/equipment_ref.hpp>
+#include <vail/protection/damage.hpp>
 
 #include <QWidget>
 
@@ -12,11 +12,11 @@
 #include <optional>
 #include <vector>
 
-namespace vale::app {
+namespace vail::app {
 
 /// A relay, or one of its elements by name.
 struct RelayRef {
-    enum class Part { Relay, Overcurrent, Zone };
+    enum class Part { Relay, Overcurrent, Zone, Device }; // Relay is the whole breaker, and Device one of the relays at it
     int relay{0};
     Part part{Part::Relay};
     std::string element;
@@ -84,9 +84,9 @@ public:
     [[nodiscard]] QSize minimumSizeHint() const override { return {240, 220}; }
 
 signals:
-    void chosen(const vale::app::RelayRef& ref);
-    void opened(const vale::app::RelayRef& ref); // with a double-click
-    void edited(const vale::app::RelayRef& ref, const vale::protection::OvercurrentElement& element, const QString& what);
+    void chosen(const vail::app::RelayRef& ref);
+    void opened(const vail::app::RelayRef& ref); // with a double-click
+    void edited(const vail::app::RelayRef& ref, const vail::protection::OvercurrentElement& element, const QString& what);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -139,4 +139,4 @@ private:
     std::optional<QPointF> pointer_;
 };
 
-} // namespace vale::app
+} // namespace vail::app

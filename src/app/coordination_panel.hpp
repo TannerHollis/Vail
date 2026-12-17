@@ -4,9 +4,9 @@
 #include "relay_view.hpp"
 #include "time_plot.hpp"
 
-#include <vale/study/pairs.hpp>
-#include <vale/study/trajectory.hpp>
-#include <vale/study/trip_times.hpp>
+#include <vail/study/pairs.hpp>
+#include <vail/study/trajectory.hpp>
+#include <vail/study/trip_times.hpp>
 
 #include <map>
 #include <set>
@@ -19,7 +19,7 @@ class QTabBar;
 class QTableWidget;
 class QToolButton;
 
-namespace vale::app {
+namespace vail::app {
 
 /// What a curve is called in lists.
 [[nodiscard]] QString curve_name(protection::TCCCurveType type);
@@ -59,12 +59,12 @@ public:
     void rename(const RelayRef& from, const RelayRef& to);
 
 signals:
-    void edited(const QString& what, const std::vector<vale::protection::RelayGroup>& relays);
+    void edited(const QString& what, const std::vector<vail::protection::RelayGroup>& relays);
     /// The user selected an element on a chart, or wants to see its settings.
-    void chosen(const vale::app::RelayRef& ref);
-    void settings_wanted(const vale::app::RelayRef& ref);
+    void chosen(const vail::app::RelayRef& ref);
+    void settings_wanted(const vail::app::RelayRef& ref);
     /// The user wants to enter what the damage curve of this branch needs.
-    void damage_data_wanted(vale::edit::Ref branch);
+    void damage_data_wanted(vail::edit::Ref branch);
 
 private:
     struct Check {
@@ -151,4 +151,4 @@ private:
     QToolButton* save_;
 };
 
-} // namespace vale::app
+} // namespace vail::app

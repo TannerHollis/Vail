@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 210" width="660" font-family="Segoe UI, sans-serif">
+<text x="80" y="18.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">Positive sequence</text>
+<circle cx="80" cy="108" r="62" fill="none" fill-opacity="1" stroke="#dadce0" stroke-width="1"/>
+<path d="M80 108 L80 59.64" fill="none" stroke="#d93025" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M80 56 L83.26 63.3 L76.74 63.3 Z" fill="#d93025"/>
+<text x="80" y="48.85" font-size="11" fill="#d93025" text-anchor="middle" font-weight="600">a</text>
+<path d="M80 108 L121.88 132.18" fill="none" stroke="#1a73e8" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M125.03 134 L117.08 133.17 L120.34 127.52 Z" fill="#1a73e8"/>
+<text x="134.56" y="143.35" font-size="11" fill="#1a73e8" text-anchor="middle" font-weight="600">b</text>
+<path d="M80 108 L38.12 132.18" fill="none" stroke="#188038" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M34.97 134 L39.66 127.52 L42.92 133.17 Z" fill="#188038"/>
+<text x="25.44" y="143.35" font-size="11" fill="#188038" text-anchor="middle" font-weight="600">c</text>
+<text x="80" y="191.85" font-size="11" fill="#5f6368" text-anchor="middle">turns a, b, c</text>
+<text x="245" y="18.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">Negative sequence</text>
+<circle cx="245" cy="108" r="62" fill="none" fill-opacity="1" stroke="#dadce0" stroke-width="1"/>
+<path d="M245 108 L245 59.64" fill="none" stroke="#d93025" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M245 56 L248.26 63.3 L241.74 63.3 Z" fill="#d93025"/>
+<text x="245" y="48.85" font-size="11" fill="#d93025" text-anchor="middle" font-weight="600">a</text>
+<path d="M245 108 L203.12 132.18" fill="none" stroke="#1a73e8" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M199.97 134 L204.66 127.52 L207.92 133.17 Z" fill="#1a73e8"/>
+<text x="190.44" y="143.35" font-size="11" fill="#1a73e8" text-anchor="middle" font-weight="600">b</text>
+<path d="M245 108 L286.88 132.18" fill="none" stroke="#188038" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M290.03 134 L282.08 133.17 L285.34 127.52 Z" fill="#188038"/>
+<text x="299.56" y="143.35" font-size="11" fill="#188038" text-anchor="middle" font-weight="600">c</text>
+<text x="245" y="191.85" font-size="11" fill="#5f6368" text-anchor="middle">turns a, c, b</text>
+<text x="410" y="18.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">Zero sequence</text>
+<circle cx="410" cy="108" r="62" fill="none" fill-opacity="1" stroke="#dadce0" stroke-width="1"/>
+<path d="M410 99 L457 99" fill="none" stroke="#d93025" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M462 99 L454.7 102.26 L454.7 95.74 Z" fill="#d93025"/>
+<text x="470" y="102.5" font-size="10" fill="#d93025" text-anchor="middle" font-weight="600">a</text>
+<path d="M410 108 L457 108" fill="none" stroke="#1a73e8" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M462 108 L454.7 111.26 L454.7 104.74 Z" fill="#1a73e8"/>
+<text x="470" y="111.5" font-size="10" fill="#1a73e8" text-anchor="middle" font-weight="600">b</text>
+<path d="M410 117 L457 117" fill="none" stroke="#188038" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M462 117 L454.7 120.26 L454.7 113.74 Z" fill="#188038"/>
+<text x="470" y="120.5" font-size="10" fill="#188038" text-anchor="middle" font-weight="600">c</text>
+<text x="410" y="191.85" font-size="11" fill="#5f6368" text-anchor="middle">all together</text>
+<text x="162" y="115.7" font-size="22" fill="#5f6368" text-anchor="middle">+</text>
+<text x="327" y="115.7" font-size="22" fill="#5f6368" text-anchor="middle">+</text>
+<text x="492" y="115.7" font-size="22" fill="#5f6368" text-anchor="middle">=</text>
+<text x="575" y="18.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">Any three phasors</text>
+<circle cx="575" cy="108" r="62" fill="none" fill-opacity="1" stroke="#dadce0" stroke-width="1"/>
+<path d="M575 108 L582.46 55.43" fill="none" stroke="#d93025" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M583.02 51.47 L585.22 59.16 L578.76 58.25 Z" fill="#d93025"/>
+<text x="584.56" y="44.43" font-size="11" fill="#d93025" text-anchor="middle" font-weight="600">a</text>
+<path d="M575 108 L617.5 135.88" fill="none" stroke="#1a73e8" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M620.7 137.98 L612.8 136.7 L616.38 131.25 Z" fill="#1a73e8"/>
+<text x="629.9" y="147.87" font-size="11" fill="#1a73e8" text-anchor="middle" font-weight="600">b</text>
+<path d="M575 108 L571.81 112.91" fill="none" stroke="#188038" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M571.57 113.28 L572.81 105.38 L578.28 108.93 Z" fill="#188038"/>
+<text x="565.58" y="126.36" font-size="11" fill="#188038" text-anchor="middle" font-weight="600">c</text>
+<text x="575" y="191.85" font-size="11" fill="#5f6368" text-anchor="middle">for example, fault currents</text>
+</svg>

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" width="640" font-family="Segoe UI, sans-serif">
+<rect x="60" y="20" width="540" height="245" fill="#fff" stroke="#dadce0"/>
+<path d="M60 20 L60 265" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="60" y="279.5" font-size="10" fill="#5f6368" text-anchor="middle">0</text>
+<path d="M195 20 L195 265" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="195" y="279.5" font-size="10" fill="#5f6368" text-anchor="middle">5</text>
+<path d="M330 20 L330 265" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="330" y="279.5" font-size="10" fill="#5f6368" text-anchor="middle">10</text>
+<path d="M465 20 L465 265" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="465" y="279.5" font-size="10" fill="#5f6368" text-anchor="middle">15</text>
+<path d="M600 20 L600 265" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="600" y="279.5" font-size="10" fill="#5f6368" text-anchor="middle">20</text>
+<path d="M60 265 L600 265" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="268.5" font-size="10" fill="#5f6368" text-anchor="end">0</text>
+<path d="M60 188.44 L600 188.44" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="191.94" font-size="10" fill="#5f6368" text-anchor="end">10</text>
+<path d="M60 111.88 L600 111.88" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="115.38" font-size="10" fill="#5f6368" text-anchor="end">20</text>
+<path d="M60 35.31 L600 35.31" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="38.81" font-size="10" fill="#5f6368" text-anchor="end">30</text>
+<text x="330" y="296.85" font-size="11" fill="#5f6368" text-anchor="middle">Place of the fault on line 1, percent from SUBA</text>
+<text x="24" y="146.35" font-size="11" fill="#5f6368" text-anchor="middle" transform="rotate(-90 24 142.5)">Ohms at RG4</text>
+<path d="M73.5 145.48 L87 143.46 L100.5 141.42 L114 139.35 L127.5 137.25 L141 135.12 L154.5 132.97 L168 130.78 L181.5 128.56 L195 126.31 L208.5 124.03 L222 121.71 L235.5 119.36 L249 116.97 L262.5 114.55 L276 112.08 L289.5 109.57 L303 107.03 L316.5 104.43 L330 101.79 L343.5 99.11 L357 96.38 L370.5 93.59 L384 90.76 L397.5 87.86 L411 84.91 L424.5 81.91 L438 78.84 L451.5 75.7 L465 72.5 L478.5 69.24 L492 65.89 L505.5 62.47 L519 58.98 L532.5 55.4 L546 51.73 L559.5 47.97 L573 44.12 L586.5 40.17 L600 36.12" fill="none" stroke="#1a73e8" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M60 117.57 L600 117.57" fill="none" stroke="#d93025" stroke-width="1.6" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<path d="M60 147.05 L600 123.46" fill="none" stroke="#5f6368" stroke-width="1.6" stroke-linejoin="round" stroke-dasharray="3 3"/>
+<text x="589.2" y="111.42" font-size="11" fill="#d93025" text-anchor="end">zone 2 reach, 19.26 ohms</text>
+<text x="589.2" y="156.69" font-size="11" fill="#5f6368" text-anchor="end">line impedance alone</text>
+<text x="403" y="71.1" font-size="11" fill="#1a73e8" text-anchor="end">what RG4 measures</text>
+<circle cx="246.3" cy="117.57" r="4" fill="#d93025"/>
+</svg>

@@ -2,8 +2,8 @@
 
 #include "form_kit.hpp"
 
-#include <vale/core/units.hpp>
-#include <vale/edit/diagram.hpp>
+#include <vail/core/units.hpp>
+#include <vail/edit/diagram.hpp>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -25,7 +25,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace vale::app {
+namespace vail::app {
 
 namespace {
 
@@ -116,6 +116,7 @@ EquipmentDialog::EquipmentDialog(Study& draft, Ref& ref, bool is_new, QWidget* p
         case Kind::Inverter: build_inverter(by_id(net.ibrs_mut(), ref.id)); break;
         case Kind::Load: build_load(by_id(net.loads_mut(), ref.id)); break;
         case Kind::Shunt: build_shunt(by_id(net.shunts_mut(), ref.id)); break;
+        case Kind::GroundingBank: build_grounding_bank(by_id(net.grounding_banks_mut(), ref.id)); break;
     }
     tabs_->setObjectName("sheet");
     tabs_->setAttribute(Qt::WA_StyledBackground);
@@ -254,11 +255,12 @@ void EquipmentDialog::in_service(bool& target) {
     store_.push_back([this, &target] { target = in_service_->isChecked(); });
 }
 
-void EquipmentDialog::note(QFormLayout* form, const QString& text) {
+QLabel* EquipmentDialog::note(QFormLayout* form, const QString& text) {
     auto* l = new QLabel(text);
     l->setProperty("role", "muted");
     l->setWordWrap(true);
     form->addRow(l);
+    return l;
 }
 
 QLineEdit* EquipmentDialog::text(QFormLayout* form, const QString& label, std::string& target) {
@@ -277,20 +279,12 @@ QCheckBox* EquipmentDialog::check(QFormLayout* form, const QString& label, bool&
     return box;
 }
 
-std::vector<QCheckBox*> EquipmentDialog::poles(QFormLayout* form, const QString& label, std::array<bool, 3>& closed) {
-    auto* row = new QHBoxLayout;
-    row->setSpacing(18);
-    std::vector<QCheckBox*> boxes;
-    for (std::size_t i = 0; i < 3; ++i) {
-        auto* box = new QCheckBox(QString(QChar('A' + static_cast<int>(i))));
-        box->setChecked(closed[i]);
-        row->addWidget(box);
-        boxes.push_back(box);
-        store_.push_back([box, &closed, i] { closed[i] = box->isChecked(); });
-    }
-    row->addStretch();
-    form->addRow(form_label(label, kLabels), row);
-    return boxes;
+QCheckBox* EquipmentDialog::breaker(QFormLayout* form, const QString& label, std::array<bool, 3>& closed) {
+    auto* box = new QCheckBox(tr("Closed"));
+    box->setChecked(closed[0] && closed[1] && closed[2]);
+    form->addRow(form_label(label, kLabels), box);
+    store_.push_back([box, &closed] { closed.fill(box->isChecked()); });
+    return box;
 }
 
 QComboBox* EquipmentDialog::connection(QFormLayout* form, const QString& label, WindingConnection& target) {
@@ -453,18 +447,17 @@ void EquipmentDialog::build_line(TransmissionLine& line) {
         if (line.max_load_angle_deg < 0.0 || line.max_load_angle_deg > 89.0) return tr("The angle of the maximum load must be between 0 and 89 degrees.");
         return line.max_load_v_pu > 0.0 ? QString() : tr("The voltage at the maximum load must be above 0.");
     });
-    form_section(f, tr("Closed breaker poles"));
+    form_section(f, tr("Breakers"));
     const EquipmentSketch::End from = end_at(line.bus_from);
     const EquipmentSketch::End to = end_at(line.bus_to);
-    const auto from_poles = poles(f, tr("At %1").arg(from.bus), line.breaker_from_closed);
-    const auto to_poles = poles(f, tr("At %1").arg(to.bus), line.breaker_to_closed);
+    auto* from_closed = breaker(f, tr("At %1").arg(from.bus), line.breaker_from_closed);
+    auto* to_closed = breaker(f, tr("At %1").arg(to.bus), line.breaker_to_closed);
     describe_ = [=, &length](EquipmentSketch::Contents& c) {
-        const auto open = [](const std::vector<QCheckBox*>& boxes) { return std::any_of(boxes.begin(), boxes.end(), [](const QCheckBox* b) { return !b->isChecked(); }); };
         c.name = name->text();
         if (length.value() > 0.0) c.note = quantity(length, tr("miles"));
         c.ends = {from, to};
-        c.ends[0].breaker_open = open(from_poles);
-        c.ends[1].breaker_open = open(to_poles);
+        c.ends[0].breaker_open = !from_closed->isChecked();
+        c.ends[1].breaker_open = !to_closed->isChecked();
     };
 
     auto* z = add_tab(tr("Impedance"));
@@ -578,6 +571,17 @@ void EquipmentDialog::build_transformer2(Transformer2W& x) {
     form_section(z, tr("Neutral to ground"));
     impedance(z, tr("Primary"), x.rg_primary_pu, x.xg_primary_pu, k, tr("Primary neutral"));
     impedance(z, tr("Secondary"), x.rg_secondary_pu, x.xg_secondary_pu, k, tr("Secondary neutral"));
+    const std::size_t other = fields_.size() - 2;
+    auto* one = note(z, tr("The windings of an autotransformer share one neutral. Enter it for the primary."));
+    const auto share = [this, &x, primary, secondary, one, other] {
+        const bool both = primary->currentText() == secondary->currentText() && primary->currentData().toInt() == static_cast<int>(WindingConnection::Auto);
+        one->setVisible(both);
+        // What an older file has there still counts if the primary's is empty.
+        const bool used = x.rg_secondary_pu != 0.0 || x.xg_secondary_pu != 0.0;
+        for (const std::size_t i : {other, other + 1}) fields_[i]->edit()->setEnabled(!both || used);
+    };
+    for (auto* c : {primary, secondary}) connect(c, &QComboBox::currentIndexChanged, this, share);
+    share();
     form_section(z, tr("Buried delta tertiary"));
     auto* tertiary = check(z, tr("Has one"), x.has_buried_tertiary_delta);
     impedance(z, tr("Zero sequence"), x.r0_tertiary_pu, x.x0_tertiary_pu, k, tr("Tertiary zero sequence"));
@@ -604,6 +608,7 @@ void EquipmentDialog::build_transformer2(Transformer2W& x) {
     number(t, tr("Primary tap"), x.tap_primary_pu, "pu");
     number(t, tr("Secondary tap"), x.tap_secondary_pu, "pu");
     number(t, tr("Extra phase shift"), x.phase_shift_deg, tr("°, primary leads"));
+    note(t, tr("Added to the shift that the winding connections cause."));
     form_section(t, tr("Under load"));
     auto* automatic = check(t, tr("Adjusts its tap automatically"), x.ultc_enabled);
     std::vector<int> all;
@@ -704,6 +709,7 @@ void EquipmentDialog::build_transformer3(Transformer3W& x) {
     neutral(tr("Primary"), x.zg_primary_pu);
     neutral(tr("Secondary"), x.zg_secondary_pu);
     neutral(tr("Tertiary"), x.zg_tertiary_pu);
+    note(g, tr("The windings of an autotransformer share one neutral. Enter it for the primary."));
 
     checks_.push_back([&x]() -> QString {
         if (x.tap_primary_pu <= 0.0 || x.tap_secondary_pu <= 0.0 || x.tap_tertiary_pu <= 0.0) {
@@ -847,6 +853,30 @@ void EquipmentDialog::build_shunt(Shunt& s) {
     };
 }
 
+void EquipmentDialog::build_grounding_bank(GroundingBank& g) {
+    setWindowTitle(is_new_ ? tr("Add Grounding Bank") : tr("Grounding Bank"));
+    auto* f = add_tab(tr("General"));
+    in_service(g.in_service);
+    auto* name = text(f, tr("Name"), g.name);
+    const Real kv = draft_.network.bus_by_id(g.bus_id).base_kv;
+    const Real per_ohm = kv > 0.0 ? draft_.network.base_mva() / (kv * kv) : 1.0;
+    form_section(f, tr("Zero sequence, ohms per phase"));
+    columns(f, {"R", "X"});
+    impedance(f, tr("Bank"), g.r0_pu, g.x0_pu, per_ohm);
+    form_section(f, tr("Neutral to ground, ohms"));
+    impedance(f, tr("Neutral"), g.rn_pu, g.xn_pu, per_ohm);
+    note(f, tr("A zigzag or other grounding transformer. It gives ground fault current a way back, and carries nothing else."));
+    describe_ = [=, this, &g](EquipmentSketch::Contents& c) {
+        c.name = name->text();
+        c.note = tr("Grounding bank");
+        c.ends = {end_at(g.bus_id)};
+    };
+    checks_.push_back([&g]() -> QString {
+        if (g.x0_pu == 0.0) return tr("Enter the zero-sequence reactance. Ground faults depend on it.");
+        return {};
+    });
+}
+
 // ---------------------------------------------------------------------------
 
 StudyDialog::StudyDialog(Real base_mva, Real frequency_hz, QWidget* parent)
@@ -886,4 +916,4 @@ void StudyDialog::accept() {
     QDialog::accept();
 }
 
-} // namespace vale::app
+} // namespace vail::app

@@ -1,13 +1,13 @@
-#include <vale/study/run.hpp>
+#include <vail/study/run.hpp>
 
-#include <vale/core/parallel.hpp>
+#include <vail/core/parallel.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <type_traits>
 
-namespace vale::study {
+namespace vail::study {
 
 using shortcircuit::FaultType;
 
@@ -34,6 +34,7 @@ void with_equipment(Net& net, Ref ref, F f) {
             case Kind::Inverter: in(net.ibrs()); break;
             case Kind::Load: in(net.loads()); break;
             case Kind::Shunt: in(net.shunts()); break;
+            case Kind::GroundingBank: in(net.grounding_banks()); break;
         }
     } else {
         switch (ref.kind) {
@@ -45,6 +46,7 @@ void with_equipment(Net& net, Ref ref, F f) {
             case Kind::Inverter: in(net.ibrs_mut()); break;
             case Kind::Load: in(net.loads_mut()); break;
             case Kind::Shunt: in(net.shunts_mut()); break;
+            case Kind::GroundingBank: in(net.grounding_banks_mut()); break;
         }
     }
 }
@@ -85,6 +87,7 @@ std::vector<Setting::What> settable(Kind kind) {
         case Kind::Transformer2W: return {W::TapPrimary, W::TapSecondary};
         case Kind::Transformer3W: return {W::TapPrimary, W::TapSecondary, W::TapTertiary};
         case Kind::Bus:
+        case Kind::GroundingBank:
         case Kind::Line: break;
     }
     return {};
@@ -105,6 +108,10 @@ bool in_service(const NetworkModel& net, Ref ref) {
     return in;
 }
 
+void set_in_service(NetworkModel& net, Ref ref, bool in) {
+    with_equipment(net, ref, [in](auto& e) { e.in_service = in; });
+}
+
 std::string name_of(const NetworkModel& net, Ref ref) {
     const auto in = [&ref](const auto& items, const char* kind) {
         const auto e = std::find_if(items.begin(), items.end(), [&ref](const auto& i) { return i.id == ref.id; });
@@ -119,6 +126,7 @@ std::string name_of(const NetworkModel& net, Ref ref) {
         case Kind::Inverter: return in(net.ibrs(), "Inverter");
         case Kind::Load: return in(net.loads(), "Load");
         case Kind::Shunt: return in(net.shunts(), "Shunt");
+        case Kind::GroundingBank: return in(net.grounding_banks(), "Grounding bank");
     }
     return {};
 }
@@ -160,8 +168,8 @@ NetworkModel with_conditions(const NetworkModel& net, const Case& conditions) {
     for (auto& g : n.generators_mut()) g.p_mw *= conditions.generation_scale;
     for (auto& i : n.ibrs_mut()) i.p_mw *= conditions.generation_scale;
 
-    for (const Ref& ref : conditions.restored) with_equipment(n, ref, [](auto& e) { e.in_service = true; });
-    for (const Ref& ref : conditions.outages) with_equipment(n, ref, [](auto& e) { e.in_service = false; });
+    for (const Ref& ref : conditions.restored) set_in_service(n, ref, true);
+    for (const Ref& ref : conditions.outages) set_in_service(n, ref, false);
     for (const Setting& s : conditions.settings) {
         with_equipment(n, s.on, [&s](auto& e) {
             if (Real* number = number_in(e, s.what)) *number = s.value;
@@ -298,4 +306,4 @@ FaultCase as_case(const PairCase& of_pair) {
     return c;
 }
 
-} // namespace vale::study
+} // namespace vail::study

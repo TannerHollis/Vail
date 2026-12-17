@@ -7,7 +7,7 @@
 #include <optional>
 #include <vector>
 
-namespace vale::app {
+namespace vail::app {
 
 /// When relays trip, by where the fault is: along one line or several that follow each other.
 class TimePlot : public QWidget {
@@ -83,4 +83,4 @@ private:
     std::optional<QPointF> pointer_;
 };
 
-} // namespace vale::app
+} // namespace vail::app

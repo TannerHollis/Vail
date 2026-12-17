@@ -1,13 +1,13 @@
-#include <vale/study/results.hpp>
+#include <vail/study/results.hpp>
 
-#include <vale/core/parallel.hpp>
+#include <vail/core/parallel.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <set>
 
-namespace vale::study {
+namespace vail::study {
 
 namespace {
 
@@ -185,4 +185,4 @@ std::vector<std::string> differences(const edit::Study& study, const FlowNumbers
     return out;
 }
 
-} // namespace vale::study
+} // namespace vail::study

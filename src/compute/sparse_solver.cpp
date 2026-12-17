@@ -1,4 +1,4 @@
-#include <vale/compute/sparse_solver.hpp>
+#include <vail/compute/sparse_solver.hpp>
 
 #include <algorithm>
 #include <array>
@@ -8,7 +8,7 @@
 #include <thread>
 #include <unordered_map>
 
-namespace vale::compute {
+namespace vail::compute {
 
 namespace {
 
@@ -281,7 +281,7 @@ void stamp_xfmr_3w(
     SparseMatrixBuilder<Complex>& builder) {
     const std::array idx{net.bus_index(x3.bus_primary), net.bus_index(x3.bus_secondary), net.bus_index(x3.bus_tertiary)};
     if (!x3.in_service || !idx[0] || !idx[1] || !idx[2]) return;
-    const auto y = NetworkModel::compute_xfmr3w_nodal_stamp(x3, seq, include_phase_shift);
+    const auto y = net.compute_xfmr3w_nodal_stamp(x3, seq, include_phase_shift);
     for (std::size_t i = 0; i < 3; ++i) {
         for (std::size_t j = 0; j < 3; ++j) {
             if (y[i][j] != Complex{}) builder.add(*idx[i], *idx[j], y[i][j]);
@@ -324,14 +324,12 @@ SparseMatrixCSR<Complex> NetworkAdmittanceBuilder::build_powerflow_ybus(
         if (!i_p || !i_s) continue;
 
         Transformer2W pf_xfmr = xfmr;
-        // In power flow, standard Y-Delta 30-deg connection shift is cancelled by base voltage shift unless PST
-        if (std::abs(pf_xfmr.phase_shift_deg) < 1e-6) {
-            pf_xfmr.conn_primary = WindingConnection::WyeGrounded;
-            pf_xfmr.conn_secondary = WindingConnection::WyeGrounded;
-        }
+        // In power flow, the shift of the connections is cancelled by a shift of the base voltages
+        pf_xfmr.conn_primary = WindingConnection::WyeGrounded;
+        pf_xfmr.conn_secondary = WindingConnection::WyeGrounded;
 
         Complex y_pp{}, y_ps{}, y_sp{}, y_ss{};
-        NetworkModel::compute_xfmr2w_nodal_stamp(pf_xfmr, 1, include_phase_shifters, y_pp, y_ps, y_sp, y_ss);
+        net.compute_xfmr2w_nodal_stamp(pf_xfmr, 1, include_phase_shifters, y_pp, y_ps, y_sp, y_ss);
 
         builder.add(*i_p, *i_p, y_pp);
         builder.add(*i_p, *i_s, y_ps);
@@ -482,7 +480,7 @@ SparseMatrixCSR<Complex> NetworkAdmittanceBuilder::build_shortcircuit_ybus(
         if (!i_p || !i_s) continue;
 
         Complex y_pp{}, y_ps{}, y_sp{}, y_ss{};
-        NetworkModel::compute_xfmr2w_nodal_stamp(xfmr, seq, include_phase_shifts, y_pp, y_ps, y_sp, y_ss);
+        net.compute_xfmr2w_nodal_stamp(xfmr, seq, include_phase_shifts, y_pp, y_ps, y_sp, y_ss);
 
         builder.add(*i_p, *i_p, y_pp);
         builder.add(*i_p, *i_s, y_ps);
@@ -510,6 +508,13 @@ SparseMatrixCSR<Complex> NetworkAdmittanceBuilder::build_shortcircuit_ybus(
         }
         if (std::abs(z_gen) < 1e-12) z_gen = {0.0, 1e-6};
         builder.add(*idx, *idx, Complex{1.0, 0.0} / z_gen);
+    }
+
+    for (const auto& bank : net.grounding_banks()) {
+        const auto idx = net.bus_index(bank.bus_id);
+        if (seq != 0 || !bank.in_service || !idx) continue;
+        const Complex z = bank.z0_fault_pu();
+        builder.add(*idx, *idx, Complex{1.0, 0.0} / (std::abs(z) < 1e-12 ? Complex{0.0, 1e-6} : z));
     }
 
     // 5. Shunts and Optional Short-Circuit Load Admittances
@@ -542,4 +547,4 @@ SparseMatrixCSR<Complex> NetworkAdmittanceBuilder::build_shortcircuit_ybus(
     return builder.build();
 }
 
-} // namespace vale::compute
+} // namespace vail::compute

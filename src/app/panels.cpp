@@ -22,7 +22,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace vale::app {
+namespace vail::app {
 
 using shortcircuit::FaultLocationKind;
 using shortcircuit::FaultType;
@@ -148,6 +148,13 @@ Rows describe(const NetworkModel& net, Ref ref) {
             status(s.in_service);
             break;
         }
+        case Kind::GroundingBank: {
+            const auto& g = *find_id(net.grounding_banks(), ref.id);
+            add(QObject::tr("Bus"), bus_text(net, g.bus_id));
+            add(QObject::tr("Z0 with neutral (pu)"), complex_text(g.z0_fault_pu()));
+            status(g.in_service);
+            break;
+        }
     }
     return rows;
 }
@@ -162,6 +169,7 @@ QString kind_text(Kind kind) {
         case Kind::Inverter: return QObject::tr("Inverter");
         case Kind::Load: return QObject::tr("Load");
         case Kind::Shunt: return QObject::tr("Shunt");
+        case Kind::GroundingBank: return QObject::tr("Grounding bank");
     }
     return {};
 }
@@ -210,7 +218,7 @@ private:
 } // namespace
 
 QString kind_icon(Kind kind) {
-    const char* names[] = {"bus", "line", "transformer", "transformer3", "generator", "inverter", "load", "shunt"};
+    const char* names[] = {"bus", "line", "transformer", "transformer3", "generator", "inverter", "load", "shunt", "grounding"};
     return names[static_cast<int>(kind)];
 }
 
@@ -229,6 +237,7 @@ QString equipment_name(const NetworkModel& net, Ref ref) {
         case Kind::Inverter: name = named(net.ibrs()); break;
         case Kind::Load: name = named(net.loads()); break;
         case Kind::Shunt: name = named(net.shunts()); break;
+        case Kind::GroundingBank: name = named(net.grounding_banks()); break;
     }
     return name.isEmpty() ? QString("%1 %2").arg(kind_text(ref.kind)).arg(ref.id) : name;
 }
@@ -305,6 +314,7 @@ void EquipmentList::show_network(const NetworkModel& net) {
     group(Kind::Inverter, tr("Inverters"), net.ibrs());
     group(Kind::Load, tr("Loads"), net.loads());
     group(Kind::Shunt, tr("Shunts"), net.shunts());
+    group(Kind::GroundingBank, tr("Grounding Banks"), net.grounding_banks());
     if (!search_->text().isEmpty()) filter(search_->text());
 }
 
@@ -667,7 +677,8 @@ void FaultPanel::show_result(const NetworkModel& net, const shortcircuit::FaultR
     const auto ohms = [](Complex z) { return std::abs(z) > 1e5 ? QObject::tr("open") : complex_text(z); };
     detail_->setText(tr("Z1 %1 pu\nZ2 %2 pu\nZ0 %3 pu\nX/R %4")
                          .arg(ohms(r->z1_thevenin_pu), ohms(r->z2_thevenin_pu), ohms(r->z0_thevenin_pu),
-                              r->xr_ratio > 900.0 ? tr("no resistance") : number(r->xr_ratio, 3)));
+                              r->xr_ratio > 900.0 ? tr("no resistance") : number(r->xr_ratio, 3)) +
+                     (r->inverters_settled ? QString() : tr("\nThe inverters did not settle, so the currents are only approximate.")));
 
     const Seq012& v = r->v_fault_012_pu;
     const struct { QString name; Complex current, voltage; } rows[] = {
@@ -736,4 +747,4 @@ void FaultSummary::calculate(const NetworkModel& net) {
     QApplication::restoreOverrideCursor();
 }
 
-} // namespace vale::app
+} // namespace vail::app

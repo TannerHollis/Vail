@@ -11,7 +11,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace vale::app {
+namespace vail::app {
 
 namespace {
 
@@ -309,4 +309,4 @@ void TimePlot::draw(QPainter& p, const QRectF& whole, const PlotColors& colors, 
     readout.draw(p, {right ? pointer_->x() + 14.0 : pointer_->x() - 14.0 - size.width(), std::clamp(pointer_->y(), a.top() + 4.0, a.bottom() - size.height() - 4.0)}, colors);
 }
 
-} // namespace vale::app
+} // namespace vail::app

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 330" width="660" font-family="Segoe UI, sans-serif">
+<rect x="20" y="30" width="190" height="92" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="115" y="59.52" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">relay_groups, id 1</text>
+<text x="115" y="73.93" font-size="10.3" fill="#5f6368" text-anchor="middle">branch: kind 1, id 1</text>
+<text x="115" y="87.83" font-size="10.3" fill="#5f6368" text-anchor="middle">end: 0</text>
+<text x="115" y="101.74" font-size="10.3" fill="#5f6368" text-anchor="middle">pilot_scheme.remote...: 2</text>
+<rect x="250" y="30" width="170" height="92" rx="6" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/>
+<text x="335" y="59.52" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">lines, id 1</text>
+<text x="335" y="73.93" font-size="10.3" fill="#5f6368" text-anchor="middle">bus_from: 2</text>
+<text x="335" y="87.83" font-size="10.3" fill="#5f6368" text-anchor="middle">bus_to: 3</text>
+<text x="335" y="101.74" font-size="10.3" fill="#5f6368" text-anchor="middle">x1_pu: 0.08</text>
+<rect x="470" y="10" width="170" height="58" rx="6" fill="#e0f2f1" stroke="#00796b" stroke-width="1.3"/>
+<text x="555" y="36.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">buses, id 2</text>
+<text x="555" y="50.83" font-size="10.3" fill="#5f6368" text-anchor="middle">base_kv: 138</text>
+<rect x="470" y="88" width="170" height="58" rx="6" fill="#e0f2f1" stroke="#00796b" stroke-width="1.3"/>
+<text x="555" y="114.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">buses, id 3</text>
+<text x="555" y="128.83" font-size="10.3" fill="#5f6368" text-anchor="middle">base_kv: 138</text>
+<path d="M210 70 L245 70" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M250 70 L242.7 73.26 L242.7 66.74 Z" fill="#1a73e8"/>
+<path d="M420 62 L465.42 42.01" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M470 40 L464.63 45.93 L462 39.96 Z" fill="#188038"/>
+<path d="M420 92 L465.49 113.84" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M470 116 L462 115.78 L464.83 109.9 Z" fill="#188038"/>
+<rect x="20" y="190" width="190" height="76" rx="6" fill="#f3e8fd" stroke="#7627bb" stroke-width="1.3"/>
+<text x="115" y="218.47" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">pairs, id 1</text>
+<text x="115" y="232.88" font-size="10.3" fill="#5f6368" text-anchor="middle">primary_id: 1</text>
+<text x="115" y="246.78" font-size="10.3" fill="#5f6368" text-anchor="middle">backup_id: 4</text>
+<rect x="250" y="190" width="170" height="76" rx="6" fill="#f3e8fd" stroke="#7627bb" stroke-width="1.3"/>
+<text x="335" y="218.47" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">pair_cases, id 1</text>
+<text x="335" y="232.88" font-size="10.3" fill="#5f6368" text-anchor="middle">pair_id: 1</text>
+<text x="335" y="246.78" font-size="10.3" fill="#5f6368" text-anchor="middle">line_id: 1, percent: 99</text>
+<rect x="470" y="190" width="170" height="76" rx="6" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/>
+<text x="555" y="218.47" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">mutuals, id 1</text>
+<text x="555" y="232.88" font-size="10.3" fill="#5f6368" text-anchor="middle">line1_id: 1</text>
+<text x="555" y="246.78" font-size="10.3" fill="#5f6368" text-anchor="middle">line2_id: 2</text>
+<path d="M115 190 L115 127" fill="none" stroke="#7627bb" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M115 122 L118.26 129.3 L111.74 129.3 Z" fill="#7627bb"/>
+<path d="M250 228 L215 228" fill="none" stroke="#7627bb" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M210 228 L217.3 224.74 L217.3 231.26 Z" fill="#7627bb"/>
+<path d="M320 190 L320 127" fill="none" stroke="#7627bb" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M320 122 L323.26 129.3 L316.74 129.3 Z" fill="#7627bb"/>
+<path d="M490 190 L408.9 125.12" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M405 122 L412.74 124.02 L408.67 129.11 Z" fill="#188038"/>
+<text x="330" y="306.02" font-size="11.5" fill="#5f6368" text-anchor="middle">Every arrow is checked when a file opens. One that leads nowhere stops the file from opening.</text>
+</svg>

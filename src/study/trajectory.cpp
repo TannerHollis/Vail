@@ -1,12 +1,12 @@
-#include <vale/study/trajectory.hpp>
+#include <vail/study/trajectory.hpp>
 
-#include <vale/protection/coordination.hpp>
-#include <vale/protection/stepped_event.hpp>
-#include <vale/study/run.hpp>
+#include <vail/protection/coordination.hpp>
+#include <vail/protection/stepped_event.hpp>
+#include <vail/study/run.hpp>
 
 #include <algorithm>
 
-namespace vale::study {
+namespace vail::study {
 
 std::vector<FaultStep> slide_fault(const NetworkModel& net, const std::vector<protection::RelayGroup>& relays, const FaultCase& fault) {
     if (fault.where == shortcircuit::FaultLocationKind::Bus) return {};
@@ -25,7 +25,7 @@ bool counts_from_first_bus(const NetworkModel& net, const protection::RelayGroup
     const auto at = protection::terminal_of(net, relay);
     const auto line = std::find_if(net.lines().begin(), net.lines().end(), [line_id](const auto& l) { return l.id == line_id; });
     if (!at || line == net.lines().end()) return true;
-    if (!relay.is_transformer && relay.branch_id == line_id) return relay.at_from_terminal;
+    if (relay.branch == Ref{Kind::Line, line_id}) return relay.end == End::First;
     for (const int near : {at->remote_bus, at->bus}) {
         if (line->bus_from == near) return true;
         if (line->bus_to == near) return false;
@@ -58,4 +58,4 @@ std::vector<std::vector<TrajectoryPoint>> trajectory(
     return out;
 }
 
-} // namespace vale::study
+} // namespace vail::study

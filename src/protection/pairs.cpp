@@ -1,6 +1,6 @@
-#include <vale/protection/pairs.hpp>
+#include <vail/protection/pairs.hpp>
 
-#include <vale/protection/coordination.hpp>
+#include <vail/protection/coordination.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -8,7 +8,7 @@
 #include <set>
 #include <tuple>
 
-namespace vale::protection {
+namespace vail::protection {
 
 namespace {
 
@@ -18,35 +18,25 @@ const T* find_id(const std::vector<T>& items, int id) {
     return it == items.end() ? nullptr : &*it;
 }
 
-bool same_branch(const RelayGroup& a, const RelayGroup& b) { return a.branch_id == b.branch_id && a.is_transformer == b.is_transformer; }
-
-bool branch_in_service(const NetworkModel& net, const RelayGroup& relay) {
-    if (relay.is_transformer) {
-        const auto* x = find_id(net.transformers_2w(), relay.branch_id);
-        return x && x->in_service;
-    }
-    const auto* l = find_id(net.lines(), relay.branch_id);
-    return l && l->in_service;
-}
+bool same_branch(const RelayGroup& a, const RelayGroup& b) { return a.branch == b.branch; }
 
 /// Whether current flows from the relay's bus into its branch to feed the fault. Fault current lags the voltage by the
 /// angle of the network, so it is compared with a typical one; current the other way is about half a turn off.
 /// Uses the network's currents, not the relay's, so that a relay without a CT ratio still counts as a gap.
-bool feeds_fault(const shortcircuit::FaultResult& fault, const RelayGroup& relay, int bus) {
-    for (const auto& br : fault.branch_contributions) {
-        if (br.branch_id != relay.branch_id || br.is_transformer != relay.is_transformer) continue;
-        const Complex amps = (relay.at_from_terminal ? br.i_from_abc_amps : br.i_to_abc_amps).to_012().v1;
-        for (const auto& state : fault.bus_states) {
-            if (state.bus_id != bus) continue;
-            const Complex reference = state.v_abc_kv_ln.to_012().v1 * phasor_deg(1.0, -75.0);
-            return (amps * std::conj(reference)).real() > 1e-6;
-        }
+bool feeds_fault(const NetworkModel& net, const shortcircuit::FaultResult& fault, const RelayGroup& relay, int bus) {
+    const auto amps = current_at(net, fault, relay.branch, relay.end);
+    if (!amps) return false;
+    if (is_neutral(relay.end)) return std::abs(amps->residual_3i0()) > 1e-3; // a neutral carries only what goes to a fault
+    for (const auto& state : fault.bus_states) {
+        if (state.bus_id != bus) continue;
+        const Complex reference = state.v_abc_kv_ln.to_012().v1 * phasor_deg(1.0, -75.0);
+        return (amps->to_012().v1 * std::conj(reference)).real() > 1e-6;
     }
     return false;
 }
 
 /// The bus, and those behind transformers that have no relay on their far side to act as a backup.
-std::set<int> looked_through(const NetworkModel& net, const std::set<std::pair<int, int>>& protected_sides, const RelayGroup& primary, int bus) {
+std::set<int> looked_through(const NetworkModel& net, const std::set<std::pair<Ref, int>>& protected_sides, const RelayGroup& primary, int bus) {
     std::set<int> reached{bus};
     std::vector<int> next{bus};
     while (!next.empty()) {
@@ -56,14 +46,18 @@ std::set<int> looked_through(const NetworkModel& net, const std::set<std::pair<i
             if (reached.insert(far).second) next.push_back(far);
         };
         for (const auto& x : net.transformers_2w()) {
-            if (!x.in_service || (primary.is_transformer && primary.branch_id == x.id)) continue;
+            const Ref ref{Kind::Transformer2W, x.id};
+            if (!x.in_service || primary.branch == ref) continue;
             if (x.bus_primary != at && x.bus_secondary != at) continue;
             const int far = x.bus_primary == at ? x.bus_secondary : x.bus_primary;
-            if (!protected_sides.contains({x.id, far})) add(far);
+            if (!protected_sides.contains({ref, far})) add(far);
         }
         for (const auto& x : net.transformers_3w()) {
-            if (!x.in_service || (x.bus_primary != at && x.bus_secondary != at && x.bus_tertiary != at)) continue;
-            for (const int far : {x.bus_primary, x.bus_secondary, x.bus_tertiary}) add(far);
+            const Ref ref{Kind::Transformer3W, x.id};
+            if (!x.in_service || primary.branch == ref || (x.bus_primary != at && x.bus_secondary != at && x.bus_tertiary != at)) continue;
+            for (const int far : {x.bus_primary, x.bus_secondary, x.bus_tertiary}) {
+                if (!protected_sides.contains({ref, far})) add(far);
+            }
         }
     }
     return reached;
@@ -80,7 +74,7 @@ const ElementOperation* operation(const RelayGroupEvaluation& seen, const std::s
 
 std::vector<MatrixElement> matrix_elements(const RelayGroup& relay, PairKind kind) {
     std::vector<MatrixElement> all;
-    const auto counts = [kind](const auto& e) { return e.enabled && (e.trips || kind == PairKind::Blocking); };
+    const auto counts = [kind, &relay](const auto& e) { return relay.uses(e) && (e.trips || kind == PairKind::Blocking); };
     for (const auto& e : relay.oc_elements) {
         if (!counts(e)) continue;
         const Sees sees = e.quantity == OCQuantity::NeutralResidual3I0 ? Sees::Ground : e.quantity == OCQuantity::NegativeSeq3I2 ? Sees::Negative : Sees::Phase;
@@ -92,7 +86,7 @@ std::vector<MatrixElement> matrix_elements(const RelayGroup& relay, PairKind kin
                        z.loop_type == DistanceLoopType::Ground21G ? Sees::Ground : Sees::Phase, z.zone_number, false});
     }
     for (const auto& d : relay.diff_elements) {
-        if (d.enabled) all.push_back({d.id, false, false, true});
+        if (relay.uses(d)) all.push_back({d.id, false, false, true});
     }
     switch (relay.pilot_scheme.scheme_type) {
         case PilotSchemeType::StepDistanceAndOC: break;
@@ -103,6 +97,9 @@ std::vector<MatrixElement> matrix_elements(const RelayGroup& relay, PairKind kin
     }
     if (const auto& trip = relay.pilot_scheme.custom_trip_equation; !trip.empty()) {
         all.push_back({"SELOGIC_TRIP", false, false, trip.find("RX_") != std::string::npos});
+    }
+    for (auto& e : all) {
+        if (const auto* d = relay.device_of(e.id)) e.device = d->id;
     }
     return all;
 }
@@ -139,22 +136,25 @@ std::vector<PairKey> find_pairs(const NetworkModel& net, const std::vector<Relay
     };
     std::vector<Placed> placed;
     std::map<int, std::vector<std::size_t>> looking_at; // by the bus at the far end
-    std::set<std::pair<int, int>> protected_sides;      // of transformers: which one, and the bus the relay is at
+    std::set<std::pair<Ref, int>> protected_sides;      // of transformers: which one, and the bus the relay is at
     for (const auto& rg : relays) {
-        const auto at = rg.in_service && branch_in_service(net, rg) ? terminal_of(net, rg) : std::nullopt;
+        const auto at = rg.in_service && branch_in_service(net, rg.branch) ? terminal_of(net, rg) : std::nullopt;
         if (!at) continue;
-        looking_at[at->remote_bus].push_back(placed.size());
-        if (rg.is_transformer) protected_sides.insert({rg.branch_id, at->bus});
+        for (const int bus : at->looks_at) looking_at[bus].push_back(placed.size());
+        if (rg.branch.kind != Kind::Line && !is_neutral(rg.end)) protected_sides.insert({rg.branch, at->bus});
         placed.push_back({&rg, *at});
     }
 
     std::vector<PairKey> found;
     for (const Placed& primary : placed) {
+        if (is_neutral(primary.relay->end)) continue; // it only stands behind others
         std::set<int> backups;
         for (const int bus : looked_through(net, protected_sides, *primary.relay, primary.at.bus)) {
             const auto there = looking_at.find(bus);
             if (there == looking_at.end()) continue;
             for (const std::size_t b : there->second) {
+                // No ground current gets through the transformers that are looked through, as far as a neutral is concerned.
+                if (is_neutral(placed[b].relay->end) && bus != primary.at.bus) continue;
                 if (!same_branch(*placed[b].relay, *primary.relay)) backups.insert(placed[b].relay->id);
             }
         }
@@ -168,16 +168,18 @@ std::vector<FaultPlace> fault_places(const NetworkModel& net, const std::vector<
     const auto at = primary ? terminal_of(net, *primary) : std::nullopt;
     if (!at) return {};
     if (pair.kind == PairKind::Time) {
-        if (primary->is_transformer) return {{{Kind::Bus, at->remote_bus}}};
-        return {{{Kind::Line, primary->branch_id}, primary->at_from_terminal}};
+        if (primary->branch.kind == Kind::Line) return {{primary->branch, primary->end == End::First}};
+        std::vector<FaultPlace> behind;
+        for (const int bus : at->looks_at) behind.push_back({{Kind::Bus, bus}});
+        return behind;
     }
     std::vector<FaultPlace> places{{{Kind::Bus, at->bus}}};
     for (const auto& l : net.lines()) {
-        const bool own = !primary->is_transformer && primary->branch_id == l.id;
+        const bool own = primary->branch == Ref{Kind::Line, l.id};
         if (!own && l.in_service && (l.bus_from == at->bus || l.bus_to == at->bus)) places.push_back({{Kind::Line, l.id}, l.bus_from == at->bus});
     }
     for (const auto& x : net.transformers_2w()) {
-        const bool own = primary->is_transformer && primary->branch_id == x.id;
+        const bool own = primary->branch == Ref{Kind::Transformer2W, x.id};
         if (own || !x.in_service || (x.bus_primary != at->bus && x.bus_secondary != at->bus)) continue;
         places.push_back({{Kind::Bus, x.bus_primary == at->bus ? x.bus_secondary : x.bus_primary}});
     }
@@ -242,11 +244,11 @@ struct Side {
         const auto* op = operation(*seen, id);
         return op && op->picked_up && op->relay_operate_time_sec ? op : nullptr;
     }
-    /// The first to trip, of all elements or only of the zones.
-    [[nodiscard]] const ElementOperation* first(bool zones_only) const {
+    /// The first to trip, of all elements or only of the zones of one relay.
+    [[nodiscard]] const ElementOperation* first(const std::string* zones_of = nullptr) const {
         const ElementOperation* best = nullptr;
         for (const auto& e : elements) {
-            if (e.reverse || e.needs_channel || (zones_only && e.zone == 0)) continue;
+            if (e.reverse || e.needs_channel || (zones_of && (e.zone == 0 || e.device != *zones_of))) continue;
             const auto* op = trip(e.id);
             if (op && (!best || *op->relay_operate_time_sec < *best->relay_operate_time_sec)) best = op;
         }
@@ -289,8 +291,8 @@ PairResult judge_sight(const Side& back) {
 
 PairResult judge_time(const ElementPair& check, Real min_margin_sec, const Side& front, const Side& back) {
     const bool any = check.primary == kAnyElement;
-    const auto* p = any ? front.first(false) : front.trip(check.primary);
-    const auto* b = check.backup == kAnyElement ? back.first(false) : back.trip(check.backup);
+    const auto* p = any ? front.first() : front.trip(check.primary);
+    const auto* b = check.backup == kAnyElement ? back.first() : back.trip(check.backup);
     const auto* primary = any ? nullptr : front.element(check.primary);
     const auto* backup = back.element(check.backup);
     const bool zone = primary && primary->zone > 0;
@@ -305,7 +307,7 @@ PairResult judge_time(const ElementPair& check, Real min_margin_sec, const Side&
         r.backup_sec = b->relay_operate_time_sec;
     }
     if (zone && p) {
-        const auto* faster = front.first(true);
+        const auto* faster = front.first(&primary->device);
         if (faster && *faster->relay_operate_time_sec < *p->relay_operate_time_sec - 1e-9) return {}; // another check is about this place
     }
     if (p && b) {
@@ -314,7 +316,7 @@ PairResult judge_time(const ElementPair& check, Real min_margin_sec, const Side&
     } else if (b && zone) {
         // Beyond the zone. That is wrong only if the backup's zone gets there before another zone has had its time.
         if (!backup || backup->zone == 0) return {};
-        if (const auto* other = front.first(true)) {
+        if (const auto* other = front.first(&primary->device)) {
             r.primary_element = other->element_id;
             r.primary_sec = other->relay_operate_time_sec;
             r.margin = *r.backup_sec - *r.primary_sec;
@@ -337,7 +339,7 @@ const ElementOperation* first_trip(const RelayGroup& relay, const RelayGroupEval
     Side s;
     s.elements = matrix_elements(relay, PairKind::Time);
     s.seen = &seen;
-    return s.first(false);
+    return s.first();
 }
 
 std::vector<PairResult> judge(const PairKey& pair, const std::vector<ElementPair>& checks, Real min_margin_sec, const NetworkModel& net,
@@ -351,7 +353,7 @@ std::vector<PairResult> judge(const PairKey& pair, const std::vector<ElementPair
         s.seen = &*it;
         s.elements = matrix_elements(*relay, pair.kind);
         const auto at = terminal_of(net, *relay);
-        s.feeds = at && feeds_fault(fault, *relay, at->bus);
+        s.feeds = at && feeds_fault(net, fault, *relay, at->bus);
         return s;
     };
     const Side front = side(pair.primary_id), back = side(pair.backup_id);
@@ -364,4 +366,4 @@ std::vector<PairResult> judge(const PairKey& pair, const std::vector<ElementPair
     return out;
 }
 
-} // namespace vale::protection
+} // namespace vail::protection

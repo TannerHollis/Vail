@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 670 290" width="670" font-family="Segoe UI, sans-serif">
+<rect x="58" y="36" width="262" height="190" fill="#fff" stroke="#dadce0"/>
+<path d="M58 36 L58 226" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="58" y="240.5" font-size="10" fill="#5f6368" text-anchor="middle">0</text>
+<path d="M110.4 36 L110.4 226" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="110.4" y="240.5" font-size="10" fill="#5f6368" text-anchor="middle">20</text>
+<path d="M162.8 36 L162.8 226" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="162.8" y="240.5" font-size="10" fill="#5f6368" text-anchor="middle">40</text>
+<path d="M215.2 36 L215.2 226" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="215.2" y="240.5" font-size="10" fill="#5f6368" text-anchor="middle">60</text>
+<path d="M267.6 36 L267.6 226" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="267.6" y="240.5" font-size="10" fill="#5f6368" text-anchor="middle">80</text>
+<path d="M320 36 L320 226" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="320" y="240.5" font-size="10" fill="#5f6368" text-anchor="middle">100</text>
+<path d="M58 226 L320 226" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="52" y="229.5" font-size="10" fill="#5f6368" text-anchor="end">0.5</text>
+<path d="M58 206.93 L320 206.93" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="52" y="210.43" font-size="10" fill="#5f6368" text-anchor="end">1</text>
+<path d="M58 187.87 L320 187.87" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="52" y="191.37" font-size="10" fill="#5f6368" text-anchor="end">2</text>
+<path d="M58 162.67 L320 162.67" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="52" y="166.17" font-size="10" fill="#5f6368" text-anchor="end">5</text>
+<path d="M58 143.6 L320 143.6" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="52" y="147.1" font-size="10" fill="#5f6368" text-anchor="end">10</text>
+<path d="M58 124.54 L320 124.54" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="52" y="128.04" font-size="10" fill="#5f6368" text-anchor="end">20</text>
+<path d="M58 99.33 L320 99.33" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="52" y="102.83" font-size="10" fill="#5f6368" text-anchor="end">50</text>
+<path d="M58 80.27 L320 80.27" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="52" y="83.77" font-size="10" fill="#5f6368" text-anchor="end">100</text>
+<path d="M58 36 L320 36" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="52" y="39.5" font-size="10" fill="#5f6368" text-anchor="end">500</text>
+<text x="189" y="257.85" font-size="11" fill="#5f6368" text-anchor="middle">fault on circuit 1, % from SUBA</text>
+<text x="22" y="134.85" font-size="11" fill="#5f6368" text-anchor="middle" transform="rotate(-90 22 131)">seconds</text>
+<path d="M60.62 140.2 L71.1 127.56 L84.2 103.96 L90.75 81.98 L94.03 60.09 L95.66 36.57" fill="none" stroke="#e37400" stroke-width="2.4" stroke-linejoin="round"/>
+<path d="M60.62 218.41 L71.1 217.99 L84.2 217.34 L97.3 216.67 L110.4 215.93 L123.5 215.07 L136.6 214.16 L162.8 211.99 L189 209.32 L202.1 207.72 L215.2 205.91 L228.3 203.82 L241.4 201.4 L251.88 199.15 L267.6 195.11 L293.8 185.49 L317.38 170.68" fill="none" stroke="#1a73e8" stroke-width="2" stroke-linejoin="round"/>
+<text x="189" y="22.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">Everything in service</text>
+<rect x="392" y="36" width="262" height="190" fill="#fff" stroke="#dadce0"/>
+<path d="M392 36 L392 226" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="392" y="240.5" font-size="10" fill="#5f6368" text-anchor="middle">0</text>
+<path d="M444.4 36 L444.4 226" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="444.4" y="240.5" font-size="10" fill="#5f6368" text-anchor="middle">20</text>
+<path d="M496.8 36 L496.8 226" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="496.8" y="240.5" font-size="10" fill="#5f6368" text-anchor="middle">40</text>
+<path d="M549.2 36 L549.2 226" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="549.2" y="240.5" font-size="10" fill="#5f6368" text-anchor="middle">60</text>
+<path d="M601.6 36 L601.6 226" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="601.6" y="240.5" font-size="10" fill="#5f6368" text-anchor="middle">80</text>
+<path d="M654 36 L654 226" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="654" y="240.5" font-size="10" fill="#5f6368" text-anchor="middle">100</text>
+<path d="M392 226 L654 226" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="386" y="229.5" font-size="10" fill="#5f6368" text-anchor="end">0.5</text>
+<path d="M392 206.93 L654 206.93" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="386" y="210.43" font-size="10" fill="#5f6368" text-anchor="end">1</text>
+<path d="M392 187.87 L654 187.87" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="386" y="191.37" font-size="10" fill="#5f6368" text-anchor="end">2</text>
+<path d="M392 162.67 L654 162.67" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="386" y="166.17" font-size="10" fill="#5f6368" text-anchor="end">5</text>
+<path d="M392 143.6 L654 143.6" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="386" y="147.1" font-size="10" fill="#5f6368" text-anchor="end">10</text>
+<path d="M392 124.54 L654 124.54" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="386" y="128.04" font-size="10" fill="#5f6368" text-anchor="end">20</text>
+<path d="M392 99.33 L654 99.33" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="386" y="102.83" font-size="10" fill="#5f6368" text-anchor="end">50</text>
+<path d="M392 80.27 L654 80.27" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="386" y="83.77" font-size="10" fill="#5f6368" text-anchor="end">100</text>
+<path d="M392 36 L654 36" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="386" y="39.5" font-size="10" fill="#5f6368" text-anchor="end">500</text>
+<text x="523" y="257.85" font-size="11" fill="#5f6368" text-anchor="middle">fault on circuit 1, % from SUBA</text>
+<path d="M394.62 180.2 L405.1 178.65 L418.2 176.61 L431.3 174.41 L444.4 172.03 L457.5 169.42 L470.6 166.56 L496.8 159.82 L523 151.05 L536.1 145.47 L549.2 138.63 L562.3 129.82 L575.4 117.49 L585.88 102.07 L593.74 81.11 L596.36 68.55 L598.98 45.52" fill="none" stroke="#e37400" stroke-width="2.4" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<path d="M394.62 179.97 L405.1 178.42 L418.2 176.36 L431.3 174.15 L444.4 171.74 L457.5 169.12 L470.6 166.23 L496.8 159.43 L523 150.56 L536.1 144.91 L549.2 137.95 L562.3 128.97 L575.4 116.28 L585.88 100.13 L593.74 77.18 L596.36 62.33" fill="none" stroke="#1a73e8" stroke-width="2" stroke-linejoin="round"/>
+<text x="523" y="22.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">GSU_T1 out</text>
+<text x="150" y="180.03" font-size="11.5" fill="#1a73e8" text-anchor="middle" font-weight="600">RG1 67N</text>
+<text x="120" y="74.03" font-size="11.5" fill="#e37400" text-anchor="start" font-weight="600">RG4 67N</text>
+<text x="500" y="194.03" font-size="11.5" fill="#202124" text-anchor="middle" font-weight="600">RG1 and RG4 67N</text>
+<text x="500" y="208.85" font-size="11" fill="#5f6368" text-anchor="middle">almost the same current</text>
+</svg>

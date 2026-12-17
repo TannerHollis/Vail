@@ -2,8 +2,8 @@
 
 #include "equipment_dialog.hpp"
 
-#include <vale/core/benchmarks.hpp>
-#include <vale/study/run.hpp>
+#include <vail/core/benchmarks.hpp>
+#include <vail/study/run.hpp>
 
 #include <QActionGroup>
 #include <QApplication>
@@ -36,13 +36,13 @@
 #include <algorithm>
 #include <cmath>
 
-namespace vale::app {
+namespace vail::app {
 
 namespace {
 
 constexpr int kMaxRecent = 8;
 constexpr int kLayoutVersion = 8; // raise when panels are added, so an older saved layout does not misplace them
-const char* kFilter = QT_TRANSLATE_NOOP("MainWindow", "Vale studies (*.json)");
+const char* kFilter = QT_TRANSLATE_NOOP("MainWindow", "Vail studies (*.json)");
 
 } // namespace
 
@@ -277,7 +277,7 @@ void MainWindow::build_panels() {
     connect(relays_, &RelaysPanel::chosen, this, [this](const RelayRef& ref) {
         const auto* rg = find_number(doc_.study().relay_groups, ref.relay);
         if (!rg) return;
-        show_equipment({rg->is_transformer ? Kind::Transformer2W : Kind::Line, rg->branch_id});
+        show_equipment(rg->branch);
         scene_->set_chosen_relay(ref.relay);
     });
     connect(relays_, &RelaysPanel::renamed, this, [this](const RelayRef& from, const RelayRef& to) {
@@ -406,8 +406,9 @@ void MainWindow::build_actions() {
         scene_->select(all);
     });
     edit->addSeparator();
-    rotate_ = with_icon(add(edit, tr("&Rotate Bus"), QKeySequence("R"), [this] { scene_->rotate_selected(); }), "rotate");
+    rotate_ = with_icon(add(edit, tr("&Rotate"), QKeySequence("R"), [this] { scene_->rotate(); }), "rotate");
     unbend_ = add(edit, tr("Remove &Bends"), {}, [this] { scene_->remove_bends(); });
+    switch_service_ = with_icon(add(edit, tr("Take &Out of Service"), QKeySequence("I"), [this] { switch_service(); }), "clear");
     properties_ = with_icon(add(edit, tr("P&roperties..."), QKeySequence("Return"), [this] {
         const auto refs = scene_->selected();
         if (refs.size() == 1) scene_->edit_properties(refs.front());
@@ -487,13 +488,15 @@ void MainWindow::build_actions() {
     add_tool(draw, Tool::Transformer2W, tr("Transformer"), "T", "transformer");
     add_tool(draw, Tool::Transformer3W, tr("Three-Winding Transformer"), "Shift+T", "transformer3");
     add_tool(draw, Tool::Generator, tr("Generator"), "G", "generator");
-    add_tool(draw, Tool::Inverter, tr("Inverter"), "I", "inverter");
+    add_tool(draw, Tool::Inverter, tr("Inverter"), "V", "inverter");
     add_tool(draw, Tool::Load, tr("Load"), "D", "load");
     add_tool(draw, Tool::Shunt, tr("Shunt"), "H", "shunt");
+    add_tool(draw, Tool::GroundingBank, tr("Grounding Bank"), "Z", "grounding");
     connect(scene_, &OneLineScene::tool_changed, this, [this](Tool tool) {
         for (QAction* a : tool_group_->actions()) {
             if (a->data().value<Tool>() == tool) a->setChecked(true);
         }
+        rotate_->setEnabled(scene_->can_rotate());
         if (tool != Tool::Fault) return;
         inspector_dock_->show();
         inspector_->setCurrentWidget(fault_panel_);
@@ -534,7 +537,6 @@ void MainWindow::build_actions() {
     QAction* new_flows = with_icon(add(study, tr("New Power Flow St&udy..."), {}, [this] { new_flow_study(); }), "solve");
     new_contingency_ = with_icon(add(study, tr("New Contin&gency..."), {}, [this] { new_contingency(); }), "line");
     add_outages_ = with_icon(add(study, tr("Add One Contingency per &Outage..."), {}, [this] { add_outages(); }), "add");
-    switch_service_ = with_icon(add(study, tr("Take &Out in Contingency"), {}, [this] { switch_service(); }), "clear");
     study->addSeparator();
     QAction* new_flow = with_icon(add(study, tr("&New Power Flow Case..."), {}, [this] { new_power_flow_case(); }), "solve");
     save_fault_ = with_icon(add(study, tr("Save Fault as &Case..."), {}, [this] { save_fault(); }), "fault");
@@ -605,10 +607,10 @@ void MainWindow::build_actions() {
 
 void MainWindow::update_title() {
     const QString name = doc_.path().isEmpty() ? tr("Untitled") : QFileInfo(doc_.path()).completeBaseName();
-    setWindowTitle(QString("%1[*] - Vale").arg(name));
+    setWindowTitle(QString("%1[*] - Vail").arg(name));
     setWindowModified(doc_.modified());
-    coordination_window_->setWindowTitle(tr("Coordination Study - %1 - Vale").arg(name));
-    flow_window_->setWindowTitle(tr("Power Flow Study - %1 - Vale").arg(name));
+    coordination_window_->setWindowTitle(tr("Coordination Study - %1 - Vail").arg(name));
+    flow_window_->setWindowTitle(tr("Power Flow Study - %1 - Vail").arg(name));
 }
 
 void MainWindow::update_actions() {
@@ -621,7 +623,7 @@ void MainWindow::update_actions() {
     }
     copy_->setEnabled(bus);
     delete_->setEnabled(!refs.empty());
-    rotate_->setEnabled(bus);
+    rotate_->setEnabled(scene_->can_rotate());
     unbend_->setEnabled(branch);
     properties_->setEnabled(refs.size() == 1);
 
@@ -656,7 +658,7 @@ void MainWindow::show_context_menu(const QPoint& global, const std::optional<stu
             menu.addAction(switch_service_);
         }
         const auto refs = scene_->selected();
-        if (refs.size() == 1 && (refs.front().kind == Kind::Line || refs.front().kind == Kind::Transformer2W)) {
+        if (refs.size() == 1 && !terminals_of(refs.front()).empty()) {
             menu.addSeparator();
             const Ref branch = refs.front();
             const auto name = [](const std::string& text) { return QString::fromStdString(text).replace("&", "&&"); };
@@ -672,7 +674,7 @@ void MainWindow::show_context_menu(const QPoint& global, const std::optional<stu
                 }
                 if (ids.empty()) {
                     menu.addAction(tr("Add Relay to %1").arg(name(terminal_text(doc_.study(), at).toStdString())), this, [this, at] {
-                        relays_->add_relay(at.branch, at.at_from);
+                        relays_->add_relay(at.branch, at.end);
                         open_relay(relays_->selected()->relay);
                     });
                 } else if (relay && open) {
@@ -683,7 +685,9 @@ void MainWindow::show_context_menu(const QPoint& global, const std::optional<stu
             }
             menu.addSeparator();
             menu.addAction(tr("New Coordination Study Here"), this, [this, branch] { pick_relays(0, terminals_of(branch)); });
-            if (open && !relay) menu.addAction(tr("Add Both Ends to \"%1\"").arg(name(open->name)), this, [this, in_tree, branch] { add_terminals(in_tree, terminals_of(branch)); });
+            auto ends = terminals_of(branch);
+            std::erase_if(ends, [this](const auto& at) { return is_neutral(at.end) && study::relays_at(doc_.study(), at).empty(); });
+            if (open && !relay && !ends.empty()) menu.addAction((ends.size() == 1 ? tr("Add to \"%1\"") : ends.size() == 2 ? tr("Add Both Ends to \"%1\"") : tr("Add All Ends to \"%1\"")).arg(name(open->name)), this, [this, in_tree, ends] { add_terminals(in_tree, ends); });
         }
     }
     menu.exec(global);
@@ -871,7 +875,7 @@ QString MainWindow::run_fault() {
     if (solved.result) {
         fault_panel_->show_result(net, &*solved.result);
         scene_->set_fault(std::move(solved.result), &fault);
-        statusBar()->showMessage(tr("Currents are those leaving each bus."));
+        statusBar()->showMessage(tr("Currents are those leaving each bus. Arrows point the way it flows to the fault."));
     } else {
         QString why = QString::fromStdString(solved.problem);
         if (!solved.issues.empty()) why += tr(" See the list below the diagram.");
@@ -991,7 +995,7 @@ void MainWindow::build_script_actions() {
     // The console carries on from the script, so that is what it is completed from.
     auto* console = new ScriptAssist(output_->console(), *assist_, [this] {
         const ScriptTab* tab = scripts_->current();
-        return tab ? ScriptAssist::Context{tab->editor()->toPlainText() + "\n", tab->path()} : ScriptAssist::Context{"import vale\n", {}};
+        return tab ? ScriptAssist::Context{tab->editor()->toPlainText() + "\n", tab->path()} : ScriptAssist::Context{"import vail\n", {}};
     });
     connect(console, &ScriptAssist::definition_found, this, [this](const QString& file, int line, bool) {
         if (!file.isEmpty()) show_script(file, line);
@@ -1252,4 +1256,4 @@ QJsonObject MainWindow::answer_script(const QJsonObject& request) {
     return {};
 }
 
-} // namespace vale::app
+} // namespace vail::app

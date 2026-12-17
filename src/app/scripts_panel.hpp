@@ -13,7 +13,7 @@ class QLabel;
 class QTabWidget;
 class QToolBar;
 
-namespace vale::app {
+namespace vail::app {
 
 /// One open script. Scripts are ordinary .py files, separate from the study.
 class ScriptTab : public QWidget {
@@ -73,7 +73,7 @@ public:
 
 signals:
     void current_changed();
-    void added(vale::app::ScriptTab* tab);
+    void added(vail::app::ScriptTab* tab);
     void run_requested();
     void run_selection_requested();
 
@@ -143,4 +143,4 @@ private:
     QTimer timer_;
 };
 
-} // namespace vale::app
+} // namespace vail::app

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 215" width="660" font-family="Segoe UI, sans-serif">
+<text x="165" y="24.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">1. Forward: from the top down</text>
+<rect x="70" y="50" width="100" height="100" fill="#fff" stroke="#dadce0"/>
+<path d="M70 50 L70 150 L170 150 Z" fill="#1a73e8" fill-opacity="0.16" stroke="#1a73e8" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="102" y="123.25" font-size="15" fill="#1a73e8" text-anchor="middle" font-weight="600">L</text>
+<rect x="184" y="50" width="18" height="100" rx="3" fill="#f1f3f4" stroke="#e37400"/>
+<text x="193" y="104.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">y</text>
+<text x="219" y="105.25" font-size="15" fill="#202124" text-anchor="middle">=</text>
+<rect x="236" y="50" width="18" height="100" rx="3" fill="#f1f3f4" stroke="#5f6368"/>
+<text x="245" y="104.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">b</text>
+<path d="M54 56 L54 139" fill="none" stroke="#e37400" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M54 144 L50.74 136.7 L57.26 136.7 Z" fill="#e37400"/>
+<text x="497" y="24.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">2. Backward: from the bottom up</text>
+<rect x="402" y="50" width="100" height="100" fill="#fff" stroke="#dadce0"/>
+<path d="M402 50 L502 50 L502 150 Z" fill="#188038" fill-opacity="0.16" stroke="#188038" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="470" y="87.25" font-size="15" fill="#188038" text-anchor="middle" font-weight="600">U</text>
+<rect x="516" y="50" width="18" height="100" rx="3" fill="#f1f3f4" stroke="#7627bb"/>
+<text x="525" y="104.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">x</text>
+<text x="551" y="105.25" font-size="15" fill="#202124" text-anchor="middle">=</text>
+<rect x="568" y="50" width="18" height="100" rx="3" fill="#f1f3f4" stroke="#e37400"/>
+<text x="577" y="104.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">y</text>
+<path d="M386 144 L386 61" fill="none" stroke="#7627bb" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M386 56 L389.26 63.3 L382.74 63.3 Z" fill="#7627bb"/>
+<path d="M193 156 L193 190 L577 190 L577 161" fill="none" stroke="#e37400" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M577 156 L580.26 163.3 L573.74 163.3 Z" fill="#e37400"/>
+<text x="385" y="206.68" font-size="10.5" fill="#5f6368" text-anchor="middle">y goes from the first step to the second</text>
+</svg>

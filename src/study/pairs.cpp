@@ -1,13 +1,13 @@
 #include "search_common.hpp"
 
-#include <vale/study/coverage.hpp>
-#include <vale/study/pairs.hpp>
+#include <vail/study/coverage.hpp>
+#include <vail/study/pairs.hpp>
 
-#include <vale/core/parallel.hpp>
-#include <vale/edit/relay_edit.hpp>
-#include <vale/protection/coordination.hpp>
-#include <vale/protection/pairs.hpp>
-#include <vale/protection/stepped_event.hpp>
+#include <vail/core/parallel.hpp>
+#include <vail/edit/relay_edit.hpp>
+#include <vail/protection/coordination.hpp>
+#include <vail/protection/pairs.hpp>
+#include <vail/protection/stepped_event.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -16,7 +16,7 @@
 #include <map>
 #include <set>
 
-namespace vale::study {
+namespace vail::study {
 
 namespace {
 
@@ -316,7 +316,9 @@ Prepared prepare(const edit::Study& study, const std::vector<Pair>& pairs) {
 }
 
 std::string signature_with(const edit::Study& study, const PairSettings& pair, const std::string& network) {
-    std::string text = network + std::to_string(margin_of(study.cases, pair));
+    const auto& setup = study.cases.coordination;
+    std::string text = network + std::to_string(margin_of(study.cases, pair)) + kSearchVersion;
+    text += std::to_string(setup.buses_out) + (setup.two_out ? "two" : "one") + (setup.far_end_open ? "open" : "closed") + std::to_string(setup.ground_r_ohm);
     for (const auto& cell : matrix_of(study, pair)) text += cell.primary + "/" + cell.backup + ";";
     return hash_of(text + relays_text(study, {pair.primary_id, pair.backup_id}));
 }
@@ -369,7 +371,7 @@ std::optional<std::string> pair_problem(const edit::Study& study, const PairKey&
     const auto* b = find_id(study.relay_groups, key.backup_id);
     if (!p || !b) return "A relay of this pair is not in the model.";
     if (p->id == b->id) return "A pair needs two different relays.";
-    if (key.kind == PairKind::Blocking && p->is_transformer) return "Blocking is checked between the two ends of a line.";
+    if (key.kind == PairKind::Blocking && p->branch.kind != Kind::Line) return "Blocking is checked between the two ends of a line.";
     if (key.kind == PairKind::Blocking && branch_of(*p) != branch_of(*b)) return "Both relays should be on the same line to block each other.";
     if (!p->in_service) return p->name + " is out of service.";
     if (!b->in_service) return b->name + " is out of service.";
@@ -407,7 +409,7 @@ std::optional<Pair> pair_of(const edit::Study& study, const PairKey& key) {
 std::vector<int> relays_at(const edit::Study& study, const StudyTerminal& terminal) {
     std::vector<int> ids;
     for (const auto& rg : study.relay_groups) {
-        if (branch_of(rg) == terminal.branch && rg.at_from_terminal == terminal.at_from) ids.push_back(rg.id);
+        if (branch_of(rg) == terminal.branch && rg.end == terminal.end) ids.push_back(rg.id);
     }
     return ids;
 }
@@ -463,9 +465,12 @@ void tidy_pairs(Cases& cases) {
     });
 }
 
-void rename_element(edit::Study& study, int relay_id, const std::string& from, const std::string& to) {
+namespace {
+
+/// Make a change that changes no result, so worst cases that were up to date stay that way.
+template <class F>
+void keep_searches(edit::Study& study, F change) {
     Cases& cases = study.cases;
-    // Another name changes no result, so worst cases that were up to date stay that way.
     std::vector<PairSettings*> current;
     for (auto& s : cases.pairs) {
         if (!s.searched.empty() && !pair_problem(study, s.key()) && s.searched == signature_of(study, s)) current.push_back(&s);
@@ -474,6 +479,13 @@ void rename_element(edit::Study& study, int relay_id, const std::string& from, c
     for (auto& s : cases.coverage) {
         if (!s.searched.empty() && s.searched == coverage_signature(study, s.relay_id)) covered.push_back(&s);
     }
+    change();
+    for (auto* s : current) s->searched = signature_of(study, *s);
+    for (auto* s : covered) s->searched = coverage_signature(study, s->relay_id);
+}
+
+void follow_name(edit::Study& study, int relay_id, const std::string& from, const std::string& to) {
+    Cases& cases = study.cases;
     for (auto& rg : study.relay_groups) {
         if (rg.id == relay_id) edit::rename_element(rg, from, to);
     }
@@ -503,8 +515,74 @@ void rename_element(edit::Study& study, int relay_id, const std::string& from, c
             if (s.relay_id == relay_id) follow(c.element);
         }
     }
-    for (auto* s : current) s->searched = signature_of(study, *s);
-    for (auto* s : covered) s->searched = coverage_signature(study, s->relay_id);
+}
+
+RelayGroup* group_of(edit::Study& study, int id) {
+    const auto it = std::find_if(study.relay_groups.begin(), study.relay_groups.end(), [id](const auto& rg) { return rg.id == id; });
+    return it == study.relay_groups.end() ? nullptr : &*it;
+}
+
+std::vector<std::string> element_names(const RelayGroup& rg) {
+    std::vector<std::string> out;
+    for (const auto& e : rg.oc_elements) out.push_back(e.id);
+    for (const auto& z : rg.distance_zones) out.push_back(z.id);
+    for (const auto& d : rg.diff_elements) out.push_back(d.id);
+    return out;
+}
+
+bool can_be_called(const RelayGroup& rg, const std::string& name) {
+    return !edit::device_name_problem(name) && std::none_of(rg.devices.begin(), rg.devices.end(), [&name](const auto& d) { return d.id == name; }) &&
+           std::ranges::none_of(element_names(rg), [&name](const auto& e) { return e.starts_with(name + "."); });
+}
+
+} // namespace
+
+void rename_element(edit::Study& study, int relay_id, const std::string& from, const std::string& to) {
+    keep_searches(study, [&] { follow_name(study, relay_id, from, to); });
+}
+
+bool add_device(edit::Study& study, int relay_id, const std::string& name) {
+    RelayGroup* rg = group_of(study, relay_id);
+    if (!rg || !can_be_called(*rg, name)) return false;
+    keep_searches(study, [&] {
+        if (rg->devices.empty()) {
+            for (const auto& e : element_names(*rg)) follow_name(study, relay_id, e, name + "." + e);
+        }
+        protection::RelayDevice d;
+        d.id = name;
+        rg->devices.push_back(std::move(d));
+    });
+    return true;
+}
+
+bool rename_device(edit::Study& study, int relay_id, const std::string& from, const std::string& to) {
+    RelayGroup* rg = group_of(study, relay_id);
+    const auto d = rg ? std::find_if(rg->devices.begin(), rg->devices.end(), [&from](const auto& x) { return x.id == from; }) : std::vector<protection::RelayDevice>::iterator();
+    if (!rg || d == rg->devices.end()) return false;
+    if (from == to) return true;
+    if (!can_be_called(*rg, to)) return false;
+    keep_searches(study, [&] {
+        for (const auto& e : edit::elements_in(*rg, from)) follow_name(study, relay_id, e, to + e.substr(from.size()));
+        d->id = to;
+    });
+    return true;
+}
+
+std::optional<std::string> move_element(edit::Study& study, int relay_id, const std::string& element, const std::string& device) {
+    RelayGroup* rg = group_of(study, relay_id);
+    if (!rg || std::none_of(rg->devices.begin(), rg->devices.end(), [&device](const auto& d) { return d.id == device; })) return std::nullopt;
+    const auto names = element_names(*rg);
+    if (std::find(names.begin(), names.end(), element) == names.end()) return std::nullopt;
+    const auto* from = rg->device_of(element);
+    if (from && from->id == device) return element;
+    const auto let_go = [&](auto& all) {
+        for (auto& e : all) if (e.id == element || e.enabled_by == element) e.enabled_by.clear();
+    };
+    let_go(rg->oc_elements);
+    let_go(rg->distance_zones);
+    const std::string to = edit::free_element_name(*rg, device + "." + rg->short_name(element));
+    rename_element(study, relay_id, element, to);
+    return to;
 }
 
 void forget_missing_relays(edit::Study& study) {
@@ -562,8 +640,12 @@ std::string check_name(const edit::Study& study, const PairKey& key, const Eleme
     const auto *p = element_in(rows, check.primary), *b = element_in(columns, check.backup);
     if (p && b && p->sees == b->sees) {
         const bool ground = p->sees == protection::Sees::Ground;
-        if (p->zone > 0 && b->zone > 0) return "Zone " + std::to_string(p->zone) + " / Zone " + std::to_string(b->zone) + (ground ? ", ground" : ", phase");
-        if (p->overcurrent && b->overcurrent) return ground ? "Ground overcurrent" : p->sees == protection::Sees::Negative ? "Negative sequence" : "Phase overcurrent";
+        // Which relays, where they are recorded. In front, because the list may cut off the end.
+        const auto zone = [](const protection::MatrixElement& e) { return (e.device.empty() ? "" : e.device + " ") + "Zone " + std::to_string(e.zone); };
+        const auto who = [](const std::string& device, const char* side) { return device.empty() ? std::string(side) : device; };
+        const std::string in = p->device.empty() && b->device.empty() ? "" : ", " + who(p->device, "primary") + " / " + who(b->device, "backup");
+        if (p->zone > 0 && b->zone > 0) return zone(*p) + " / " + zone(*b) + (ground ? ", ground" : ", phase");
+        if (p->overcurrent && b->overcurrent) return (ground ? "Ground overcurrent" : p->sees == protection::Sees::Negative ? "Negative sequence" : "Phase overcurrent") + in;
     }
     const auto name = [](const std::string& id) { return id == protection::kAnyElement ? std::string("any element") : id; };
     return "Own check, " + name(check.primary) + " / " + name(check.backup);
@@ -650,7 +732,7 @@ std::vector<Ref> outages_near(const edit::Study& study, const PairKey& key, int 
     const auto* backup = find_id(study.relay_groups, key.backup_id);
     const auto at = primary ? protection::terminal_of(net, *primary) : std::nullopt;
     if (!at || !backup) return {};
-    return equipment_near(net, {at->bus, at->remote_bus}, {branch_of(*primary), branch_of(*backup)}, buses_out);
+    return equipment_near(net, buses_of(*at), {branch_of(*primary), branch_of(*backup)}, buses_out);
 }
 
 int states_to_try(const edit::Study& study, const std::vector<Pair>& pairs) {
@@ -874,4 +956,4 @@ std::string outages_name(const NetworkModel& net, const std::vector<Ref>& outage
     return text.empty() ? "Nothing out" : text + " out";
 }
 
-} // namespace vale::study
+} // namespace vail::study

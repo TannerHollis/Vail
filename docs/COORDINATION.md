@@ -1,5 +1,7 @@
 # Coordination viewer
 
+For a complete explanation with examples, see the [guide](guide/README.md).
+
 Relays are set in the main window, in the Relays panel beside the diagram. Their charts are in the coordination window. Both
 follow the fault on screen: place or move a fault, and every time is for that fault.
 
@@ -7,14 +9,14 @@ follow the fault on screen: place or move a fault, and every time is for that fa
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| Calculations | `vale/protection/coordination.hpp` | Operating times, points of a curve, outline of a zone. No Qt |
-| Pairs | `vale/protection/pairs.hpp` | Which relays back each other up, and how they do. No Qt. See [COORDINATION_STUDY.md](COORDINATION_STUDY.md) |
-| Changes | `vale/edit/relay_edit.hpp` | Starting values, checks, deleting, changing units. Used by the panel and by scripts. No Qt |
-| Damage | `vale/protection/damage.hpp` | How long transformers and conductors withstand current. No Qt |
+| Calculations | `vail/protection/coordination.hpp` | Operating times, points of a curve, outline of a zone. No Qt |
+| Pairs | `vail/protection/pairs.hpp` | Which relays back each other up, and how they do. No Qt. See [COORDINATION_STUDY.md](COORDINATION_STUDY.md) |
+| Changes | `vail/edit/relay_edit.hpp` | Starting values, checks, deleting, changing units. Used by the panel and by scripts. No Qt |
+| Damage | `vail/protection/damage.hpp` | How long transformers and conductors withstand current. No Qt |
 | Curves | `src/app/curve_plot` | Time-current curves on log-log axes. Draws, measures and drags; stores nothing |
 | Breaker | `src/app/breaker_dialog` | Name, trip time and pilot scheme of the relays at one breaker |
 | Reach | `src/app/reach_plot` | Distance zones and the fault on the R-X plane |
-| Time by distance | `src/app/time_plot`, `vale/study/trip_times.hpp` | Trip times against where the fault is. The second has no Qt and solves the faults |
+| Time by distance | `src/app/time_plot`, `vail/study/trip_times.hpp` | Trip times against where the fault is. The second has no Qt and solves the faults |
 | Window | `src/app/study_window` | A window of its own, for another monitor or snapped beside the main one |
 | Relays | `src/app/relays_panel` | In the main window: the relays, the small window with the settings of one, and its pairs |
 | Charts | `src/app/coordination_panel` | In the coordination window: the Curves, Reach, Times and This Fault pages |
@@ -27,17 +29,43 @@ Rules:
 - **Changing a relay keeps results.** Relay settings do not affect a power flow or fault, so `Change::Relays` leaves them on screen.
 - **Times come from the solver, not from the picture.** The engine uses each relay's own current, its direction and its CT.
   A curve alone cannot show infeed, or a relay that looks the other way.
-- **CT and VT ratios belong to each relay, not to the breaker.** Every overcurrent element, distance zone and differential
-  element has its own, with its other settings (double-click it in the list). The breaker (the relay group) has only what its relays share: the trip
+- **CT and VT ratios belong to each element, not to the breaker.** Every overcurrent element, distance zone and differential
+  element has its own, with its other settings (double-click it in the list). The breaker has only what all its relays share: the trip
   time, a name and the pilot scheme. Those are in a dialog: double-click the breaker in the list, or right-click the line on the diagram.
-  Files from before this had one ratio for each breaker, and open with that ratio on all its relays.
+  Files from before this had one ratio for each breaker, and open with that ratio on everything there.
 - **No made-up settings.** A new element starts without a pickup, and the first one at a breaker without a CT ratio. An element added while
   another is selected starts with the ratios of that one. The panel says what is missing.
   What the model knows is filled in: bus voltage, line angle and zero-sequence compensation.
 
+## Relays at a breaker
+
+A breaker often has more than one relay: a primary and a backup, or an older one that is left in. In the list:
+
+```
+SUBA Line 2-3
+  A   Primary, SEL-421
+    Z1P   Z2P   67N
+  B   Backup, GE L90
+    Z1P   Z2P   51N
+```
+
+- **Add one** with + > Relay. The first one takes the elements that are already there; the next ones start empty. A breaker
+  without any is fine: it has elements, and nobody has written down which relay they are in. Older files open that way.
+- **Records.** Double-click a relay for its role, manufacturer, model, serial number, firmware, settings date and notes. Everything but the name
+  is optional. None of it changes a result.
+- **In service.** Clear it to take one relay out with everything in it, and see whether the other one still coordinates.
+- **Names.** An element belongs to a relay by its name: `A.Z1P` is the Z1P of relay A, so both relays can have a Z1P. The list
+  shows the short name. Charts, checks, scripts and the trip equation use the whole name. That is why the name of a relay can
+  only have letters, digits and underscores.
+- **Conditions stay within a relay.** An element can only be enabled by another one in the same relay. Moving an element
+  (right-click > Move to Relay) therefore takes its conditions off.
+- The pilot scheme and the trip equation are for the whole breaker, and can use the elements of all its relays.
+
+`protection::RelayGroup` is the breaker and `protection::RelayDevice` one of its relays.
+
 ## Conditions
 
-Every zone and overcurrent element can be **enabled by** one other zone or overcurrent element at the same breaker. It then only
+Every zone and overcurrent element can be **enabled by** one other zone or overcurrent element of the same relay. It then only
 operates while that one picks up: a zone with a fault detector, or an overcurrent that a zone lets through (torque control).
 
 - Pickup counts, not the trip. The delay of the element that enables adds nothing.
@@ -114,7 +142,7 @@ gives the relay's other zones the same settings, converted if they are in other 
 zone, which is what is left of it. The blinders button above the chart shows the whole zones instead, with their blinders or load area and
 hatching over what is blocked. The maximum load of the line is shaded if it has one. How close that comes is checked in the study window: see COORDINATION_STUDY.md.
 
-A relay usually measures load with positive-sequence quantities, and some let a fault through that is not balanced. Vale does neither:
+A relay usually measures load with positive-sequence quantities, and some let a fault through that is not balanced. Vail does neither:
 it blocks whatever its loop measures outside the blinders or in the area.
 
 ## Damage curves
@@ -130,7 +158,7 @@ long it withstands it.
   when through faults are frequent, and always above 30 MVA. Where heat is the lower limit, that is used.
 - The dashed curve is for delta and grounded-wye transformers. A ground fault on the wye side shows only 58 % of its
   current on the delta side, so a relay there has to clear the dashed curve.
-- Up to 5 MVA, Z is the transformer's own. Above that the standard adds the system's. Vale solves a three-phase fault at each
+- Up to 5 MVA, Z is the transformer's own. Above that the standard adds the system's. Vail solves a three-phase fault at each
   side of the transformer and takes the larger current through it, so the curve changes with the network around it.
 - The points and rules were taken from published summaries of the standard, not from its text.
 
@@ -138,7 +166,7 @@ long it withstands it.
 steel core. Reclosing is not counted: the conductor heats again before it has cooled, so add the times of all shots together.
 The curve stops at 10 s, beyond which the method is too strict.
 
-Three-winding transformers have no damage curve yet.
+Three-winding transformers have no damage curve yet. Relays can be at each of their three sides, and in every grounded neutral.
 
 ## Pairs
 

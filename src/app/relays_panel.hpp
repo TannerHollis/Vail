@@ -2,7 +2,7 @@
 
 #include "relay_view.hpp"
 
-#include <vale/study/results.hpp>
+#include <vail/study/results.hpp>
 
 #include <functional>
 #include <map>
@@ -19,7 +19,7 @@ class QToolButton;
 class QTreeWidget;
 class QTreeWidgetItem;
 
-namespace vale::app {
+namespace vail::app {
 
 /// The relays of the model in the main window: their settings, operating times and coordination pairs. It changes nothing
 /// itself: the signals ask the window to.
@@ -37,7 +37,7 @@ public:
     void set_fault(const shortcircuit::FaultResult* fault);
 
     void select(const RelayRef& ref);
-    void add_relay(Ref branch, bool at_from);
+    void add_relay(Ref branch, End end);
     void add_element(RelayRef::Part part);
     void delete_selected();
     /// Open the settings of the selected element in a small window in front of `over`, or ask for those of the breaker.
@@ -46,21 +46,24 @@ public:
 
 signals:
     /// The user selected something here.
-    void chosen(const vale::app::RelayRef& ref);
+    void chosen(const vail::app::RelayRef& ref);
     /// The user gave an element another name. Elements go by their names, so whoever commits this has to follow it everywhere.
-    void renamed(const vale::app::RelayRef& from, const vale::app::RelayRef& to);
-    void added(const vale::app::RelayRef& ref);
+    void renamed(const vail::app::RelayRef& from, const vail::app::RelayRef& to);
+    void added(const vail::app::RelayRef& ref);
     /// The user wants to change what the relays at a breaker have in common: its trip time, name and pilot scheme.
     void breaker_wanted(int relay_id);
-    void edited(const QString& what, const std::vector<vale::protection::RelayGroup>& relays);
+    /// The user wants to change one of the relays at a breaker, or with an empty name to add one.
+    void device_wanted(int relay_id, const std::string& device);
+    void move_wanted(const vail::app::RelayRef& element, const std::string& device);
+    void edited(const QString& what, const std::vector<vail::protection::RelayGroup>& relays);
     /// The list of pairs depends on those of this relay being evaluated.
     void pairs_wanted(int relay_id);
-    void pair_chosen(const vale::study::PairKey& key);
-    void pair_switched(const vale::study::PairKey& key, bool on);
+    void pair_chosen(const vail::study::PairKey& key);
+    void pair_switched(const vail::study::PairKey& key, bool on);
     void new_pair_requested(int relay_id);
-    void matrix_requested(const vale::study::PairKey& key);
-    void pair_removed(const vale::study::PairKey& key);
-    void search_requested(const std::vector<vale::study::PairKey>& keys);
+    void matrix_requested(const vail::study::PairKey& key);
+    void pair_removed(const vail::study::PairKey& key);
+    void search_requested(const std::vector<vail::study::PairKey>& keys);
     void margin_changed(double seconds);
     /// Something the user should know about a change.
     void notice(const QString& text);
@@ -77,6 +80,7 @@ private:
 
     void build_form();
     void refresh_form();
+    [[nodiscard]] bool on_element() const { return selected_ && (selected_->part == Part::Overcurrent || selected_->part == Part::Zone); }
     [[nodiscard]] bool& in_use(); // of the selected element
     [[nodiscard]] QString form_shape() const; // the rows of the form depend on this
     void ratios(QFormLayout* form, const std::function<protection::InstrumentTransformers&()>& value);
@@ -125,4 +129,4 @@ private:
     QPushButton* search_;
 };
 
-} // namespace vale::app
+} // namespace vail::app

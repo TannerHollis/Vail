@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 670 305" width="670" font-family="Segoe UI, sans-serif">
+<rect x="220" y="8" width="230" height="46" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="335" y="28.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">execute_batched_faults()</text>
+<text x="335" y="42.83" font-size="10.3" fill="#5f6368" text-anchor="middle">a list of faults, all with known Z</text>
+<path d="M335 54 L335 73" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M335 78 L331.74 70.7 L338.26 70.7 Z" fill="#5f6368"/>
+<rect x="220" y="80" width="230" height="46" rx="6" fill="#fef3e0" stroke="#e37400" stroke-width="1.3"/>
+<text x="335" y="100.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Wanted, and is there a GPU?</text>
+<text x="335" y="114.83" font-size="10.3" fill="#5f6368" text-anchor="middle">with double precision</text>
+<path d="M220 103 L120 103 L120 143" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M120 148 L116.74 140.7 L123.26 140.7 Z" fill="#188038"/>
+<text x="168" y="96.67" font-size="10.5" fill="#188038" text-anchor="middle">yes</text>
+<path d="M450 103 L550 103 L550 143" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M550 148 L546.74 140.7 L553.26 140.7 Z" fill="#5f6368"/>
+<text x="502" y="96.67" font-size="10.5" fill="#5f6368" text-anchor="middle">no</text>
+<rect x="20" y="150" width="200" height="58" rx="6" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/>
+<text x="120" y="169.47" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">OpenCL kernel</text>
+<text x="120" y="183.88" font-size="10.3" fill="#5f6368" text-anchor="middle">one work item for each fault,</text>
+<text x="120" y="197.78" font-size="10.3" fill="#5f6368" text-anchor="middle">in groups of 64</text>
+<rect x="450" y="150" width="200" height="58" rx="6" fill="#e0f2f1" stroke="#00796b" stroke-width="1.3"/>
+<text x="550" y="169.47" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Processor</text>
+<text x="550" y="183.88" font-size="10.3" fill="#5f6368" text-anchor="middle">64 faults or more: all cores,</text>
+<text x="550" y="197.78" font-size="10.3" fill="#5f6368" text-anchor="middle">otherwise one</text>
+<path d="M220 179 L445 179" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M450 179 L442.7 182.26 L442.7 175.74 Z" fill="#d93025"/>
+<text x="335" y="172.68" font-size="10.5" fill="#5f6368" text-anchor="middle">if any call fails</text>
+<rect x="220" y="250" width="230" height="46" rx="6" fill="#f3e8fd" stroke="#7627bb" stroke-width="1.3"/>
+<text x="335" y="270.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Sequence and phase values</text>
+<text x="335" y="284.83" font-size="10.3" fill="#5f6368" text-anchor="middle">currents and voltages at the fault</text>
+<path d="M120 208 L120 273 L215 273" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M220 273 L212.7 276.26 L212.7 269.74 Z" fill="#5f6368"/>
+<path d="M550 208 L550 273 L455 273" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M450 273 L457.3 269.74 L457.3 276.26 Z" fill="#5f6368"/>
+</svg>

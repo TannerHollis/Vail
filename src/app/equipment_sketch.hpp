@@ -2,13 +2,13 @@
 
 #include "theme.hpp"
 
-#include <vale/core/equipment_ref.hpp>
+#include <vail/core/equipment_ref.hpp>
 
 #include <QWidget>
 
 #include <vector>
 
-namespace vale::app {
+namespace vail::app {
 
 /// A piece of equipment between its buses, as on the diagram, in the colors of their voltages.
 class EquipmentSketch : public QWidget {
@@ -39,4 +39,4 @@ private:
     Contents contents_;
 };
 
-} // namespace vale::app
+} // namespace vail::app

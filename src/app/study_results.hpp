@@ -2,7 +2,7 @@
 
 #include "cases.hpp"
 
-#include <vale/study/results.hpp>
+#include <vail/study/results.hpp>
 
 #include <QTimer>
 #include <QWidget>
@@ -15,7 +15,7 @@ class QLabel;
 class QPushButton;
 class QTableWidget;
 
-namespace vale::app {
+namespace vail::app {
 
 /// Solves every study in the background, shortly after the last request. A newer request replaces the one at work.
 class StudyRunner : public QObject {
@@ -29,7 +29,7 @@ public:
     [[nodiscard]] bool busy() const { return wanted_ || thread_.joinable(); }
 
 signals:
-    void done(const vale::study::StudyResults& results);
+    void done(const vail::study::StudyResults& results);
 
 private:
     void start();
@@ -54,7 +54,7 @@ public:
     [[nodiscard]] int study_id() const { return study_id_; }
 
 signals:
-    void run_requested(vale::app::CaseRef ref);
+    void run_requested(vail::app::CaseRef ref);
     void accept_requested(int study_id);
 
 private:
@@ -77,4 +77,4 @@ private:
     QLabel* details_;
 };
 
-} // namespace vale::app
+} // namespace vail::app

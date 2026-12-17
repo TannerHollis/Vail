@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace vale::app {
+namespace vail::app {
 
 namespace {
 
@@ -356,4 +356,4 @@ void ReachPlot::draw(QPainter& p, const QRectF& whole, const PlotColors& colors,
     readout.draw(p, {a.left() + 8.0, a.bottom() - readout.size(m).height() - 8.0}, colors);
 }
 
-} // namespace vale::app
+} // namespace vail::app

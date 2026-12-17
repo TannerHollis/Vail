@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 396" width="680" font-family="Segoe UI, sans-serif">
+<text x="14" y="16.38" font-size="12.5" fill="#1a73e8" text-anchor="start" font-weight="600">Positive sequence</text>
+<path d="M17 80 L35 80" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M20 84 L32 84" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M23 88 L29 88" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M26 80 L26 58" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M26 58 L64 58" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M98 58 L136 58" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="64" y="52" width="34" height="12" fill="#fff" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="81" y="46.02" font-size="11.5" fill="#1a73e8" text-anchor="middle">0.002+j0.12</text>
+<path d="M136 43 L136 73" fill="none" stroke="#1a73e8" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="136" y="87.67" font-size="10.5" fill="#5f6368" text-anchor="middle">1</text>
+<path d="M136 58 L174 58" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M208 58 L246 58" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="174" y="52" width="34" height="12" fill="#fff" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="191" y="46.02" font-size="11.5" fill="#1a73e8" text-anchor="middle">0.002+j0.065</text>
+<path d="M246 43 L246 73" fill="none" stroke="#1a73e8" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="246" y="87.67" font-size="10.5" fill="#5f6368" text-anchor="middle">2</text>
+<path d="M246 58 L284 58" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M318 58 L356 58" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="284" y="52" width="34" height="12" fill="#fff" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="301" y="46.02" font-size="11.5" fill="#1a73e8" text-anchor="middle">0.006+j0.04</text>
+<path d="M356 35 L356 81" fill="none" stroke="#d93025" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="356" y="27.85" font-size="11" fill="#202124" text-anchor="middle">3</text>
+<path d="M356 58 L389 58" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M423 58 L456 58" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="389" y="52" width="34" height="12" fill="#fff" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="406" y="46.02" font-size="11.5" fill="#1a73e8" text-anchor="middle">0.0015+j0.05</text>
+<path d="M456 43 L456 73" fill="none" stroke="#1a73e8" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="456" y="87.67" font-size="10.5" fill="#5f6368" text-anchor="middle">4</text>
+<path d="M456 58 L489 58" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M523 58 L556 58" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="489" y="52" width="34" height="12" fill="#fff" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="506" y="46.02" font-size="11.5" fill="#1a73e8" text-anchor="middle">0.008+j0.06</text>
+<path d="M556 43 L556 73" fill="none" stroke="#1a73e8" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="556" y="87.67" font-size="10.5" fill="#5f6368" text-anchor="middle">5</text>
+<path d="M556 58 L584 58" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M618 58 L646 58" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="584" y="52" width="34" height="12" fill="#fff" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="601" y="46.02" font-size="11.5" fill="#1a73e8" text-anchor="middle">0.0015+j0.1</text>
+<path d="M646 58 L646 80" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M637 80 L655 80" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M640 84 L652 84" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M643 88 L649 88" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M356 70 L374 70 L374 84" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M374 84 L374 94" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M374 118 L374 128" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="368" y="94" width="12" height="24" fill="#fff" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="386" y="110.03" font-size="11.5" fill="#1a73e8" text-anchor="start">-j4, the capacitor</text>
+<path d="M365 128 L383 128" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M368 132 L380 132" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M371 136 L377 136" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="81" y="31.5" font-size="10" fill="#5f6368" text-anchor="middle">UNIT_1</text>
+<text x="191" y="31.5" font-size="10" fill="#5f6368" text-anchor="middle">GSU_T1</text>
+<text x="301" y="31.5" font-size="10" fill="#5f6368" text-anchor="middle">both lines</text>
+<text x="406" y="31.5" font-size="10" fill="#5f6368" text-anchor="middle">AUTO_T2</text>
+<text x="506" y="31.5" font-size="10" fill="#5f6368" text-anchor="middle">LINE_4_5_230</text>
+<text x="601" y="31.5" font-size="10" fill="#5f6368" text-anchor="middle">NORTH_GEN</text>
+<text x="14" y="172.38" font-size="12.5" fill="#188038" text-anchor="start" font-weight="600">Zero sequence</text>
+<path d="M127 244 L145 244" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M130 248 L142 248" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M133 252 L139 252" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M136 244 L136 222" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M136 222 L174 222" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M208 222 L246 222" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="174" y="216" width="34" height="12" fill="#fff" stroke="#188038" stroke-width="1.5"/>
+<text x="191" y="210.03" font-size="11.5" fill="#188038" text-anchor="middle">0.002+j0.065</text>
+<path d="M246 207 L246 237" fill="none" stroke="#188038" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="246" y="251.68" font-size="10.5" fill="#5f6368" text-anchor="middle">2</text>
+<path d="M246 222 L284 222" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M318 222 L356 222" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="284" y="216" width="34" height="12" fill="#fff" stroke="#188038" stroke-width="1.5"/>
+<text x="301" y="210.03" font-size="11.5" fill="#188038" text-anchor="middle">0.027+j0.19</text>
+<path d="M356 199 L356 245" fill="none" stroke="#d93025" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="356" y="191.85" font-size="11" fill="#202124" text-anchor="middle">3</text>
+<path d="M356 222 L393 222" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M427 222 L464 222" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="393" y="216" width="34" height="12" fill="#fff" stroke="#188038" stroke-width="1.5"/>
+<text x="410" y="210.03" font-size="11.5" fill="#188038" text-anchor="middle">0.00075+j0.0225</text>
+<circle cx="464" cy="222" r="3" fill="#188038"/>
+<path d="M464 222 L491 222" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M525 222 L552 222" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="491" y="216" width="34" height="12" fill="#fff" stroke="#188038" stroke-width="1.5"/>
+<text x="508" y="243.68" font-size="10.5" fill="#188038" text-anchor="middle">0.00075+j0.0225</text>
+<path d="M552 207 L552 237" fill="none" stroke="#188038" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="552" y="201.68" font-size="10.5" fill="#5f6368" text-anchor="middle">4</text>
+<path d="M552 222 L582 222" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M616 222 L646 222" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="582" y="216" width="34" height="12" fill="#fff" stroke="#188038" stroke-width="1.5"/>
+<text x="599" y="210.03" font-size="11.5" fill="#188038" text-anchor="middle">0.024+j0.22</text>
+<path d="M646 222 L646 244" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M637 244 L655 244" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M640 248 L652 248" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M643 252 L649 252" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M464 222 L464 248" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M464 248 L464 261" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M464 291 L464 304" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="458" y="261" width="12" height="30" fill="#fff" stroke="#188038" stroke-width="1.5"/>
+<text x="476" y="280.02" font-size="11.5" fill="#188038" text-anchor="start">0.003+j0.12, buried delta</text>
+<path d="M455 304 L473 304" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M458 308 L470 308" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M461 312 L467 312" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M356 236 L374 236 L374 248" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M374 248 L374 264" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M374 288 L374 304" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="368" y="264" width="12" height="24" fill="#fff" stroke="#188038" stroke-width="1.5"/>
+<text x="362" y="280.02" font-size="11.5" fill="#188038" text-anchor="end">-j4</text>
+<path d="M365 304 L383 304" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M368 308 L380 308" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M371 312 L377 312" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="191" y="191.5" font-size="10" fill="#5f6368" text-anchor="middle">GSU_T1, its delta</text>
+<text x="301" y="191.5" font-size="10" fill="#5f6368" text-anchor="middle">both, coupled</text>
+<text x="606" y="191.5" font-size="10" fill="#5f6368" text-anchor="middle">line and NORTH_GEN</text>
+<rect x="20" y="336" width="200" height="46" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="120" y="356.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">By hand</text>
+<text x="120" y="370.83" font-size="10.3" fill="#5f6368" text-anchor="middle">Z<tspan dy="0.25em" font-size="75%">1</tspan><tspan dy="-0.19em"> = 0.00557 + j0.11165</tspan></text>
+<rect x="240" y="336" width="200" height="46" rx="6" fill="#fef3e0" stroke="#e37400" stroke-width="1.3"/>
+<text x="340" y="356.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">By hand</text>
+<text x="340" y="370.83" font-size="10.3" fill="#5f6368" text-anchor="middle">Z<tspan dy="0.25em" font-size="75%">2</tspan><tspan dy="-0.19em"> = 0.00466 + j0.11165</tspan></text>
+<rect x="460" y="336" width="200" height="46" rx="6" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/>
+<text x="560" y="356.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">By hand</text>
+<text x="560" y="370.83" font-size="10.3" fill="#5f6368" text-anchor="middle">Z<tspan dy="0.25em" font-size="75%">0</tspan><tspan dy="-0.19em"> = 0.00501 + j0.07474</tspan></text>
+</svg>

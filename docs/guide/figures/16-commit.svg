@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 300" width="660" font-family="Segoe UI, sans-serif">
+<rect x="40" y="12" width="140" height="32" rx="6" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/>
+<text x="110" y="32.38" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Script</text>
+<path d="M110 44 L110 290" fill="none" stroke="#5f6368" stroke-width="1" stroke-linejoin="round" stroke-dasharray="4 4"/>
+<rect x="260" y="12" width="140" height="32" rx="6" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/>
+<text x="330" y="32.38" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">LiveStudy</text>
+<path d="M330 44 L330 290" fill="none" stroke="#5f6368" stroke-width="1" stroke-linejoin="round" stroke-dasharray="4 4"/>
+<rect x="480" y="12" width="140" height="32" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="550" y="32.38" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Window</text>
+<path d="M550 44 L550 290" fill="none" stroke="#5f6368" stroke-width="1" stroke-linejoin="round" stroke-dasharray="4 4"/>
+<path d="M110 72 L325 72" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M330 72 L322.7 75.26 L322.7 68.74 Z" fill="#188038"/>
+<text x="220" y="67.67" font-size="10.5" fill="#202124" text-anchor="middle">with study.edit(&quot;Uprate&quot;)</text>
+<path d="M110 106 L325 106" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M330 106 L322.7 109.26 L322.7 102.74 Z" fill="#188038"/>
+<text x="220" y="101.67" font-size="10.5" fill="#202124" text-anchor="middle">line.x1_pu *= 0.8</text>
+<path d="M110 140 L325 140" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M330 140 L322.7 143.26 L322.7 136.74 Z" fill="#188038"/>
+<text x="220" y="135.68" font-size="10.5" fill="#202124" text-anchor="middle">end of the block</text>
+<path d="M330 174 L545 174" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M550 174 L542.7 177.26 L542.7 170.74 Z" fill="#188038"/>
+<text x="440" y="169.68" font-size="10.5" fill="#202124" text-anchor="middle">commit: text, name, revision 7</text>
+<path d="M550 236 L335 236" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M330 236 L337.3 232.74 L337.3 239.26 Z" fill="#1a73e8"/>
+<text x="440" y="231.68" font-size="10.5" fill="#202124" text-anchor="middle">answer: revision 8</text>
+<path d="M330 268 L115 268" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M110 268 L117.3 264.74 L117.3 271.26 Z" fill="#188038"/>
+<text x="220" y="263.68" font-size="10.5" fill="#202124" text-anchor="middle">next line of the script</text>
+<text x="560" y="199.68" font-size="10.5" fill="#1a73e8" text-anchor="start">check the text</text>
+<text x="560" y="214.68" font-size="10.5" fill="#1a73e8" text-anchor="start">one undo step</text>
+<text x="340" y="95.67" font-size="10.5" fill="#5f6368" text-anchor="start">keep a copy</text>
+</svg>

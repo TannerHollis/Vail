@@ -1,11 +1,11 @@
-#include <vale/study/coverage.hpp>
+#include <vail/study/coverage.hpp>
 
 #include "search_common.hpp"
 
-#include <vale/core/parallel.hpp>
-#include <vale/protection/coordination.hpp>
-#include <vale/protection/stepped_event.hpp>
-#include <vale/study/run.hpp>
+#include <vail/core/parallel.hpp>
+#include <vail/protection/coordination.hpp>
+#include <vail/protection/stepped_event.hpp>
+#include <vail/study/run.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -13,7 +13,7 @@
 #include <numbers>
 #include <set>
 
-namespace vale::study {
+namespace vail::study {
 
 namespace {
 
@@ -31,15 +31,7 @@ const T* find_id(const std::vector<T>& items, int id) {
     return it == items.end() ? nullptr : &*it;
 }
 
-bool in_use(const RelayGroup& rg, const NetworkModel& net) {
-    if (!rg.in_service) return false;
-    if (rg.is_transformer) {
-        const auto* x = find_id(net.transformers_2w(), rg.branch_id);
-        return x && x->in_service;
-    }
-    const auto* l = find_id(net.lines(), rg.branch_id);
-    return l && l->in_service;
-}
+bool in_use(const RelayGroup& rg, const NetworkModel& net) { return rg.in_service && protection::branch_in_service(net, rg.branch); }
 
 /// A relay with everything that looking at its reach takes.
 struct Subject {
@@ -159,7 +151,7 @@ std::vector<Ref> near_relay(const edit::Study& study, int relay_id) {
     const auto* rg = find_id(study.relay_groups, relay_id);
     const auto at = rg ? protection::terminal_of(study.network, *rg) : std::nullopt;
     if (!at) return {};
-    return equipment_near(study.network, {at->bus, at->remote_bus}, {branch_of(*rg)}, study.cases.coordination.buses_out);
+    return equipment_near(study.network, buses_of(*at), {branch_of(*rg)}, study.cases.coordination.buses_out);
 }
 
 /// Whether anything behind the relay feeds a fault in its line. Without that it has nothing to clear.
@@ -175,7 +167,7 @@ bool has_source_behind(const edit::Study& study, int relay_id, const NetworkMode
         };
         for (const auto& l : net.lines()) if (l.in_service && Ref{Kind::Line, l.id} != branch_of(rg)) join({l.bus_from, l.bus_to});
         for (const auto& x : net.transformers_2w()) if (x.in_service && Ref{Kind::Transformer2W, x.id} != branch_of(rg)) join({x.bus_primary, x.bus_secondary});
-        for (const auto& x : net.transformers_3w()) if (x.in_service) join({x.bus_primary, x.bus_secondary, x.bus_tertiary});
+        for (const auto& x : net.transformers_3w()) if (x.in_service && Ref{Kind::Transformer3W, x.id} != branch_of(rg)) join({x.bus_primary, x.bus_secondary, x.bus_tertiary});
     }
     const auto feeds = [&live](const auto& source) { return source.in_service && live.contains(source.bus_id); };
     return std::any_of(net.generators().begin(), net.generators().end(), feeds) || std::any_of(net.ibrs().begin(), net.ibrs().end(), feeds);
@@ -183,7 +175,7 @@ bool has_source_behind(const edit::Study& study, int relay_id, const NetworkMode
 
 std::string signature_with(const edit::Study& study, int relay_id, const std::string& network) {
     const auto& setup = study.cases.coordination;
-    std::string text = network + std::to_string(setup.buses_out) + (setup.two_out ? "two" : "one");
+    std::string text = network + kSearchVersion + std::to_string(setup.buses_out) + (setup.two_out ? "two" : "one");
     for (const bool on : setup.fault_types) text += on ? '+' : '-';
     return hash_of(text + relays_text(study, {relay_id}));
 }
@@ -203,12 +195,12 @@ bool sees_load(const RelayGroup& rg, const std::string& id, Real amps, Real kv, 
     const auto enabled = [&](const std::string& by) { return by.empty() || (depth < 8 && sees_load(rg, by, amps, kv, angle_deg, depth + 1)); };
     for (const auto& e : rg.oc_elements) {
         if (e.id != id) continue;
-        return e.enabled && e.quantity == protection::OCQuantity::PhaseMaxABC && e.pickup_sec_amps > 0.0 && e.transformers.known() &&
+        return rg.uses(e) && e.quantity == protection::OCQuantity::PhaseMaxABC && e.pickup_sec_amps > 0.0 && e.transformers.known() &&
                amps >= e.pickup_sec_amps * e.transformers.ct_ratio() && enabled(e.enabled_by);
     }
     for (const auto& z : rg.distance_zones) {
         if (z.id != id) continue;
-        if (!z.enabled || z.loop_type != protection::DistanceLoopType::Phase21P || !z.transformers.known()) return false;
+        if (!rg.uses(z) || z.loop_type != protection::DistanceLoopType::Phase21P || !z.transformers.known()) return false;
         if (amps < z.min_current_pct / 100.0 * z.transformers.ct_primary_amps) return false;
         const Real ohms = kv * 1000.0 / (std::numbers::sqrt3 * amps) * (z.in_primary_ohms ? 1.0 : z.transformers.z_ohms_pri_to_sec_factor());
         for (int step = -8; step <= 8; ++step) {
@@ -222,7 +214,7 @@ bool sees_load(const RelayGroup& rg, const std::string& id, Real amps, Real kv, 
 
 std::vector<LoadRow> load_rows(const edit::Study& study, const RelayGroup& rg) {
     std::vector<LoadRow> out;
-    const auto* line = rg.is_transformer ? nullptr : find_id(study.network.lines(), rg.branch_id);
+    const auto* line = rg.branch.kind != Kind::Line ? nullptr : find_id(study.network.lines(), rg.branch.id);
     if (!line || line->max_load_mva <= 0.0 || !study.cases.coordination.check_load) return out;
     const Real kv = study.network.bus_by_id(line->bus_from).base_kv;
     if (kv <= 0.0) return out;
@@ -241,10 +233,10 @@ std::vector<LoadRow> load_rows(const edit::Study& study, const RelayGroup& rg) {
     };
     // What only enables others may well pick up for load.
     for (const auto& z : rg.distance_zones) {
-        if (z.enabled && z.trips && z.loop_type == protection::DistanceLoopType::Phase21P) add(z.id);
+        if (rg.uses(z) && z.trips && z.loop_type == protection::DistanceLoopType::Phase21P) add(z.id);
     }
     for (const auto& e : rg.oc_elements) {
-        if (e.enabled && e.trips && e.quantity == protection::OCQuantity::PhaseMaxABC) add(e.id);
+        if (rg.uses(e) && e.trips && e.quantity == protection::OCQuantity::PhaseMaxABC) add(e.id);
     }
     return out;
 }
@@ -276,11 +268,13 @@ std::vector<CoveredLine> covered_lines(const edit::Study& study, int relay_id) {
     const auto at = rg ? protection::terminal_of(study.network, *rg) : std::nullopt;
     if (!at) return {};
     std::vector<CoveredLine> out;
-    if (!rg->is_transformer) out.push_back({{Kind::Line, rg->branch_id}, rg->at_from_terminal, true});
+    if (is_neutral(rg->end)) return {}; // it looks no way in particular
+    if (rg->branch.kind == Kind::Line) out.push_back({rg->branch, rg->end == End::First, true});
     for (const auto& l : study.network.lines()) {
         const Ref ref{Kind::Line, l.id};
         if (!l.in_service || ref == branch_of(*rg)) continue;
-        if (l.bus_from == at->remote_bus || l.bus_to == at->remote_bus) out.push_back({ref, l.bus_from == at->remote_bus, false});
+        const auto seen = [&at](int bus) { return std::find(at->looks_at.begin(), at->looks_at.end(), bus) != at->looks_at.end(); };
+        if (seen(l.bus_from) || seen(l.bus_to)) out.push_back({ref, seen(l.bus_from), false});
     }
     return out;
 }
@@ -435,4 +429,4 @@ void bring_back(Cases& cases, int relay_id, const std::vector<Ref>& outages) {
     if (std::erase_if(s.ruled_out, [&](const RuledOut& r) { return same_outage(r.outages, outages); }) > 0 && !s.searched.empty()) s.searched = "brought back";
 }
 
-} // namespace vale::study
+} // namespace vail::study

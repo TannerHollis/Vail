@@ -1,12 +1,12 @@
-#include <vale/edit/study_edit.hpp>
-#include <vale/study/pairs.hpp>
+#include <vail/edit/study_edit.hpp>
+#include <vail/study/pairs.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include <stdexcept>
 
-namespace vale::edit {
+namespace vail::edit {
 
 namespace {
 
@@ -36,6 +36,7 @@ bool exists(const NetworkModel& net, Ref ref) {
         case Kind::Inverter: return has_id(net.ibrs(), ref.id);
         case Kind::Load: return has_id(net.loads(), ref.id);
         case Kind::Shunt: return has_id(net.shunts(), ref.id);
+        case Kind::GroundingBank: return has_id(net.grounding_banks(), ref.id);
     }
     return false;
 }
@@ -52,12 +53,13 @@ void remove(Study& study, const std::vector<Ref>& refs) {
             case Kind::Inverter: erase_id(net.ibrs_mut(), r.id); break;
             case Kind::Load: erase_id(net.loads_mut(), r.id); break;
             case Kind::Shunt: erase_id(net.shunts_mut(), r.id); break;
+            case Kind::GroundingBank: erase_id(net.grounding_banks_mut(), r.id); break;
         }
     }
 
     auto& groups = study.relay_groups;
     std::erase_if(groups, [&net](const protection::RelayGroup& rg) {
-        return !exists(net, {rg.is_transformer ? Kind::Transformer2W : Kind::Line, rg.branch_id});
+        return !exists(net, rg.branch);
     });
     const auto forget_missing = [&groups](int& id) {
         if (!has_id(groups, id)) id = -1;
@@ -135,6 +137,7 @@ Study extract(const Study& study, const std::vector<Ref>& refs) {
     copy_if(net.ibrs(), out.ibrs_mut(), on_bus);
     copy_if(net.loads(), out.loads_mut(), on_bus);
     copy_if(net.shunts(), out.shunts_mut(), on_bus);
+    copy_if(net.grounding_banks(), out.grounding_banks_mut(), on_bus);
     return clip;
 }
 
@@ -202,6 +205,7 @@ std::vector<Ref> paste(Study& study, const Study& source, Real dx, Real dy) {
     attach(clip.network.ibrs(), Kind::Inverter, [&](InverterBasedResource&& e) { return net.add_ibr(std::move(e)); });
     attach(clip.network.loads(), Kind::Load, [&](Load&& e) { return net.add_load(std::move(e)); });
     attach(clip.network.shunts(), Kind::Shunt, [&](Shunt&& e) { return net.add_shunt(std::move(e)); });
+    attach(clip.network.grounding_banks(), Kind::GroundingBank, [&](GroundingBank&& e) { return net.add_grounding_bank(std::move(e)); });
     return added;
 }
 
@@ -268,6 +272,7 @@ void rebase_mva(NetworkModel& net, Real new_base) {
     for (auto& g : net.generators_mut()) {
         scale(g.ra_pu, g.xd_sub_pu, g.xd_tran_pu, g.xd_sync_pu, g.r2_pu, g.x2_pu, g.r0_pu, g.x0_pu, g.rn_pu, g.xn_pu);
     }
+    for (auto& g : net.grounding_banks_mut()) scale(g.r0_pu, g.x0_pu, g.rn_pu, g.xn_pu);
     net.set_base_mva(new_base);
 }
 
@@ -286,6 +291,13 @@ std::vector<Issue> check(const NetworkModel& net) {
         issues.push_back({true, "No bus is set as the swing (slack) bus.", {}});
     } else if (slacks.size() > 1) {
         issues.push_back({true, "More than one bus is set as the swing (slack) bus.", slacks});
+    }
+
+    for (const auto& l : net.lines()) {
+        for (const auto& poles : {l.breaker_from_closed, l.breaker_to_closed}) {
+            if (poles[0] == poles[1] && poles[1] == poles[2]) continue;
+            issues.push_back({true, "Line " + l.name + " has a breaker with only some poles open. Open or close all three.", {{Kind::Line, l.id}}});
+        }
     }
 
     std::map<int, std::vector<int>> neighbors;
@@ -312,6 +324,9 @@ std::vector<Issue> check(const NetworkModel& net) {
     }
     for (const auto& x : net.transformers_3w()) {
         if (!x.in_service) continue;
+        if (std::abs(x.z1_p_pu + x.z1_s_pu) < 1e-9 || std::abs(x.z1_s_pu + x.z1_t_pu) < 1e-9 || std::abs(x.z1_t_pu + x.z1_p_pu) < 1e-9) {
+            issues.push_back({true, "Transformer " + x.name + " has no positive-sequence impedance.", {{Kind::Transformer3W, x.id}}});
+        }
         link(x.bus_primary, x.bus_secondary);
         link(x.bus_primary, x.bus_tertiary);
     }
@@ -366,6 +381,9 @@ std::vector<Issue> check_fault_data(const NetworkModel& net, bool ground_fault) 
     for (const auto& l : net.lines()) {
         if (!l.in_service) continue;
         const Ref ref{Kind::Line, l.id};
+        for (const auto& poles : {l.breaker_from_closed, l.breaker_to_closed}) {
+            if (poles[0] != poles[1] || poles[1] != poles[2]) issues.push_back({true, "Line " + l.name + " has a breaker with only some poles open. Open or close all three.", {ref}});
+        }
         need(zero(l.z1_pu()), "Line " + l.name, z1, ref);
         need(ground_fault && zero(l.z0_pu()), "Line " + l.name, z0, ref);
         if (std::abs(net.bus_by_id(l.bus_from).base_kv - net.bus_by_id(l.bus_to).base_kv) > 1e-6) {
@@ -386,6 +404,9 @@ std::vector<Issue> check_fault_data(const NetworkModel& net, bool ground_fault) 
         need(missing(x.z1_p_pu, x.z1_s_pu, x.z1_t_pu), "Transformer " + x.name, z1, ref);
         need(ground_fault && missing(x.z0_p_pu, x.z0_s_pu, x.z0_t_pu), "Transformer " + x.name, z0, ref);
     }
+    for (const auto& g : net.grounding_banks()) {
+        if (g.in_service) need(ground_fault && zero({g.r0_pu, g.x0_pu}), "Grounding bank " + g.name, z0, {Kind::GroundingBank, g.id});
+    }
     bool any_source = false;
     for (const auto& g : net.generators()) {
         if (!g.in_service) continue;
@@ -399,4 +420,4 @@ std::vector<Issue> check_fault_data(const NetworkModel& net, bool ground_fault) 
     return issues;
 }
 
-} // namespace vale::edit
+} // namespace vail::edit

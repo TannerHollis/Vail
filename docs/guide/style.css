@@ -1,0 +1,121 @@
+:root { --ink:#202124; --soft:#5f6368; --line:#dadce0; --blue:#1a73e8; --deep:#174ea6; --violet:#681da8; --amber:#b06000; --red:#c5221f; --paper:#f8f9fa; }
+
+@page {
+  size: letter; margin: 22mm 19mm 20mm 19mm;
+  @top-left { font: 600 8pt "Segoe UI"; color: #5f6368; content: ""; }
+  @top-right { font: 8pt "Segoe UI"; color: #5f6368; content: ""; }
+  @bottom-left { font: 8pt "Segoe UI"; color: #80868b; content: "The Vail Guide"; }
+  @bottom-right { font: 600 8.5pt "Segoe UI"; color: #3c4043; content: counter(page); }
+}
+@page cover { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
+@page part { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
+
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; font: 10.2pt/1.52 "Segoe UI", Roboto, sans-serif; color: var(--ink); }
+a { color: var(--blue); text-decoration: none; }
+p { margin: 0 0 8pt; orphans: 3; widows: 3; }
+
+article { break-before: page; }
+article > header { margin: 0 0 20pt; padding: 0 0 12pt; border-bottom: 2.5pt solid var(--blue); }
+article > header h1 { font-size: 27pt; margin: 0; letter-spacing: -.01em; }
+.kicker { font: 600 9.5pt "Segoe UI"; letter-spacing: .09em; text-transform: uppercase; color: var(--blue); margin-bottom: 4pt; }
+h1, h2, h3, h4 { line-height: 1.22; break-after: avoid; font-weight: 600; }
+h2 { font-size: 16.5pt; margin: 22pt 0 7pt; }
+h3 { font-size: 12.6pt; margin: 16pt 0 5pt; }
+h4 { font-size: 10.6pt; margin: 12pt 0 4pt; color: #3c4043; }
+h2 .num, h3 .num { color: var(--blue); font-weight: 400; margin-right: 3pt; }
+
+ul, ol { margin: 0 0 9pt; padding-left: 19pt; }
+li { margin: 0 0 3.5pt; }
+li > p { margin-bottom: 5pt; }
+li::marker { color: var(--blue); font-weight: 600; }
+
+code { font: .88em "Cascadia Mono", Consolas, monospace; background: #f1f3f4; border-radius: 2.5pt; padding: .5pt 2.5pt; overflow-wrap: anywhere; }
+a code { color: var(--blue); }
+kbd { font: .86em "Segoe UI"; border: .6pt solid #bdc1c6; border-bottom-width: 1.4pt; border-radius: 3pt; padding: 0 3.5pt; background: #fff; }
+.code { margin: 8pt 0 11pt; border: .7pt solid var(--line); border-radius: 5pt; background: var(--paper); box-decoration-break: clone; }
+.code-title { font: 600 8.2pt "Segoe UI"; color: var(--soft); padding: 4pt 10pt; border-bottom: .7pt solid var(--line); background: #eef0f2; border-radius: 5pt 5pt 0 0; break-after: avoid; }
+.code-title code { background: none; padding: 0; }
+.code pre { margin: 0; padding: 7pt 10pt; white-space: pre-wrap; overflow-wrap: anywhere; }
+.code pre code { font-size: 7.6pt; line-height: 1.47; background: none; padding: 0; }
+.code.output { background: #202124; border-color: #202124; }
+.code.output code { color: #e8eaed; }
+.code.output .code-title { background: #303134; color: #bdc1c6; border-color: #3c4043; }
+.code.diagram { background: #fff; }
+.code i { font-style: normal; }
+i.c { color: #5f7a61; } i.s { color: #a8461a; } i.k { color: #174ea6; font-weight: 600; } i.t { color: #00695c; }
+i.f { color: #7627bb; } i.n { color: #b3261e; } i.d { color: #7a5c00; }
+
+.keep, figure, aside, .equation { break-inside: avoid; }
+p:has(+ figure), p:has(+ .keep), p:has(+ .equation), p:has(+ ul), p:has(+ ol) { break-after: avoid; }
+figure { margin: 12pt 0 14pt; text-align: center; }
+figure svg, figure img { max-width: 100%; height: auto; }
+figure svg text { font-family: "Segoe UI", sans-serif; }
+figure img { border: .7pt solid var(--line); border-radius: 5pt; max-height: 190mm; }
+figure.small img, figure.small svg { max-width: 58%; }
+figure.medium img, figure.medium svg { max-width: 84%; }
+figcaption { font-size: 8.8pt; color: var(--soft); margin-top: 5pt; text-align: left; line-height: 1.4; }
+figcaption b { color: var(--ink); }
+
+table.data { border-collapse: collapse; width: 100%; margin: 7pt 0 12pt; font-size: 9pt; line-height: 1.4; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+th { text-align: left; background: #e8f0fe; color: var(--deep); font-weight: 600; padding: 5pt 7pt; border-bottom: 1.2pt solid var(--blue); }
+td { padding: 4.5pt 7pt; border-bottom: .6pt solid var(--line); vertical-align: top; }
+td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
+td.c, th.c { text-align: center; }
+tbody tr:nth-child(even) td { background: #fafbfc; }
+
+aside { margin: 10pt 0 12pt; padding: 8pt 12pt 3pt; border-left: 3.5pt solid var(--blue); background: #e8f0fe; border-radius: 0 5pt 5pt 0; }
+aside .name { font-weight: 600; color: var(--deep); margin-bottom: 1.5pt; }
+aside p { margin-bottom: 6pt; }
+aside.tip, aside.try { border-color: #188038; background: #e6f4ea; }
+aside.tip .name, aside.try .name { color: #137333; }
+aside.key { border-color: #7627bb; background: #f3e8fd; }
+aside.key .name { color: var(--violet); }
+aside.important, aside.limit { border-color: #f29900; background: #fef7e0; }
+aside.important .name, aside.limit .name { color: var(--amber); }
+aside.caution { border-color: var(--red); background: #fce8e6; }
+aside.caution .name { color: var(--red); }
+aside.goals { background: #fff; border: .8pt solid var(--line); border-left: 3.5pt solid var(--blue); }
+
+.equation { position: relative; margin: 9pt 0 11pt; padding: 2pt 34pt; }
+math { font-family: "Cambria Math", math; font-size: 1.07em; }
+math[display=block] { font-size: 1.12em; }
+.equation .tag { position: absolute; right: 0; top: 50%; transform: translateY(-50%); color: var(--soft); font-size: 9.5pt; }
+mtable.aligned mtd { padding: .28em 0; text-align: left; }
+mtable.aligned mtd:nth-child(odd) { text-align: right; }
+mtable.cases mtd { text-align: left; padding: .2em .5em; }
+
+section.example { border: 1pt solid #a8dab5; border-top: 4pt solid #188038; border-radius: 5pt; padding: 4pt 13pt 5pt; margin: 15pt 0; background: #fbfefb; box-decoration-break: clone; }
+section.example > h3, section.example > h4 { color: #137333; margin-top: 8pt; }
+section.example h3 .num { color: #188038; }
+blockquote { margin: 8pt 0; padding-left: 12pt; border-left: 2.5pt solid var(--line); color: var(--soft); }
+hr { border: 0; border-top: .7pt solid var(--line); margin: 14pt 0; }
+
+.cover { page: cover; break-after: page; }
+.toc h1 { font-size: 26pt; margin: 0 0 10pt; }
+.toc a { color: var(--ink); display: flex; align-items: baseline; gap: 3pt; }
+.toc .dots { flex: 1; border-bottom: .9pt dotted #bdc1c6; margin: 0 5pt; }
+.toc .num { display: inline-block; color: var(--blue); }
+.toc-part { margin: 13pt 0 3pt; break-after: avoid; }
+.toc-part a { font: 600 9pt "Segoe UI"; letter-spacing: .06em; text-transform: uppercase; color: var(--blue); }
+.toc-1 { font-weight: 600; margin-top: 5pt; break-after: avoid; }
+.toc-1 .num { min-width: 18pt; }
+.toc-2 { font-size: 9.2pt; padding-left: 20pt; line-height: 1.5; }
+.toc-2 a { color: #3c4043; }
+.toc-2 .num { min-width: 27pt; }
+
+.part { page: part; break-before: page; height: 278mm; padding: 84mm 24mm 0; background: linear-gradient(155deg, #0b2a5b, #174ea6 70%, #1a73e8); color: #fff; overflow: hidden; }
+.part h1 { font-size: 38pt; margin: 4pt 0 24pt; }
+.part .kicker { color: #a8c7fa; font-size: 13pt; }
+.part ul { list-style: none; padding: 0; border-top: 1pt solid #5b8def; }
+.part li { font-size: 13pt; padding: 7pt 0; margin: 0; border-bottom: .6pt solid #3f72cf; }
+.part a { color: #fff; }
+.part .num { color: #a8c7fa; display: inline-block; width: 28pt; }
+
+@media screen {
+  body { max-width: 840px; margin: 0 auto; padding: 0 24px; }
+  .part { height: auto; padding: 60px 40px; }
+}

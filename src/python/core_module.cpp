@@ -1,4 +1,4 @@
-// vale._core: the C++ model and solvers, as plain Python values. The friendly interface is in python/vale.
+// vail._core: the C++ model and solvers, as plain Python values. The friendly interface is in python/vail.
 //
 // Uses only Python's stable ABI. Every study passed to a solver is copied first, so the interpreter lock can be
 // released while solving.
@@ -6,19 +6,20 @@
 #include <Python.h>
 
 #include <io/study_fields.hpp>
-#include <vale/core/benchmarks.hpp>
-#include <vale/core/parallel.hpp>
-#include <vale/edit/relay_edit.hpp>
-#include <vale/edit/study_edit.hpp>
-#include <vale/powerflow/power_flow_solver.hpp>
-#include <vale/protection/damage.hpp>
-#include <vale/protection/stepped_event.hpp>
-#include <vale/shortcircuit/short_circuit_solver.hpp>
-#include <vale/edit/diagram.hpp>
-#include <vale/study/results.hpp>
-#include <vale/study/trajectory.hpp>
-#include <vale/study/trip_times.hpp>
-#include <vale/study/run.hpp>
+#include <vail/core/benchmarks.hpp>
+#include <vail/core/parallel.hpp>
+#include <vail/edit/relay_edit.hpp>
+#include <vail/edit/study_edit.hpp>
+#include <vail/powerflow/power_flow_solver.hpp>
+#include <vail/protection/coordination.hpp>
+#include <vail/protection/damage.hpp>
+#include <vail/protection/stepped_event.hpp>
+#include <vail/shortcircuit/short_circuit_solver.hpp>
+#include <vail/edit/diagram.hpp>
+#include <vail/study/results.hpp>
+#include <vail/study/trajectory.hpp>
+#include <vail/study/trip_times.hpp>
+#include <vail/study/run.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -29,17 +30,17 @@
 #include <type_traits>
 #include <unordered_map>
 
-using namespace vale;
+using namespace vail;
 using edit::Study;
 
 namespace {
 
-PyObject* g_error = nullptr; // vale.StudyError
+PyObject* g_error = nullptr; // vail.StudyError
 
 /// Thrown when a Python exception is already set.
 struct PythonError {};
 
-/// Problem with the user's data; becomes vale.StudyError.
+/// Problem with the user's data; becomes vail.StudyError.
 struct StudyError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
@@ -108,8 +109,11 @@ template <> struct Names<WindingConnection> {
 template <> struct Names<ConductorMetal> {
     static constexpr const char* list[] = {"aluminum", "copper"};
 };
-template <> struct Names<Kind> { // the first eight kinds below
-    static constexpr const char* list[] = {"bus", "line", "transformer", "transformer3", "generator", "inverter", "load", "shunt"};
+template <> struct Names<Kind> { // the first kinds below
+    static constexpr const char* list[] = {"bus", "line", "transformer", "transformer3", "generator", "inverter", "load", "shunt", "grounding_bank"};
+};
+template <> struct Names<End> { // as stored; study_ends() has what they are called on one branch
+    static constexpr const char* list[] = {"first", "second", "third", "first neutral", "second neutral", "third neutral"};
 };
 template <> struct Names<study::StudyType> {
     static constexpr const char* list[] = {"coordination", "power flow"};
@@ -303,7 +307,7 @@ template <class T>
 inline constexpr bool is_element_list =
     std::is_same_v<T, std::vector<protection::OvercurrentElement>> || std::is_same_v<T, std::vector<protection::DistanceZone>> ||
     std::is_same_v<T, std::vector<protection::DifferentialElement>> || std::is_same_v<T, std::vector<study::Setting>> ||
-    std::is_same_v<T, std::vector<study::StudyTerminal>>;
+    std::is_same_v<T, std::vector<study::StudyTerminal>> || std::is_same_v<T, std::vector<protection::RelayDevice>>;
 /// Results kept with a study. Only accepting new ones changes them.
 template <class T>
 inline constexpr bool is_accepted = std::is_same_v<T, std::optional<study::FlowNumbers>> || std::is_same_v<T, std::optional<protection::PairResult>>;
@@ -419,14 +423,36 @@ Owned to_dict(const T& item) {
     return dict;
 }
 
+/// The place that is called `name` on this branch.
+End end_called(const NetworkModel& net, Ref branch, const std::string& name) {
+    std::string known;
+    for (const End end : protection::ends_of(net, branch)) {
+        const std::string called = protection::end_name(net, branch, end);
+        if (name == called) return end;
+        known += (known.empty() ? "\"" : ", \"") + called + "\"";
+    }
+    if (known.empty()) throw StudyError("A relay should be at a line, transformer or grounding bank in this study.");
+    throw StudyError("There is no end \"" + name + "\" there. It has " + known + ".");
+}
+
+/// Fill in a relay, whose end goes by the name that it has on its branch.
+void fill_relay(const NetworkModel& net, protection::RelayGroup& rg, PyObject* values) {
+    Owned rest = own(PyDict_Copy(values));
+    PyObject* end = PyDict_GetItemString(rest.get(), "end"); // borrowed
+    const std::string called = end ? text(end, "end") : std::string();
+    if (end && PyDict_DelItemString(rest.get(), "end") < 0) throw PythonError{};
+    Setter::fill(rg, rest.get());
+    if (!called.empty()) rg.end = end_called(net, rg.branch, called);
+}
+
 // --- The study --------------------------------------------------------------
 
-/// The first eight match vale::Kind.
+/// The first ones match vail::Kind.
 constexpr const char* kKinds[] = {"bus", "line", "transformer", "transformer3", "generator",
-                                  "inverter", "load", "shunt", "mutual", "substation", "power_flow_case", "fault_case", "relay",
+                                  "inverter", "load", "shunt", "grounding_bank", "mutual", "substation", "power_flow_case", "fault_case", "relay",
                                   "case_study", "contingency", "pair_case"};
-constexpr int kRelay = 12, kCaseStudy = 13, kContingency = 14, kPairCase = 15;
-constexpr int kKindCount = 16;
+constexpr int kMutual = 9, kSubstation = 10, kPowerFlowCase = 11, kFaultCase = 12, kRelay = 13, kCaseStudy = 14, kContingency = 15, kPairCase = 16;
+constexpr int kKindCount = 17;
 
 struct Model {
     Study study;
@@ -455,10 +481,11 @@ auto with(Study& s, int kind, F f) {
         case 5: return f(n.ibrs_mut());
         case 6: return f(n.loads_mut());
         case 7: return f(n.shunts_mut());
-        case 8: return f(n.mutuals_mut());
-        case 9: return f(n.substations_mut());
-        case 10: return f(s.cases.power_flow);
-        case 11: return f(s.cases.fault);
+        case 8: return f(n.grounding_banks_mut());
+        case kMutual: return f(n.mutuals_mut());
+        case kSubstation: return f(n.substations_mut());
+        case kPowerFlowCase: return f(s.cases.power_flow);
+        case kFaultCase: return f(s.cases.fault);
         case kCaseStudy: return f(s.cases.studies);
         case kContingency: return f(s.cases.contingencies);
         case kPairCase: return f(s.cases.pair_cases);
@@ -508,9 +535,7 @@ void check_links(Model& m, const T& e) {
     } else if constexpr (std::is_same_v<T, study::CaseStudy>) {
         if (e.type != study::StudyType::Coordination && !e.terminals.empty()) throw StudyError("Only coordination studies have terminals.");
         for (const auto& at : e.terminals) {
-            if ((at.branch.kind != Kind::Line && at.branch.kind != Kind::Transformer2W) || !edit::exists(n, at.branch)) {
-                throw StudyError("A terminal should be at a line or two-winding transformer in this study.");
-            }
+            if (!protection::terminal_of(n, at.branch, at.end)) throw StudyError("A terminal should be at a line, transformer or grounding bank in this study.");
         }
         if (e.max_iterations < 1 || !(e.tolerance_pu > 0.0)) throw StudyError("max_iterations and tolerance_pu should be greater than zero.");
     } else if constexpr (std::is_same_v<T, protection::RelayGroup>) {
@@ -531,7 +556,7 @@ void check_links(Model& m, const T& e) {
         if (e.line1_id == e.line2_id) throw StudyError("A line cannot be coupled to itself.");
     } else if constexpr (std::is_same_v<T, Bus>) {
         if (!(e.base_kv > 0.0)) throw StudyError("base_kv should be greater than zero.");
-        if (e.substation_id) need(m, 9, n.substations_mut(), e.substation_id);
+        if (e.substation_id) need(m, kSubstation, n.substations_mut(), e.substation_id);
     } else if constexpr (requires { e.bus_id; }) {
         need_buses(n, {e.bus_id});
     }
@@ -757,7 +782,8 @@ PyObject* study_set(PyObject* self, PyObject* args) {
             using T = typename std::decay_t<decltype(all)>::value_type;
             T& item = need(model(self), k, all, id);
             T draft = item;
-            Setter::fill(draft, values);
+            if constexpr (std::is_same_v<T, protection::RelayGroup>) fill_relay(study.network, draft, values);
+            else Setter::fill(draft, values);
             if (draft.id != item.id) {
                 if constexpr (std::is_same_v<T, Bus>) {
                     if (!edit::renumber_bus(study, item.id, draft.id)) {
@@ -799,11 +825,13 @@ PyObject* study_add(PyObject* self, PyObject* args) {
         return with(m.study, k, [&](auto& all) {
             using T = typename std::decay_t<decltype(all)>::value_type;
             T item = blank<T>(net);
-            Setter::fill(item, values);
             if constexpr (std::is_same_v<T, protection::RelayGroup>) { // the starting values depend on where it is
-                const auto start = edit::blank_relay(net, item.branch_id, item.is_transformer, item.at_from_terminal);
+                fill_relay(net, item, values);
+                const auto start = edit::blank_relay(net, item.branch, item.end);
                 if (!start) throw StudyError("The line or transformer of this relay is not in the study.");
                 item = *start;
+                fill_relay(net, item, values);
+            } else {
                 Setter::fill(item, values);
             }
             if (given("id")) {
@@ -835,7 +863,7 @@ PyObject* study_add(PyObject* self, PyObject* args) {
                 if (given("pos_x") && given("pos_y")) item.has_position = true;
             }
             if constexpr (requires { item.name; }) {
-                const char* prefix[] = {"Bus ", "Line ", "T", "T3-", "G", "INV", "Load ", "Shunt ", "", "Substation ", "Case ", "Case ", "Relay ",
+                const char* prefix[] = {"Bus ", "Line ", "T", "T3-", "G", "INV", "Load ", "Shunt ", "ZZ", "", "Substation ", "Case ", "Case ", "Relay ",
                                         "Study ", "Contingency ", "Case "};
                 if (!given("name")) item.name = prefix[k] + std::to_string(item.id);
             }
@@ -865,7 +893,7 @@ PyObject* study_remove(PyObject* self, PyObject* args) {
         NetworkModel& net = m.study.network;
         with(m.study, k, [&](auto& all) {
             need(m, k, all, id);
-            if (k == 10 || k == 11 || k == kPairCase) std::erase_if(all, [&](const auto& e) { return e.id == id; });
+            if (k == kPowerFlowCase || k == kFaultCase || k == kPairCase) std::erase_if(all, [&](const auto& e) { return e.id == id; });
             return 0;
         });
         if (k == kRelay) {
@@ -875,11 +903,11 @@ PyObject* study_remove(PyObject* self, PyObject* args) {
             study::remove_study(m.study.cases, id);
         } else if (k == kContingency) {
             study::remove_contingency(m.study.cases, id);
-        } else if (k >= 10) {
+        } else if (k > kSubstation) {
             study::tidy_pairs(m.study.cases);
-        } else if (k < 8) {
+        } else if (k < kMutual) {
             edit::remove(m.study, {{static_cast<edit::Kind>(k), id}});
-        } else if (k == 8) {
+        } else if (k == kMutual) {
             std::erase_if(net.mutuals_mut(), [&](const auto& e) { return e.id == id; });
         } else {
             std::erase_if(net.substations_mut(), [&](const auto& e) { return e.id == id; });
@@ -955,6 +983,56 @@ PyObject* study_rename_element(PyObject* self, PyObject* args) {
     });
 }
 
+/// The relays at a breaker. Arguments: breaker, and names.
+PyObject* study_add_device(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        int id = 0;
+        const char* name = nullptr;
+        parse(args, "is", &id, &name);
+        (void)need_relay(self, id);
+        if (const auto problem = edit::device_name_problem(name)) throw StudyError(*problem);
+        if (!study::add_device(model(self).study, id, name)) throw StudyError(std::string("The name \"") + name + "\" is in use at this breaker.");
+        return none();
+    });
+}
+
+PyObject* study_rename_device(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        int id = 0;
+        const char* from = nullptr;
+        const char* to = nullptr;
+        parse(args, "iss", &id, &from, &to);
+        (void)need_element(need_relay(self, id).devices, from);
+        if (const auto problem = edit::device_name_problem(to)) throw StudyError(*problem);
+        if (!study::rename_device(model(self).study, id, from, to)) throw StudyError(std::string("The name \"") + to + "\" is in use at this breaker.");
+        return none();
+    });
+}
+
+PyObject* study_remove_device(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        int id = 0;
+        const char* name = nullptr;
+        parse(args, "is", &id, &name);
+        edit::remove_device(need_relay(self, id), name);
+        return none();
+    });
+}
+
+/// Returns the new name of the element.
+PyObject* study_move_element(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        int id = 0;
+        const char* element = nullptr;
+        const char* device = nullptr;
+        parse(args, "iss", &id, &element, &device);
+        (void)need_relay(self, id);
+        const auto name = study::move_element(model(self).study, id, element, device);
+        if (!name) throw StudyError(std::string("There is no relay \"") + device + "\" at this breaker, or no element \"" + element + "\".");
+        return to_py(*name);
+    });
+}
+
 PyObject* study_remove_element(PyObject* self, PyObject* args) {
     return guarded([&] {
         int id = 0;
@@ -993,12 +1071,26 @@ PyObject* study_curve_dial(PyObject* self, PyObject* args) {
     });
 }
 
+/// [(end as stored, what it is called, bus)] for every place on a branch that a relay can be.
+PyObject* study_ends(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        PyObject* of = nullptr;
+        parse(args, "O", &of);
+        Ref branch;
+        assign(branch, of, "branch");
+        const NetworkModel& net = model(self).study.network;
+        return list_of(protection::ends_of(net, branch), [&](End end) {
+            return tuple(Names<End>::list[static_cast<int>(end)], protection::end_name(net, branch, end), int{protection::terminal_of(net, branch, end)->bus});
+        });
+    });
+}
+
 /// The damage curve of a line or transformer: (points, kV of its amps, ground shift or None), or None without the data.
 PyObject* study_damage(PyObject* self, PyObject* args) {
     return guarded([&] {
         int id = 0, is_transformer = 0;
         parse(args, "ip", &id, &is_transformer);
-        const auto curve = protection::damage_curve(model(self).study.network, id, is_transformer != 0);
+        const auto curve = protection::damage_curve(model(self).study.network, {is_transformer ? Kind::Transformer2W : Kind::Line, id});
         if (!curve) return none();
         return tuple(list_of(curve->points, [](const auto& p) { return tuple(Real{p.amps}, Real{p.seconds}); }), Real{curve->base_kv}, curve->ground_shift);
     });
@@ -1010,7 +1102,7 @@ PyObject* study_damage_time(PyObject* self, PyObject* args) {
         int id = 0, is_transformer = 0;
         double amps = 0.0;
         parse(args, "ipd", &id, &is_transformer, &amps);
-        const auto curve = protection::damage_curve(model(self).study.network, id, is_transformer != 0);
+        const auto curve = protection::damage_curve(model(self).study.network, {is_transformer ? Kind::Transformer2W : Kind::Line, id});
         return curve ? to_py(protection::damage_time_sec(*curve, amps)) : none();
     });
 }
@@ -1331,6 +1423,7 @@ PyObject* study_faults(PyObject* self, PyObject* args) {
                     results[i].branch_contributions = {};
                     results[i].transformer3_contributions = {};
                     results[i].source_contributions = {};
+                    results[i].bank_contributions = {};
                 }
             });
         });
@@ -1340,7 +1433,7 @@ PyObject* study_faults(PyObject* self, PyObject* args) {
             Owned out = own(PyDict_New());
             const Real base = units::base_current_amps(net.base_mva(), r.fault_base_kv);
             put(out.get(), "point", tuple(r.fault_base_kv, scaled(r.i_fault_012_pu, base), r.v_fault_012_pu, r.z0_thevenin_pu,
-                                          r.z1_thevenin_pu, r.z2_thevenin_pu, r.xr_ratio));
+                                          r.z1_thevenin_pu, r.z2_thevenin_pu, r.xr_ratio, r.inverters_settled));
             if (with_relays) put(out.get(), "relays", relay_rows(relays, seen[static_cast<std::size_t>(&r - results.data())]));
             if (!whole) return out;
 
@@ -1375,6 +1468,22 @@ PyObject* study_faults(PyObject* self, PyObject* args) {
             put(out.get(), "sources", list_of(r.source_contributions, [&](const auto& s) {
                 return tuple(s.is_inverter, s.id, scaled(s.i_012_pu, amps(s.bus_id)));
             }));
+            Owned neutrals = own(PyList_New(0));
+            const auto neutrals_of = [&](Kind kind, const auto& items) {
+                for (const auto& e : items) {
+                    const Ref ref{kind, e.id};
+                    for (const End end : protection::ends_of(net, ref)) {
+                        const auto up = is_neutral(end) ? protection::current_at(net, r, ref, end) : std::nullopt;
+                        if (!up) continue;
+                        const Owned row = tuple(to_py(ref), protection::end_name(net, ref, end), Complex{up->residual_3i0()});
+                        if (PyList_Append(neutrals.get(), row.get()) < 0) throw PythonError{};
+                    }
+                }
+            };
+            neutrals_of(Kind::Transformer2W, net.transformers_2w());
+            neutrals_of(Kind::Transformer3W, net.transformers_3w());
+            neutrals_of(Kind::GroundingBank, net.grounding_banks());
+            put(out.get(), "neutrals", neutrals);
             return out;
         });
     });
@@ -1402,7 +1511,7 @@ std::vector<study::Pair> read_pairs(const Study& study, PyObject* keys) {
 }
 Owned refs_of(const std::vector<Ref>& refs) { return list_of(refs, [](const Ref& r) { return to_py(r); }); }
 
-/// Every pair: (key, found by Vale, on, own margin or None, notes, searched, [(outages ruled out, note)], [numbers of its cases]).
+/// Every pair: (key, found by Vail, on, own margin or None, notes, searched, [(outages ruled out, note)], [numbers of its cases]).
 PyObject* study_pairs(PyObject* self, PyObject*) {
     return guarded([&] {
         const Study& s = model(self).study;
@@ -1740,7 +1849,7 @@ PyObject* study_rule_out_coverage(PyObject* self, PyObject* args) {
     });
 }
 
-/// [(branch, at its first end, keys of the pairs that are listed under it)] for a coordination study.
+/// [(branch, end, keys of the pairs that are listed under it)] for a coordination study.
 PyObject* study_terminal_pairs(PyObject* self, PyObject* args) {
     return guarded([&] {
         int id = 0;
@@ -1748,7 +1857,7 @@ PyObject* study_terminal_pairs(PyObject* self, PyObject* args) {
         Model& m = model(self);
         const auto& in = need(m, kCaseStudy, m.study.cases.studies, id);
         return list_of(study::pairs_in(m.study, in, study::pairs_of(m.study)), [](const study::TerminalPairs& t) {
-            return tuple(to_py(t.terminal.branch), bool{t.terminal.at_from}, list_of(t.pairs, [](const study::Pair& p) { return to_py(p.key()); }));
+            return tuple(to_py(t.terminal.branch), Names<End>::list[static_cast<int>(t.terminal.end)], list_of(t.pairs, [](const study::Pair& p) { return to_py(p.key()); }));
         });
     });
 }
@@ -1846,6 +1955,7 @@ PyObject* module_schema(PyObject*, PyObject*) {
     return guarded([&] {
         Owned out = own(PyDict_New());
         put(out.get(), "relay.pilot_scheme", describe(protection::PilotSchemeConfig{}));
+        put(out.get(), "relay.devices", describe(protection::RelayDevice{}));
         put(out.get(), "relay.oc_elements", describe(protection::OvercurrentElement{}));
         put(out.get(), "relay.distance_zones", describe(protection::DistanceZone{}));
         put(out.get(), "relay.diff_elements", describe(protection::DifferentialElement{}));
@@ -1896,10 +2006,15 @@ PyMethodDef study_methods[] = {
     {"add_outages", study_add_outages, METH_VARARGS, nullptr},
     {"duplicate", study_duplicate, METH_VARARGS, nullptr},
     {"blank_element", study_blank_element, METH_VARARGS, nullptr},
+    {"add_device", study_add_device, METH_VARARGS, nullptr},
+    {"rename_device", study_rename_device, METH_VARARGS, nullptr},
+    {"remove_device", study_remove_device, METH_VARARGS, nullptr},
+    {"move_element", study_move_element, METH_VARARGS, nullptr},
     {"rename_element", study_rename_element, METH_VARARGS, nullptr},
     {"remove_element", study_remove_element, METH_VARARGS, nullptr},
     {"curve_time", study_curve_time, METH_VARARGS, nullptr},
     {"curve_dial", study_curve_dial, METH_VARARGS, nullptr},
+    {"ends", study_ends, METH_VARARGS, nullptr},
     {"damage", study_damage, METH_VARARGS, nullptr},
     {"damage_time", study_damage_time, METH_VARARGS, nullptr},
     {"curve_points", study_curve_points, METH_VARARGS, nullptr},
@@ -1917,20 +2032,20 @@ PyType_Slot study_slots[] = {
     {Py_tp_methods, study_methods},
     {0, nullptr},
 };
-PyType_Spec study_spec = {"vale._core.Study", sizeof(StudyObject), 0, Py_TPFLAGS_DEFAULT, study_slots};
+PyType_Spec study_spec = {"vail._core.Study", sizeof(StudyObject), 0, Py_TPFLAGS_DEFAULT, study_slots};
 
 PyMethodDef module_methods[] = {
     {"schema", module_schema, METH_NOARGS, nullptr},
     {nullptr, nullptr, 0, nullptr},
 };
-PyModuleDef module_def = {PyModuleDef_HEAD_INIT, "vale._core", nullptr, -1, module_methods, nullptr, nullptr, nullptr, nullptr};
+PyModuleDef module_def = {PyModuleDef_HEAD_INIT, "vail._core", nullptr, -1, module_methods, nullptr, nullptr, nullptr, nullptr};
 
 } // namespace
 
 PyMODINIT_FUNC PyInit__core() {
     Owned module(PyModule_Create(&module_def));
     if (!module) return nullptr;
-    g_error = PyErr_NewExceptionWithDoc("vale.StudyError", "Something in the study or the request needs fixing first.", PyExc_ValueError, nullptr);
+    g_error = PyErr_NewExceptionWithDoc("vail.StudyError", "Something in the study or the request needs fixing first.", PyExc_ValueError, nullptr);
     Owned type(PyType_FromSpec(&study_spec));
     if (!g_error || !type) return nullptr;
     Py_INCREF(g_error); // one reference for this file, one for the module

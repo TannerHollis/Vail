@@ -1,10 +1,11 @@
 #include "study_fields.hpp"
 
-#include <vale/edit/relay_edit.hpp>
-#include <vale/edit/study_edit.hpp>
-#include <vale/io/json.hpp>
-#include <vale/io/model_io.hpp>
-#include <vale/study/run.hpp>
+#include <vail/edit/relay_edit.hpp>
+#include <vail/edit/study_edit.hpp>
+#include <vail/io/json.hpp>
+#include <vail/io/model_io.hpp>
+#include <vail/protection/coordination.hpp>
+#include <vail/study/run.hpp>
 
 #include <array>
 #include <cmath>
@@ -17,7 +18,7 @@
 #include <stdexcept>
 #include <type_traits>
 
-namespace vale::io {
+namespace vail::io {
 
 namespace {
 
@@ -25,7 +26,8 @@ using json::Array;
 using json::Object;
 using json::Value;
 
-constexpr const char* kFormat = "vale-study";
+constexpr const char* kFormat = "vail-study";
+constexpr const char* kOldFormat = "vale-study"; // the name was once misspelled
 constexpr int kVersion = 4; // 2: everything in the model; 3: cases; 4: studies
 
 // ---------------------------------------------------------------------------
@@ -126,6 +128,15 @@ struct Reader {
         edit::set_transformers(relay, shared);
     }
 
+    /// Older files only know the two ends of lines and two-winding transformers.
+    void old_place(Ref& branch, End& end) const {
+        if (const auto* id = json::find(in, "branch_id")) branch.id = integer(*id, "branch_id");
+        if (const auto* transformer = json::find(in, "is_transformer"); transformer && flag(*transformer, "is_transformer")) branch.kind = Kind::Transformer2W;
+        for (const char* key : {"at_from_terminal", "at_from"}) {
+            if (const auto* first = json::find(in, key); first && !flag(*first, key)) end = End::Second;
+        }
+    }
+
     void operator()(const char* key, bool& v) {
         if (const auto* f = json::find(in, key)) v = flag(*f, key);
     }
@@ -194,6 +205,7 @@ struct Reader {
             T item{};
             fields(r, item);
             if constexpr (std::is_same_v<T, protection::RelayGroup>) r.shared_ratios(item);
+            if constexpr (std::is_same_v<T, protection::RelayGroup> || std::is_same_v<T, study::StudyTerminal>) r.old_place(item.branch, item.end);
             v.push_back(std::move(item));
         }
     }
@@ -234,12 +246,13 @@ void check_references(const SystemStudyBundle& s) {
     };
     unique_ids(net.substations(), "substation");
     const auto line_ids = unique_ids(net.lines(), "line");
-    const auto xfmr_ids = unique_ids(net.transformers_2w(), "transformer");
+    unique_ids(net.transformers_2w(), "transformer");
     unique_ids(net.transformers_3w(), "three-winding transformer");
     unique_ids(net.generators(), "generator");
     unique_ids(net.ibrs(), "inverter");
     unique_ids(net.loads(), "load");
     unique_ids(net.shunts(), "shunt");
+    unique_ids(net.grounding_banks(), "grounding bank");
     unique_ids(net.mutuals(), "mutual coupling");
     unique_ids(s.relay_groups, "relay group");
 
@@ -260,6 +273,7 @@ void check_references(const SystemStudyBundle& s) {
     for (const auto& i : net.ibrs()) need(i.bus_id, "Inverter", i.id);
     for (const auto& l : net.loads()) need(l.bus_id, "Load", l.id);
     for (const auto& sh : net.shunts()) need(sh.bus_id, "Shunt", sh.id);
+    for (const auto& g : net.grounding_banks()) need(g.bus_id, "Grounding bank", g.id);
     for (const auto& m : net.mutuals()) {
         if (!line_ids.count(m.line1_id) || !line_ids.count(m.line2_id)) {
             throw std::runtime_error("Mutual coupling " + std::to_string(m.id) +
@@ -267,7 +281,7 @@ void check_references(const SystemStudyBundle& s) {
         }
     }
     for (const auto& rg : s.relay_groups) {
-        if (!(rg.is_transformer ? xfmr_ids : line_ids).count(rg.branch_id)) {
+        if (!protection::terminal_of(net, rg)) {
             throw std::runtime_error("Relay group " + std::to_string(rg.id) +
                                      " refers to a branch that is not in the file.");
         }
@@ -356,6 +370,7 @@ std::string JsonModelIO::to_json_string(
     write_section(out, "ibrs", net.ibrs());
     write_section(out, "loads", net.loads());
     write_section(out, "shunts", net.shunts());
+    write_section(out, "grounding_banks", net.grounding_banks());
     write_section(out, "relay_groups", relays);
     write_section(out, "power_flow_cases", cases.power_flow);
     write_section(out, "fault_cases", cases.fault);
@@ -382,16 +397,16 @@ study::Cases JsonModelIO::cases_from_json_string(const std::string& json_text) {
 
 SystemStudyBundle JsonModelIO::from_json_string(const std::string& json_text) {
     const Value doc = json::parse(json_text);
-    if (!doc.object()) throw std::runtime_error("This is not a Vale study file.");
+    if (!doc.object()) throw std::runtime_error("This is not a Vail study file.");
     Reader r{*doc.object(), ""};
 
     std::string format;
     int version = 1;
     r("format", format);
     r("version", version);
-    const bool recognized = format.empty() ? json::find(*doc.object(), "buses") != nullptr : format == kFormat;
-    if (!recognized) throw std::runtime_error("This is not a Vale study file.");
-    if (version > kVersion) throw std::runtime_error("This file was saved by a newer version of Vale.");
+    const bool recognized = format.empty() ? json::find(*doc.object(), "buses") != nullptr : format == kFormat || format == kOldFormat;
+    if (!recognized) throw std::runtime_error("This is not a Vail study file.");
+    if (version > kVersion) throw std::runtime_error("This file was saved by a newer version of Vail.");
 
     SystemStudyBundle s;
     double base = 100.0;
@@ -415,6 +430,7 @@ SystemStudyBundle JsonModelIO::from_json_string(const std::string& json_text) {
     r("ibrs", s.network.ibrs_mut());
     r("loads", s.network.loads_mut());
     r("shunts", s.network.shunts_mut());
+    r("grounding_banks", s.network.grounding_banks_mut());
 
     if (version < 2) {
         for (auto& l : s.network.lines_mut()) {
@@ -423,7 +439,7 @@ SystemStudyBundle JsonModelIO::from_json_string(const std::string& json_text) {
             l.b2_pu = l.b1_pu;
         }
         s.warnings.emplace_back(
-            "This file was saved by an early version of Vale, which did not store loads, shunts, inverters, "
+            "This file was saved by an early version of Vail, which did not store loads, shunts, inverters, "
             "substations, three-winding transformers, transformer taps, tertiaries and ratings, or relay settings. "
             "Re-enter them before relying on any results.");
     } else {
@@ -469,4 +485,4 @@ SystemStudyBundle JsonModelIO::load_file(const std::string& filepath) {
     return from_json_string(ss.str());
 }
 
-} // namespace vale::io
+} // namespace vail::io

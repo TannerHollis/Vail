@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 290" width="680" font-family="Segoe UI, sans-serif">
+<text x="183" y="16.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">Total fault current</text>
+<text x="527" y="16.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">Phase A into each end, 1LG</text>
+<rect x="58" y="28" width="250" height="200" fill="#fff" stroke="#dadce0"/>
+<path d="M58 28 L58 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="58" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">0</text>
+<path d="M120.5 28 L120.5 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="120.5" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">25</text>
+<path d="M183 28 L183 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="183" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">50</text>
+<path d="M245.5 28 L245.5 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="245.5" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">75</text>
+<path d="M308 28 L308 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="308" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">100</text>
+<path d="M58 228 L308 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="52" y="231.5" font-size="10" fill="#5f6368" text-anchor="end">2500</text>
+<path d="M58 188 L308 188" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="52" y="191.5" font-size="10" fill="#5f6368" text-anchor="end">3000</text>
+<path d="M58 148 L308 148" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="52" y="151.5" font-size="10" fill="#5f6368" text-anchor="end">3500</text>
+<path d="M58 108 L308 108" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="52" y="111.5" font-size="10" fill="#5f6368" text-anchor="end">4000</text>
+<path d="M58 68 L308 68" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="52" y="71.5" font-size="10" fill="#5f6368" text-anchor="end">4500</text>
+<path d="M58 28 L308 28" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="52" y="31.5" font-size="10" fill="#5f6368" text-anchor="end">5000</text>
+<text x="183" y="259.85" font-size="11" fill="#5f6368" text-anchor="middle">percent of line 1, from bus 2</text>
+<text x="22" y="131.85" font-size="11" fill="#5f6368" text-anchor="middle" transform="rotate(-90 22 128)">amps</text>
+<rect x="402" y="28" width="250" height="200" fill="#fff" stroke="#dadce0"/>
+<path d="M402 28 L402 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="402" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">0</text>
+<path d="M464.5 28 L464.5 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="464.5" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">25</text>
+<path d="M527 28 L527 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="527" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">50</text>
+<path d="M589.5 28 L589.5 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="589.5" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">75</text>
+<path d="M652 28 L652 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="652" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">100</text>
+<path d="M402 228 L652 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="396" y="231.5" font-size="10" fill="#5f6368" text-anchor="end">0</text>
+<path d="M402 188 L652 188" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="396" y="191.5" font-size="10" fill="#5f6368" text-anchor="end">1000</text>
+<path d="M402 148 L652 148" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="396" y="151.5" font-size="10" fill="#5f6368" text-anchor="end">2000</text>
+<path d="M402 108 L652 108" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="396" y="111.5" font-size="10" fill="#5f6368" text-anchor="end">3000</text>
+<path d="M402 68 L652 68" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="396" y="71.5" font-size="10" fill="#5f6368" text-anchor="end">4000</text>
+<path d="M402 28 L652 28" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="396" y="31.5" font-size="10" fill="#5f6368" text-anchor="end">5000</text>
+<text x="527" y="259.85" font-size="11" fill="#5f6368" text-anchor="middle">percent of line 1, from bus 2</text>
+<text x="366" y="131.85" font-size="11" fill="#5f6368" text-anchor="middle" transform="rotate(-90 366 128)">amps</text>
+<path d="M59.25 121.97 L63 123.9 L68 126.35 L73 128.66 L78 130.85 L83 132.92 L88 134.87 L93 136.7 L98 138.42 L103 140.04 L108 141.55 L113 142.96 L118 144.27 L123 145.49 L128 146.61 L133 147.64 L138 148.58 L143 149.44 L148 150.2 L153 150.89 L158 151.48 L163 152 L168 152.43 L173 152.79 L178 153.06 L183 153.25 L188 153.37 L193 153.4 L198 153.35 L203 153.23 L208 153.02 L213 152.74 L218 152.37 L223 151.93 L228 151.4 L233 150.79 L238 150.09 L243 149.31 L248 148.45 L253 147.49 L258 146.45 L263 145.31 L268 144.08 L273 142.75 L278 141.32 L283 139.8 L288 138.16 L293 136.42 L298 134.57 L303 132.61 L306.75 131.05" fill="none" stroke="#1a73e8" stroke-width="2" stroke-linejoin="round"/>
+<path d="M80 276 L98 276" fill="none" stroke="#1a73e8" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="102" y="279.68" font-size="10.5" fill="#5f6368" text-anchor="start">3LG</text>
+<path d="M59.25 162.94 L63 164.61 L68 166.73 L73 168.73 L78 170.63 L83 172.42 L88 174.1 L93 175.69 L98 177.18 L103 178.58 L108 179.89 L113 181.11 L118 182.25 L123 183.3 L128 184.27 L133 185.16 L138 185.98 L143 186.72 L148 187.38 L153 187.97 L158 188.49 L163 188.93 L168 189.31 L173 189.62 L178 189.85 L183 190.02 L188 190.12 L193 190.15 L198 190.11 L203 190 L208 189.82 L213 189.57 L218 189.26 L223 188.87 L228 188.41 L233 187.88 L238 187.28 L243 186.6 L248 185.85 L253 185.03 L258 184.12 L263 183.14 L268 182.07 L273 180.92 L278 179.69 L283 178.36 L288 176.95 L293 175.44 L298 173.84 L303 172.13 L306.75 170.79" fill="none" stroke="#00796b" stroke-width="2" stroke-linejoin="round"/>
+<path d="M140 276 L158 276" fill="none" stroke="#00796b" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="162" y="279.68" font-size="10.5" fill="#5f6368" text-anchor="start">LL</text>
+<path d="M59.25 75.65 L63 80.35 L68 86.14 L73 91.42 L78 96.27 L83 100.71 L88 104.8 L93 108.55 L98 112.01 L103 115.2 L108 118.13 L113 120.83 L118 123.31 L123 125.58 L128 127.66 L133 129.55 L138 131.27 L143 132.83 L148 134.23 L153 135.48 L158 136.58 L163 137.53 L168 138.36 L173 139.04 L178 139.6 L183 140.02 L188 140.32 L193 140.49 L198 140.54 L203 140.46 L208 140.26 L213 139.93 L218 139.47 L223 138.89 L228 138.17 L233 137.33 L238 136.35 L243 135.23 L248 133.96 L253 132.55 L258 130.99 L263 129.26 L268 127.37 L273 125.31 L278 123.06 L283 120.61 L288 117.96 L293 115.08 L298 111.97 L303 108.61 L306.75 105.9" fill="none" stroke="#e37400" stroke-width="2" stroke-linejoin="round"/>
+<path d="M200 276 L218 276" fill="none" stroke="#e37400" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="222" y="279.68" font-size="10.5" fill="#5f6368" text-anchor="start">2LG</text>
+<path d="M59.25 60.19 L63 65.4 L68 71.9 L73 77.94 L78 83.56 L83 88.79 L88 93.64 L93 98.15 L98 102.35 L103 106.24 L108 109.84 L113 113.18 L118 116.26 L123 119.1 L128 121.72 L133 124.11 L138 126.29 L143 128.27 L148 130.05 L153 131.65 L158 133.06 L163 134.3 L168 135.36 L173 136.25 L178 136.97 L183 137.53 L188 137.93 L193 138.17 L198 138.24 L203 138.15 L208 137.91 L213 137.5 L218 136.93 L223 136.19 L228 135.29 L233 134.22 L238 132.97 L243 131.54 L248 129.93 L253 128.14 L258 126.14 L263 123.95 L268 121.54 L273 118.91 L278 116.05 L283 112.95 L288 109.6 L293 105.97 L298 102.06 L303 97.85 L306.75 94.48" fill="none" stroke="#d93025" stroke-width="2" stroke-linejoin="round"/>
+<path d="M260 276 L278 276" fill="none" stroke="#d93025" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="282" y="279.68" font-size="10.5" fill="#5f6368" text-anchor="start">1LG</text>
+<path d="M403.25 75.29 L407 79.13 L412 84 L417 88.6 L422 92.97 L427 97.11 L432 101.05 L437 104.8 L442 108.38 L447 111.79 L452 115.06 L457 118.19 L462 121.19 L467 124.08 L472 126.85 L477 129.51 L482 132.09 L487 134.57 L492 136.97 L497 139.28 L502 141.53 L507 143.71 L512 145.82 L517 147.88 L522 149.87 L527 151.82 L532 153.72 L537 155.57 L542 157.38 L547 159.15 L552 160.89 L557 162.59 L562 164.26 L567 165.9 L572 167.52 L577 169.12 L582 170.69 L587 172.25 L592 173.79 L597 175.31 L602 176.83 L607 178.34 L612 179.84 L617 181.34 L622 182.84 L627 184.34 L632 185.84 L637 187.35 L642 188.88 L647 190.41 L650.75 191.57" fill="none" stroke="#7627bb" stroke-width="2" stroke-linejoin="round"/>
+<path d="M403.25 196.51 L407 195.28 L412 193.66 L417 192.08 L422 190.53 L427 189 L432 187.49 L437 186 L442 184.52 L447 183.05 L452 181.59 L457 180.13 L462 178.67 L467 177.21 L472 175.74 L477 174.27 L482 172.79 L487 171.3 L492 169.8 L497 168.28 L502 166.74 L507 165.18 L512 163.6 L517 161.99 L522 160.35 L527 158.69 L532 156.99 L537 155.25 L542 153.48 L547 151.67 L552 149.81 L557 147.9 L562 145.95 L567 143.94 L572 141.87 L577 139.74 L582 137.54 L587 135.27 L592 132.92 L597 130.5 L602 127.98 L607 125.38 L612 122.67 L617 119.86 L622 116.93 L627 113.88 L632 110.7 L637 107.37 L642 103.9 L647 100.25 L650.75 97.4" fill="none" stroke="#188038" stroke-width="2" stroke-linejoin="round"/>
+<path d="M430 276 L448 276" fill="none" stroke="#7627bb" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="452" y="279.68" font-size="10.5" fill="#5f6368" text-anchor="start">at bus 2</text>
+<path d="M530 276 L548 276" fill="none" stroke="#188038" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="552" y="279.68" font-size="10.5" fill="#5f6368" text-anchor="start">at bus 3</text>
+</svg>

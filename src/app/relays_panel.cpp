@@ -4,7 +4,7 @@
 #include "coordination_panel.hpp"
 #include "form_kit.hpp"
 
-#include <vale/edit/relay_edit.hpp>
+#include <vail/edit/relay_edit.hpp>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -25,7 +25,7 @@
 #include <set>
 #include <utility>
 
-namespace vale::app {
+namespace vail::app {
 
 using protection::DirectionMode;
 using protection::DistanceLoopType;
@@ -86,7 +86,7 @@ RelaysPanel::RelaysPanel(QWidget* parent)
     tree_->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     tree_->setExpandsOnDoubleClick(false);
     tree_->setContextMenuPolicy(Qt::CustomContextMenu);
-    add_->setToolTip(tr("Add an element to this relay"));
+    add_->setToolTip(tr("Add an element, or another relay at this breaker"));
     add_->setPopupMode(QToolButton::InstantPopup);
     add_->setMenu(add_menu_);
     delete_->setToolTip(tr("Delete the selected relay or element"));
@@ -95,7 +95,15 @@ RelaysPanel::RelaysPanel(QWidget* parent)
         open_settings();
     };
     connect(add_menu_->addAction(tr("Overcurrent Element")), &QAction::triggered, this, [add_one] { add_one(Part::Overcurrent); });
-    connect(add_menu_->addAction(tr("Distance Zone")), &QAction::triggered, this, [add_one] { add_one(Part::Zone); });
+    QAction* zone = add_menu_->addAction(tr("Distance Zone"));
+    connect(zone, &QAction::triggered, this, [add_one] { add_one(Part::Zone); });
+    connect(add_menu_, &QMenu::aboutToShow, this, [this, zone] {
+        const auto* rg = selected_ ? relay(selected_->relay) : nullptr;
+        zone->setEnabled(rg && !is_neutral(rg->end)); // it needs a phase current
+    });
+    QAction* another = add_menu_->addAction(tr("Relay..."));
+    another->setObjectName("add relay");
+    connect(another, &QAction::triggered, this, [this] { emit device_wanted(selected_->relay, {}); });
     connect(delete_, &QToolButton::clicked, this, &RelaysPanel::delete_selected);
     connect(tree_, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item) {
         if (selected_ && rows_.at(*selected_) == item) open_settings();
@@ -103,10 +111,18 @@ RelaysPanel::RelaysPanel(QWidget* parent)
     connect(tree_, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint& at) {
         if (!selected_ || !tree_->itemAt(at) || rows_.at(*selected_) != tree_->itemAt(at)) return;
         QMenu menu(this);
-        connect(menu.addAction(selected_->part == Part::Relay ? tr("Breaker...") : tr("Settings...")), &QAction::triggered, this, [this] { open_settings(); });
+        connect(menu.addAction(selected_->part == Part::Relay ? tr("Breaker...") : selected_->part == Part::Device ? tr("Relay...") : tr("Settings...")), &QAction::triggered, this, [this] { open_settings(); });
         menu.addSeparator();
         for (QAction* a : add_menu_->actions()) menu.addAction(a);
         menu.addSeparator();
+        if (const RelayGroup* rg = relay(selected_->relay); rg && on_element() && !rg->devices.empty()) {
+            QMenu* move = menu.addMenu(tr("Move to Relay"));
+            for (const auto& d : rg->devices) {
+                QAction* to = move->addAction(QString::fromStdString(d.id));
+                to->setEnabled(rg->device_of(selected_->element) != &d);
+                connect(to, &QAction::triggered, this, [this, ref = *selected_, id = d.id] { emit move_wanted(ref, id); });
+            }
+        }
         connect(menu.addAction(tr("Delete")), &QAction::triggered, this, &RelaysPanel::delete_selected);
         menu.exec(tree_->viewport()->mapToGlobal(at));
     });
@@ -160,7 +176,7 @@ RelaysPanel::RelaysPanel(QWidget* parent)
     row->addSpacing(4);
     row->addWidget(margin_);
     row->addWidget(add_pair_);
-    add_pair_->setToolTip(tr("New pair: two relays that Vale did not pair by itself"));
+    add_pair_->setToolTip(tr("New pair: two relays that Vail did not pair by itself"));
     margin_->setToolTip(tr("Smallest margin for every pair without one of its own"));
     margin_->setButtonSymbols(QAbstractSpinBox::NoButtons);
     margin_->setRange(0.01, 5.0);
@@ -326,9 +342,9 @@ void RelaysPanel::follow_selection() {
 
 void RelaysPanel::fill_tree() {
     quiet_ = true;
-    std::set<int> closed;
+    std::set<RelayRef> closed;
     for (const auto& [ref, row] : rows_) {
-        if (ref.part == Part::Relay && !row->isExpanded()) closed.insert(ref.relay);
+        if ((ref.part == Part::Relay || ref.part == Part::Device) && !row->isExpanded()) closed.insert(ref);
     }
     const bool first = rows_.empty();
     rows_.clear();
@@ -344,16 +360,27 @@ void RelaysPanel::fill_tree() {
         top->setForeground(1, faint);
         if (!rg.in_service) top->setForeground(0, faint);
         rows_[{rg.id, Part::Relay, {}}] = top;
+        for (const auto& d : rg.devices) {
+            QStringList about;
+            for (const auto& text : {d.role, d.manufacturer, d.model}) if (!text.empty()) about << QString::fromStdString(text);
+            if (!d.in_service) about << tr("out of service");
+            auto* row = new QTreeWidgetItem(top, {QString::fromStdString(d.id), about.join(", ")});
+            row->setForeground(1, faint);
+            row->setToolTip(0, tr("One of the relays at this breaker. Double-click for its records"));
+            if (!d.in_service || !rg.in_service) row->setForeground(0, faint);
+            rows_[{rg.id, Part::Device, d.id}] = row;
+        }
         const auto add = [&](const RelayRef& ref, const QString& about, bool in_use) {
-            auto* row = new QTreeWidgetItem(top, {QString::fromStdString(ref.element), about});
+            const auto* d = rg.device_of(ref.element);
+            auto* row = new QTreeWidgetItem(d ? rows_.at({rg.id, Part::Device, d->id}) : top, {QString::fromStdString(rg.short_name(ref.element)), about});
             row->setForeground(1, faint);
             row->setToolTip(0, tr("Double-click for its settings"));
             if (!in_use || !rg.in_service) row->setForeground(0, faint);
             rows_[ref] = row;
         };
-        const auto conditions = [](const auto& e, QStringList& about) {
+        const auto conditions = [&rg](const auto& e, QStringList& about) {
             if (!e.trips) about << tr("no trip");
-            if (!e.enabled_by.empty()) about << tr("with %1").arg(QString::fromStdString(e.enabled_by));
+            if (!e.enabled_by.empty()) about << tr("with %1").arg(QString::fromStdString(rg.short_name(e.enabled_by)));
         };
         for (const auto& e : rg.oc_elements) {
             const Real pickup = e.pickup_sec_amps * e.transformers.ct_ratio();
@@ -364,7 +391,7 @@ void RelaysPanel::fill_tree() {
                 about << (e.curve == TCCCurveType::DefiniteTime ? tr("%1 s") : tr("dial %1")).arg(e.time_dial, 0, 'g', 4);
             }
             conditions(e, about);
-            add({rg.id, Part::Overcurrent, e.id}, about.join(", "), e.enabled);
+            add({rg.id, Part::Overcurrent, e.id}, about.join(", "), rg.uses(e));
         }
         for (const auto& z : rg.distance_zones) {
             QStringList about;
@@ -372,9 +399,10 @@ void RelaysPanel::fill_tree() {
             else if (z.reach_ohms > 0.0) about << tr("%1 Ω%2").arg(z.reach_ohms, 0, 'g', 4).arg(z.in_primary_ohms ? "" : tr(" sec"));
             if (z.transformers.known() && z.reach_ohms > 0.0 && z.trips) about << tr("%1 s").arg(z.delay_sec, 0, 'g', 3);
             conditions(z, about);
-            add({rg.id, Part::Zone, z.id}, about.join(", "), z.enabled);
+            add({rg.id, Part::Zone, z.id}, about.join(", "), rg.uses(z));
         }
-        top->setExpanded(first ? study_->relay_groups.size() <= 2 : !closed.contains(rg.id));
+        top->setExpanded(first ? study_->relay_groups.size() <= 2 : !closed.contains({rg.id, Part::Relay, {}}));
+        for (const auto& d : rg.devices) rows_.at({rg.id, Part::Device, d.id})->setExpanded(!closed.contains({rg.id, Part::Device, d.id}));
     }
     if (const auto row = selected_ ? rows_.find(*selected_) : rows_.end(); row != rows_.end()) tree_->setCurrentItem(row->second);
     quiet_ = false;
@@ -388,8 +416,17 @@ void RelaysPanel::update_times() {
         QString tip;
         if (const auto* ev = seen(ref.relay)) {
             if (ref.part == Part::Relay && ev->will_trip) time = brief_time(ev->fastest_relay_time_sec);
+            if (ref.part == Part::Device) {
+                const RelayGroup* rg = relay(ref.relay);
+                std::optional<Real> first;
+                for (const auto& op : ev->element_ops) {
+                    const auto* d = rg->device_of(op.element_id);
+                    if (d && d->id == ref.element && op.picked_up && op.relay_operate_time_sec) first = std::min(first.value_or(1e9), *op.relay_operate_time_sec);
+                }
+                if (first) time = brief_time(*first);
+            }
             for (const auto& op : ev->element_ops) {
-                if (ref.part == Part::Relay || op.element_id != ref.element || op.element_type != (ref.part == Part::Zone ? "DIST" : "OC")) continue;
+                if (ref.part == Part::Relay || ref.part == Part::Device || op.element_id != ref.element || op.element_type != (ref.part == Part::Zone ? "DIST" : "OC")) continue;
                 if (op.picked_up) {
                     time = op.relay_operate_time_sec ? brief_time(*op.relay_operate_time_sec) : tr("picks up");
                     if (!op.relay_operate_time_sec) tip = tr("It sees the fault, but does not trip the breaker itself");
@@ -406,9 +443,9 @@ void RelaysPanel::update_times() {
     }
 }
 
-void RelaysPanel::add_relay(Ref branch, bool at_from) {
+void RelaysPanel::add_relay(Ref branch, End end) {
     auto relays = study_->relay_groups;
-    auto rg = edit::blank_relay(net(), branch.id, branch.kind == Kind::Transformer2W, at_from);
+    auto rg = edit::blank_relay(net(), branch, end);
     if (!rg) return;
     for (const auto& other : relays) rg->id = std::max(rg->id, other.id);
     ++rg->id;
@@ -423,6 +460,10 @@ void RelaysPanel::add_element(Part part) {
     auto relays = study_->relay_groups;
     for (auto& rg : relays) {
         if (rg.id != selected_->relay) continue;
+        // It goes into the selected relay, or that of the selected element.
+        const auto* d = selected_->part == Part::Device ? find_element(rg.devices, selected_->element) : rg.device_of(selected_->element);
+        if (!d && selected_->part == Part::Relay && !rg.devices.empty()) d = &rg.devices.front();
+        const std::string in = d ? d->id + "." : "";
         // Most elements are in the same device as the one before them.
         std::optional<protection::InstrumentTransformers> like;
         if (selected_->part == Part::Overcurrent) like = find_element(rg.oc_elements, selected_->element)->transformers;
@@ -430,13 +471,14 @@ void RelaysPanel::add_element(Part part) {
         if (part == Part::Overcurrent) {
             OvercurrentElement e = edit::blank_overcurrent(net(), rg);
             if (like) e.transformers = *like;
-            e.id = edit::free_element_name(rg, "51P");
+            e.id = edit::free_element_name(rg, in + (is_neutral(rg.end) ? "51N" : "51P"));
             selected_ = {rg.id, part, e.id};
             rg.oc_elements.push_back(std::move(e));
         } else {
             DistanceZone z = edit::blank_zone(net(), rg);
             if (like) z.transformers = *like;
-            z.id = edit::free_element_name(rg, "Z" + std::to_string(z.zone_number));
+            z.zone_number = 1 + static_cast<int>(std::count_if(rg.distance_zones.begin(), rg.distance_zones.end(), [&](const auto& other) { return rg.device_of(other.id) == d; }));
+            z.id = edit::free_element_name(rg, in + "Z" + std::to_string(z.zone_number));
             selected_ = {rg.id, part, z.id};
             rg.distance_zones.push_back(std::move(z));
         }
@@ -450,6 +492,10 @@ void RelaysPanel::open_settings(QWidget* over) {
     if (!selected_) return;
     if (selected_->part == Part::Relay) {
         emit breaker_wanted(selected_->relay);
+        return;
+    }
+    if (selected_->part == Part::Device) {
+        emit device_wanted(selected_->relay, selected_->element);
         return;
     }
     if (!over) over = window();
@@ -468,6 +514,8 @@ void RelaysPanel::delete_selected() {
     QStringList released;
     if (gone.part == Part::Relay) {
         edit::remove_relay(relays, gone.relay);
+    } else if (gone.part == Part::Device) {
+        for (auto& rg : relays) if (rg.id == gone.relay) edit::remove_device(rg, gone.element);
     } else {
         for (auto& rg : relays) {
             if (rg.id != gone.relay) continue;
@@ -480,7 +528,7 @@ void RelaysPanel::delete_selected() {
             edit::remove_element(rg, gone.element);
         }
     }
-    emit edited(gone.part == Part::Relay ? tr("Delete Relay") : tr("Delete Relay Element"), relays);
+    emit edited(gone.part == Part::Relay || gone.part == Part::Device ? tr("Delete Relay") : tr("Delete Relay Element"), relays);
     if (!released.isEmpty()) emit notice(tr("%1 enabled %2, which now works without a condition.").arg(QString::fromStdString(gone.element), released.join(", ")));
 }
 
@@ -538,7 +586,7 @@ void RelaysPanel::fill_pairs() {
     pairs_title_->setText(relay_id ? tr("Pairs of %1").arg(whose) : tr("Pairs"));
     pairs_title_->setToolTip(pairs_title_->text());
     pairs_note_->setVisible(relay_id && (pairs_.empty() || problems > 0));
-    pairs_note_->setText(pairs_.empty() ? tr("Vale found no relay that this one has to coordinate with. You can make a pair yourself.")
+    pairs_note_->setText(pairs_.empty() ? tr("Vail found no relay that this one has to coordinate with. You can make a pair yourself.")
                                         : problems == 1 ? tr("1 pair needs attention.") : tr("%1 pairs need attention.").arg(problems));
     update_pair_buttons();
 }
@@ -557,7 +605,7 @@ void RelaysPanel::update_pair_buttons() {
 QString RelaysPanel::form_shape() const {
     if (!selected_) return "none";
     QString shape = QString("%1 ").arg(static_cast<int>(selected_->part));
-    if (selected_->part == Part::Relay) return shape;
+    if (!on_element()) return shape;
     for (const auto& name : edit::possible_enablers(draft_, selected_->element)) shape += QString::fromStdString(name) + "\n"; // a list in the form
     if (selected_->part == Part::Overcurrent) {
         const auto& e = *find_element(draft_.oc_elements, selected_->element);
@@ -595,7 +643,7 @@ void RelaysPanel::build_form() {
 void RelaysPanel::refresh_form() {
     quiet_ = true;
     for (const auto& r : refresh_) r();
-    const bool element = selected_ && selected_->part != Part::Relay;
+    const bool element = on_element();
     if (!element) settings_->hide();
     empty_->setVisible(!study_ || study_->relay_groups.empty());
     title_->setText(element ? label_of(*selected_) : tr("Settings"));
@@ -611,7 +659,7 @@ bool& RelaysPanel::in_use() {
 }
 
 void RelaysPanel::update_note() {
-    if (!selected_ || selected_->part == Part::Relay) return; // no form to say anything about
+    if (!on_element()) return; // no form to say anything about
     QString text = place_text(draft_);
     QStringList missing;
     const auto& transformers = selected_->part == Part::Overcurrent ? oc().transformers : zone().transformers;
@@ -628,12 +676,13 @@ void RelaysPanel::update_note() {
         const auto* e = find_element(draft_.oc_elements, enabler);
         const auto* z = find_element(draft_.distance_zones, enabler);
         const QString name = QString::fromStdString(enabler);
-        const bool used = (e && e->enabled) || (z && z->enabled);
+        const bool used = (e && draft_.uses(*e)) || (z && draft_.uses(*z));
         const bool set = (e && (e->pickup_sec_amps > 0.0 || e->inst_enabled) && e->transformers.known()) || (z && z->reach_ohms > 0.0 && z->transformers.known());
         text += !used  ? tr("\nIt never operates, because %1 is not in use.").arg(name)
                 : !set ? tr("\nIt never operates until the settings of %1 are entered.").arg(name)
                        : tr("\nOnly operates while %1 picks up.").arg(name);
     }
+    if (const auto* d = draft_.device_of(selected_->element); d && !d->in_service) text += tr("\nIts relay, %1, is out of service.").arg(QString::fromStdString(d->id));
     if (!missing.isEmpty()) text += tr("\nStill to enter: %1.").arg(missing.join(", "));
     note_->setText(text);
 }
@@ -708,15 +757,17 @@ void RelaysPanel::name(QFormLayout* form, const std::function<std::string&()>& v
     edit->setObjectName("name");
     form->addRow(form_label(tr("Name")), edit);
     edit->setToolTip(tr("Pilot schemes look for Z1, Z2, Z3 and 67 in the names of elements"));
-    refresh_.push_back([edit, value] { edit->setText(QString::fromStdString(value())); });
+    refresh_.push_back([this, edit, value] { edit->setText(QString::fromStdString(draft_.short_name(value()))); });
     connect(edit, &QLineEdit::editingFinished, this, [this, edit, value] {
-        const std::string text = edit->text().trimmed().toStdString();
+        const auto* d = draft_.device_of(value());
+        const std::string typed = edit->text().trimmed().toStdString();
+        const std::string text = d && !typed.empty() ? d->id + "." + typed : typed;
         if (quiet_ || text == value()) return;
         QString problem;
         if (text.empty()) problem = tr("A name cannot be empty.");
         else if (edit::free_element_name(draft_, text) != text) problem = tr("This relay already has an element called %1.").arg(edit->text().trimmed());
         if (!problem.isEmpty()) {
-            edit->setText(QString::fromStdString(value()));
+            edit->setText(QString::fromStdString(draft_.short_name(value())));
             note_->setText(problem);
             return;
         }
@@ -733,11 +784,11 @@ void RelaysPanel::ratios(QFormLayout* form, const std::function<protection::Inst
     number(form, tr("CT secondary"), "A", [value]() -> Real& { return value().ct_secondary_amps; }, 0.001);
     number(form, tr("VT primary"), "kV", [value]() -> Real& { return value().vt_primary_kv_ll; }, 0.001, tr("Between phases"));
     number(form, tr("VT secondary"), "V", [value]() -> Real& { return value().vt_secondary_v_ll; }, 0.001, tr("Between phases"));
-    auto* all = new QPushButton(tr("Use for All at This Breaker"));
-    all->setToolTip(tr("Give every relay at this breaker the same CT and VT ratio as this one"));
+    auto* all = new QPushButton(draft_.devices.empty() ? tr("Use for All at This Breaker") : tr("Use for All in This Relay"));
+    all->setToolTip(tr("Give the others the same CT and VT ratio as this one"));
     form->addRow(all);
     connect(all, &QPushButton::clicked, this, [this, value] {
-        edit::set_transformers(draft_, protection::InstrumentTransformers(value()));
+        edit::set_transformers(draft_, protection::InstrumentTransformers(value()), selected_->element);
         commit(tr("Change CT and VT Ratios"));
     });
 }
@@ -756,14 +807,17 @@ void RelaysPanel::condition(QFormLayout* form, const std::function<std::string&(
                return at == names.end() ? 0 : static_cast<int>(at - names.begin()) + 1;
            },
            [names, enabled_by](int v) { enabled_by() = v == 0 ? std::string() : names[static_cast<std::size_t>(v - 1)]; },
-           tr("It only operates while this other element at the same breaker picks up. The other's delay does not count."));
+           tr("It only operates while this other element of the same relay picks up. The other's delay does not count."));
     check(form, tr("Trips the breaker"), trips,
           tr("Clear this for an element that only enables others, or only works in a pilot scheme or trip equation"));
 }
 
 void RelaysPanel::overcurrent_form(QFormLayout* form) {
     name(form, [this]() -> std::string& { return oc().id; });
-    choice(form, tr("Measures"),
+    // A neutral carries nothing but ground current.
+    if (is_neutral(draft_.end)) choice(form, tr("Measures"), {{tr("Current in the neutral (3I0)"), static_cast<int>(OCQuantity::NeutralResidual3I0)}},
+                                       [this] { return static_cast<int>(oc().quantity); }, [this](int v) { oc().quantity = static_cast<OCQuantity>(v); });
+    else choice(form, tr("Measures"),
            {{tr("Highest phase current"), static_cast<int>(OCQuantity::PhaseMaxABC)},
             {tr("Ground (3I0)"), static_cast<int>(OCQuantity::NeutralResidual3I0)},
             {tr("Negative sequence (3I2)"), static_cast<int>(OCQuantity::NegativeSeq3I2)},
@@ -895,11 +949,11 @@ void RelaysPanel::zone_form(QFormLayout* form) {
         form->addRow(form_label("k0"), k0);
         refresh_.push_back([this, k0] { k0->setText(QString("%1 ∠%2°").arg(std::abs(zone().k0_factor), 0, 'f', 3).arg(angle_deg(zone().k0_factor), 0, 'f', 1)); });
         auto* from_line = new QPushButton(tr("k0 from the Line"));
-        const auto* line = draft_.is_transformer ? nullptr : find_number(net().lines(), draft_.branch_id);
+        const auto* line = draft_.branch.kind != Kind::Line ? nullptr : find_number(net().lines(), draft_.branch.id);
         from_line->setEnabled(line && line->x1_pu != 0.0 && line->x0_pu != 0.0);
         form->addRow(QString(), from_line);
         connect(from_line, &QPushButton::clicked, this, [this] {
-            const auto* l = find_number(net().lines(), draft_.branch_id);
+            const auto* l = find_number(net().lines(), draft_.branch.id);
             if (!l) return;
             const auto k = edit::line_k0(*l);
             if (!k || std::abs(*k - zone().k0_factor) < 1e-9) return;
@@ -937,4 +991,4 @@ void RelaysPanel::zone_form(QFormLayout* form) {
     ratios(form, [this]() -> protection::InstrumentTransformers& { return zone().transformers; });
 }
 
-} // namespace vale::app
+} // namespace vail::app

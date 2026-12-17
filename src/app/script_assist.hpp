@@ -17,12 +17,12 @@ class QLabel;
 class QListWidget;
 class QPlainTextEdit;
 
-namespace vale::app {
+namespace vail::app {
 
 class Document;
 
 /// The process that knows what can be written next in a script. It reads scripts and never runs them.
-/// The other end is python/vale/_assist.py. Without Python, requests are simply not answered.
+/// The other end is python/vail/_assist.py. Without Python, requests are simply not answered.
 class AssistHost : public QObject {
     Q_OBJECT
 
@@ -135,4 +135,4 @@ private:
     bool hinting_{false}; // a hint is shown or asked for, so it follows the cursor
 };
 
-} // namespace vale::app
+} // namespace vail::app

@@ -1,10 +1,10 @@
 #include "test_harness.hpp"
 
-#include <vale/compute/gpu_backend.hpp>
-#include <vale/core/benchmarks.hpp>
-#include <vale/shortcircuit/short_circuit_solver.hpp>
+#include <vail/compute/gpu_backend.hpp>
+#include <vail/core/benchmarks.hpp>
+#include <vail/shortcircuit/short_circuit_solver.hpp>
 
-namespace vale::tests {
+namespace vail::tests {
 
 void run_gpu_compute_tests() {
     compute::GpuComputeBackend backend;
@@ -25,16 +25,16 @@ void run_gpu_compute_tests() {
     }
 
     const auto cpu_res = backend.execute_batched_faults(tasks, false);
-    VALE_CHECK(cpu_res.size() == kNumTasks);
+    VAIL_CHECK(cpu_res.size() == kNumTasks);
 
     if (backend.has_gpu()) {
         const auto gpu_res = backend.execute_batched_faults(tasks, true);
-        VALE_CHECK(gpu_res.size() == kNumTasks);
+        VAIL_CHECK(gpu_res.size() == kNumTasks);
         for (std::size_t i = 0; i < kNumTasks; ++i) {
-            VALE_CHECK_NEAR(std::abs(cpu_res[i].i_fault_abc_pu.a - gpu_res[i].i_fault_abc_pu.a), 0.0, 1e-11);
-            VALE_CHECK_NEAR(std::abs(cpu_res[i].i_fault_abc_pu.b - gpu_res[i].i_fault_abc_pu.b), 0.0, 1e-11);
-            VALE_CHECK_NEAR(std::abs(cpu_res[i].i_fault_abc_pu.c - gpu_res[i].i_fault_abc_pu.c), 0.0, 1e-11);
-            VALE_CHECK_NEAR(std::abs(cpu_res[i].v_bus_abc_pu.a - gpu_res[i].v_bus_abc_pu.a), 0.0, 1e-11);
+            VAIL_CHECK_NEAR(std::abs(cpu_res[i].i_fault_abc_pu.a - gpu_res[i].i_fault_abc_pu.a), 0.0, 1e-11);
+            VAIL_CHECK_NEAR(std::abs(cpu_res[i].i_fault_abc_pu.b - gpu_res[i].i_fault_abc_pu.b), 0.0, 1e-11);
+            VAIL_CHECK_NEAR(std::abs(cpu_res[i].i_fault_abc_pu.c - gpu_res[i].i_fault_abc_pu.c), 0.0, 1e-11);
+            VAIL_CHECK_NEAR(std::abs(cpu_res[i].v_bus_abc_pu.a - gpu_res[i].v_bus_abc_pu.a), 0.0, 1e-11);
         }
     }
 
@@ -53,12 +53,12 @@ void run_gpu_compute_tests() {
     opts.include_ibr_contributions = false;
 
     const auto sweep_out = shortcircuit::ShortCircuitSolver::run_fault_sweep(net, sweep_specs, opts, &backend);
-    VALE_CHECK(sweep_out.size() == sweep_specs.size());
+    VAIL_CHECK(sweep_out.size() == sweep_specs.size());
 
     for (std::size_t k = 0; k < sweep_specs.size(); ++k) {
         const auto single_out = shortcircuit::ShortCircuitSolver::simulate_fault(net, sweep_specs[k], opts);
-        VALE_CHECK_NEAR(sweep_out[k].max_fault_amps, single_out.max_phase_fault_amps, 1.0);
+        VAIL_CHECK_NEAR(sweep_out[k].max_fault_amps, single_out.max_phase_fault_amps, 1.0);
     }
 }
 
-} // namespace vale::tests
+} // namespace vail::tests

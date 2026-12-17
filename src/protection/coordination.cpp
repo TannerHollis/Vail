@@ -1,11 +1,11 @@
-#include <vale/protection/coordination.hpp>
+#include <vail/protection/coordination.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <iterator>
 #include <set>
 
-namespace vale::protection {
+namespace vail::protection {
 
 namespace {
 
@@ -35,19 +35,122 @@ std::vector<Complex> clip(const std::vector<Complex>& outline, F inside) {
 
 } // namespace
 
-std::optional<Terminal> terminal_of(const NetworkModel& net, const RelayGroup& relay) {
-    Terminal t;
-    if (relay.is_transformer) {
-        const auto* x = find_id(net.transformers_2w(), relay.branch_id);
-        if (!x) return std::nullopt;
-        t = {x->bus_primary, x->bus_secondary};
-    } else {
-        const auto* l = find_id(net.lines(), relay.branch_id);
-        if (!l) return std::nullopt;
-        t = {l->bus_from, l->bus_to};
+namespace {
+
+struct Winding {
+    int bus;
+    WindingConnection connection;
+};
+
+/// Ends of a line count as windings without a neutral.
+std::vector<Winding> windings_of(const NetworkModel& net, Ref branch) {
+    constexpr auto kNone = WindingConnection::WyeUngrounded;
+    switch (branch.kind) {
+        case Kind::Line:
+            if (const auto* l = find_id(net.lines(), branch.id)) return {{l->bus_from, kNone}, {l->bus_to, kNone}};
+            break;
+        case Kind::Transformer2W:
+            if (const auto* x = find_id(net.transformers_2w(), branch.id)) return {{x->bus_primary, x->conn_primary}, {x->bus_secondary, x->conn_secondary}};
+            break;
+        case Kind::Transformer3W:
+            if (const auto* x = find_id(net.transformers_3w(), branch.id)) {
+                return {{x->bus_primary, x->conn_primary}, {x->bus_secondary, x->conn_secondary}, {x->bus_tertiary, x->conn_tertiary}};
+            }
+            break;
+        case Kind::GroundingBank:
+            if (const auto* g = find_id(net.grounding_banks(), branch.id)) return {{g->bus_id, WindingConnection::WyeGrounded}};
+            break;
+        default: break;
     }
-    if (!relay.at_from_terminal) std::swap(t.bus, t.remote_bus);
+    return {};
+}
+
+std::vector<std::size_t> windings_on(const std::vector<Winding>& all, End neutral) {
+    const std::size_t at = index_of(neutral);
+    if (!is_neutral(neutral) || at >= all.size()) return {};
+    if (all[at].connection == WindingConnection::WyeGrounded) return {at};
+    if (all[at].connection != WindingConnection::Auto) return {};
+    std::vector<std::size_t> shared;
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        if (all[i].connection == WindingConnection::Auto) shared.push_back(i);
+    }
+    return shared.front() == at ? shared : std::vector<std::size_t>{}; // it goes by the name of the first of them
+}
+
+} // namespace
+
+std::optional<Terminal> terminal_of(const NetworkModel& net, Ref branch, End end) {
+    const auto all = windings_of(net, branch);
+    const std::size_t at = index_of(end);
+    if (at >= all.size() || (branch.kind == Kind::GroundingBank && !is_neutral(end)) || (branch.kind == Kind::Line && is_neutral(end))) return std::nullopt;
+    Terminal t{all[at].bus, all[at].bus, {}};
+    if (is_neutral(end)) {
+        for (const std::size_t i : windings_on(all, end)) t.looks_at.push_back(all[i].bus);
+        if (t.looks_at.empty()) t.looks_at.push_back(t.bus);
+    } else {
+        for (std::size_t i = 1; i < all.size(); ++i) t.looks_at.push_back(all[(at + i) % all.size()].bus);
+        t.remote_bus = t.looks_at.front();
+    }
     return t;
+}
+
+std::optional<Terminal> terminal_of(const NetworkModel& net, const RelayGroup& relay) { return terminal_of(net, relay.branch, relay.end); }
+
+std::vector<std::size_t> windings_on(const NetworkModel& net, Ref branch, End neutral) { return windings_on(windings_of(net, branch), neutral); }
+
+std::vector<End> ends_of(const NetworkModel& net, Ref branch) {
+    const auto all = windings_of(net, branch);
+    std::vector<End> out;
+    for (std::size_t i = 0; i < all.size() && branch.kind != Kind::GroundingBank; ++i) out.push_back(static_cast<End>(i));
+    for (const End neutral : {End::FirstNeutral, End::SecondNeutral, End::ThirdNeutral}) {
+        if (!windings_on(all, neutral).empty()) out.push_back(neutral);
+    }
+    return out;
+}
+
+std::string end_name(const NetworkModel& net, Ref branch, End end) {
+    if (branch.kind == Kind::Line) return end == End::First ? "from" : "to";
+    if (is_neutral(end) && (branch.kind == Kind::GroundingBank || windings_on(net, branch, end).size() > 1)) return "neutral";
+    const char* names[] = {"primary", "secondary", "tertiary"};
+    return std::string(names[index_of(end)]) + (is_neutral(end) ? " neutral" : "");
+}
+
+bool branch_in_service(const NetworkModel& net, Ref branch) {
+    const auto in = [&](const auto& items) {
+        const auto* e = find_id(items, branch.id);
+        return e && e->in_service;
+    };
+    switch (branch.kind) {
+        case Kind::Line: return in(net.lines());
+        case Kind::Transformer2W: return in(net.transformers_2w());
+        case Kind::Transformer3W: return in(net.transformers_3w());
+        case Kind::GroundingBank: return in(net.grounding_banks());
+        default: return false;
+    }
+}
+
+std::optional<PhaseABC> current_at(const NetworkModel& net, const shortcircuit::FaultResult& fault, Ref branch, End end) {
+    std::vector<std::optional<PhaseABC>> into; // at each end
+    if (branch.kind == Kind::Transformer3W) {
+        if (const auto* c = find_id(fault.transformer3_contributions, branch.id)) into.assign(c->i_abc_amps.begin(), c->i_abc_amps.end());
+    } else if (branch.kind == Kind::GroundingBank) {
+        if (const auto* c = find_id(fault.bank_contributions, branch.id)) into.push_back(c->i_abc_amps);
+    } else {
+        for (const auto& b : fault.branch_contributions) {
+            if (b.branch_id != branch.id || b.is_transformer != (branch.kind == Kind::Transformer2W)) continue;
+            const auto ends = shortcircuit::branch_end_currents(fault, b);
+            into = {ends.from ? std::optional(b.i_from_abc_amps) : std::nullopt, ends.to ? std::optional(b.i_to_abc_amps) : std::nullopt};
+            break;
+        }
+    }
+    const std::size_t at = index_of(end);
+    if (at >= into.size()) return std::nullopt;
+    if (!is_neutral(end)) return into[at];
+    Complex up{};
+    for (const std::size_t i : windings_on(net, branch, end)) {
+        if (into[i]) up -= into[i]->a + into[i]->b + into[i]->c; // what goes in by the phases goes down to ground
+    }
+    return PhaseABC{up / 3.0, up / 3.0, up / 3.0};
 }
 
 std::optional<Real> operate_time_sec(const OvercurrentElement& element, Real secondary_amps) {
@@ -216,4 +319,4 @@ std::vector<Complex> zone_outline(const DistanceZone& zone) {
     return area.size() < 3 ? std::vector<Complex>{} : area;
 }
 
-} // namespace vale::protection
+} // namespace vail::protection

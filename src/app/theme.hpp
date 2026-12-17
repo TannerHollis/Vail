@@ -1,6 +1,6 @@
 #pragma once
 
-#include <vale/core/types.hpp>
+#include <vail/core/types.hpp>
 
 #include <QColor>
 #include <QIcon>
@@ -9,7 +9,7 @@
 
 #include <vector>
 
-namespace vale::app {
+namespace vail::app {
 
 /// Colors used on the one-line diagram.
 struct DiagramColors {
@@ -102,4 +102,4 @@ private:
 [[nodiscard]] QIcon themed_icon(const QString& name);
 [[nodiscard]] QIcon themed_icon(const QString& name, const QColor& color);
 
-} // namespace vale::app
+} // namespace vail::app

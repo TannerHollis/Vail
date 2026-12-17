@@ -1,10 +1,12 @@
-# Vale desktop design
+# Vail desktop design
 
-How the Vale window is put together, and why. The structure follows LogicElementsUI, so the two programs feel related.
+For a complete explanation with examples, see the [guide](guide/README.md).
+
+How the Vail window is put together, and why. The structure follows LogicElementsUI, so the two programs feel related.
 
 ## Taken from LogicElementsUI
 
-| LogicElementsUI | Vale |
+| LogicElementsUI | Vail |
 | --- | --- |
 | Icon-only toolbar, 18 px, in short groups, with the name and shortcut in the tooltip | The same. Equipment icons are the one-line symbols themselves |
 | One colour for icons; colour only where it means something (green Run) | The same. Green solves, red places a fault |
@@ -21,11 +23,17 @@ How the Vale window is put together, and why. The structure follows LogicElement
 - **Nothing in code names a colour** outside `theme.cpp`. Symbols and text on the diagram use `DiagramColors`.
 - **PDF export always prints in the light diagram colours**, whatever theme is on screen.
 - **Icons** are 24-unit outlines with one 1.6-unit stroke in `currentColor`, tinted when they are loaded.
-- **The app icon** is one line that dips and recovers: a V, a valley, and the voltage sag of a fault.
+- **The app icon** is a bold white serif V with a soft shadow, so it shows on light and dark. The background is transparent. It is drawn as shapes, not with a font, and `vail.svg` and `vail.ico` have to match. The shadow is tighter in the small sizes of the `.ico`.
 - **Every toolbar button is also in a menu.**
 - **Work that deserves its own monitor gets its own window.** Coordination and power flow studies are ordinary desktop windows, with
   a taskbar button and no tie to the main window. Everything else is a panel of the main window.
-- **Panels show and edit; they do not calculate.** Studies live in `vale_core`, which has no Qt in it.
+- **Panels show and edit; they do not calculate.** Studies live in `vail_core`, which has no Qt in it.
+
+## Drawing
+
+- Each tool has a letter key. Inverter is V, and Grounding Bank is Z.
+- **R turns what is about to be placed**: a bus from upright to flat, and other equipment to the other side of its bus. The preview shows
+  it before the click. With equipment selected, R turns that instead.
 
 ## Two views of one model
 
@@ -38,6 +46,13 @@ Push the divider to an edge, or double-click it, to go back to one view.
 
 The fault tool takes a click on a bus, or anywhere along a line. Changing any setting solves again at once, and currents
 and voltages are written on the diagram. Currents are those leaving each bus.
+A small arrow next to each shows which way it flows to the fault. A phasor has no direction of its own, so the arrow compares it with the
+current into the fault: ground and sequence currents with their own, and phase currents with all three sequences together, which also
+works for a phase that is not faulted. There is no arrow where the two are about 90° apart, or where the current is zero.
+
+**Out of service.** What is out of service is dimmed, dashed and drawn apart from its buses, and a breaker that is open is a hollow
+square. That goes for the base model, for the outages of the case on screen, and for the one end of a line that has opened for a
+fault. I switches the selected equipment in or out of service: in the open contingency or pair case, or else in the base model.
 
 ## Coordination viewer
 

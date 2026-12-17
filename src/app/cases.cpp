@@ -3,7 +3,7 @@
 #include "panels.hpp"
 #include "theme.hpp"
 
-#include <vale/protection/coordination.hpp>
+#include <vail/protection/coordination.hpp>
 
 #include <QAction>
 #include <QHeaderView>
@@ -20,7 +20,7 @@
 #include <algorithm>
 #include <set>
 
-namespace vale::app {
+namespace vail::app {
 
 using shortcircuit::FaultLocationKind;
 using study::PairKind;
@@ -132,12 +132,9 @@ QString fault_text(const NetworkModel& net, const study::FaultSetup& c) {
 }
 
 QString terminal_text(const Study& study, const study::StudyTerminal& terminal) {
-    protection::RelayGroup there;
-    there.branch_id = terminal.branch.id;
-    there.is_transformer = terminal.branch.kind == Kind::Transformer2W;
-    there.at_from_terminal = terminal.at_from;
     const QString branch = equipment_name(study.network, terminal.branch);
-    const auto end = protection::terminal_of(study.network, there);
+    if (is_neutral(terminal.end)) return QObject::tr("%1, %2").arg(branch, QString::fromStdString(protection::end_name(study.network, terminal.branch, terminal.end)));
+    const auto end = protection::terminal_of(study.network, terminal.branch, terminal.end);
     return end ? QObject::tr("%1 at %2").arg(branch, equipment_name(study.network, {Kind::Bus, end->bus})) : branch;
 }
 
@@ -518,4 +515,4 @@ void CaseList::update_buttons() {
     for (QAction* a : {edit_, duplicate_, delete_}) a->setEnabled(ref && ref->type != Type::Base);
 }
 
-} // namespace vale::app
+} // namespace vail::app

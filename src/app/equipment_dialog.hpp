@@ -16,7 +16,7 @@ class QLabel;
 class QLineEdit;
 class QTabWidget;
 
-namespace vale::app {
+namespace vail::app {
 
 /// A number typed by the user, shown in display units and stored in model units (model = display * factor).
 /// A value the user leaves alone is never rewritten, so opening and accepting a dialog cannot change data.
@@ -72,6 +72,7 @@ private:
     void build_inverter(InverterBasedResource& i);
     void build_load(Load& l);
     void build_shunt(Shunt& s);
+    void build_grounding_bank(GroundingBank& g);
 
     /// One number in a row of several. Without a target its place stays empty.
     struct Cell {
@@ -86,7 +87,7 @@ private:
     void columns(QFormLayout* form, const QStringList& names);
     void numbers(QFormLayout* form, const QString& label, const std::vector<Cell>& cells, const QString& called = {});
     void in_service(bool& target);
-    void note(QFormLayout* form, const QString& text);
+    QLabel* note(QFormLayout* form, const QString& text);
     /// Say what is wrong below the form. `field`, if any, is brought into view.
     void show_problem(const QString& text, QWidget* field = nullptr);
     void update_sketch();
@@ -95,7 +96,7 @@ private:
     void impedance(QFormLayout* form, const QString& label, Real& r, Real& x, Real factor = 1.0, const QString& called = {});
     QLineEdit* text(QFormLayout* form, const QString& label, std::string& target);
     QCheckBox* check(QFormLayout* form, const QString& label, bool& target);
-    std::vector<QCheckBox*> poles(QFormLayout* form, const QString& label, std::array<bool, 3>& closed);
+    QCheckBox* breaker(QFormLayout* form, const QString& label, std::array<bool, 3>& closed);
     QComboBox* connection(QFormLayout* form, const QString& label, WindingConnection& target);
     QComboBox* bus_choice(QFormLayout* form, const QString& label, int& target, const std::vector<int>& offered);
     [[nodiscard]] QString bus_name(int id) const;
@@ -133,4 +134,4 @@ private:
     std::unique_ptr<NumberField> frequency_field_;
 };
 
-} // namespace vale::app
+} // namespace vail::app

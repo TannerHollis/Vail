@@ -1,9 +1,10 @@
 #include "one_line_scene.hpp"
 
-#include <vale/study/pairs.hpp>
+#include <vail/study/pairs.hpp>
 
-#include <vale/edit/diagram.hpp>
+#include <vail/edit/diagram.hpp>
 
+#include <QPainterPathStroker>
 #include <QApplication>
 #include <QClipboard>
 #include <QGraphicsPathItem>
@@ -18,13 +19,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <set>
 
-namespace vale::app {
+namespace vail::app {
 
 namespace {
 
-constexpr const char* kClipboardType = "application/x-vale-study";
+constexpr const char* kClipboardType = "application/x-vail-study";
 constexpr Real kBusReach = 14.0; // how close to a bar counts as clicking it
 
 template <class T>
@@ -75,6 +77,7 @@ std::optional<Hanging> find_hanging(NetworkModel& net, Ref ref) {
         case Kind::Inverter: return get(net.ibrs_mut());
         case Kind::Load: return get(net.loads_mut());
         case Kind::Shunt: return get(net.shunts_mut());
+        case Kind::GroundingBank: return get(net.grounding_banks_mut());
         default: return std::nullopt;
     }
 }
@@ -104,6 +107,7 @@ std::vector<Real> used_offsets(const NetworkModel& net, int bus) {
     hanging(net.ibrs());
     hanging(net.loads());
     hanging(net.shunts());
+    hanging(net.grounding_banks());
     return used;
 }
 
@@ -258,8 +262,9 @@ void OneLineScene::rebuild() {
         add(Kind::Inverter, net.ibrs());
         add(Kind::Load, net.loads());
         add(Kind::Shunt, net.shunts());
+        add(Kind::GroundingBank, net.grounding_banks());
         for (const auto& rg : doc_.study().relay_groups) {
-            const study::StudyTerminal at{{rg.is_transformer ? Kind::Transformer2W : Kind::Line, rg.branch_id}, rg.at_from_terminal};
+            const study::StudyTerminal at{rg.branch, rg.end};
             if (marks_.contains(at) || !items_.contains(at.branch)) continue;
             addItem(marks_[at] = new RelayMark(at, ctx_));
         }
@@ -297,36 +302,50 @@ void OneLineScene::refresh_all() {
     update_marker();
 }
 
-/// A lightning bolt with its tip on the fault.
+/// An arrow with its point exactly on the fault.
 void OneLineScene::update_marker() {
     marker_->setVisible(fault_.has_value());
     if (!fault_) return;
     const auto& spec = fault_->spec;
     QPointF tip;
-    QPointF aside; // keeps the bolt off a bus bar
     if (spec.location_kind == shortcircuit::FaultLocationKind::Bus) {
         const Bus& b = ctx_.network->bus_by_id(spec.target_bus_id);
-        tip = to_qt(diagram::bar_point(b, b.bar_length));
-        aside = b.bar_vertical ? QPointF(10.0, 0.0) : QPointF(0.0, -5.0);
+        tip = to_qt(diagram::bar_point(b, 0.5 * std::max(b.bar_length, diagram::kMinBarLength) - 4.0)); // on the bar, at its end
     } else {
         const QPainterPath path = drawn(branch_path(ctx_, {Kind::Line, spec.target_line_id}));
         Real percent = spec.line_location_pct;
         if (spec.location_kind == shortcircuit::FaultLocationKind::LineEndFrom) percent = 0.0;
         if (spec.location_kind == shortcircuit::FaultLocationKind::LineEndTo) percent = 100.0;
-        // Just clear of the bar when the fault is at an end.
+        // On the line side of the breaker and the arrow for its current when the fault is at an end.
         const Real length = std::max(path.length(), 1.0);
-        const Real clear = std::min(10.0, 0.5 * length);
+        const Real clear = std::min(40.0, 0.5 * length);
         tip = path.pointAtPercent(path.percentAtLength(std::clamp(percent / 100.0 * length, clear, length - clear)));
     }
-    QPainterPath bolt;
-    bolt.addPolygon(QPolygonF({{0, 0}, {1.5, -8.5}, {-4.5, -8.5}, {4, -20}, {3, -12}, {9.5, -12}}));
-    bolt.closeSubpath();
-    marker_->setPath(bolt.translated(aside));
+    // A zigzag with a head, whose point is the origin.
+    QPainterPath zigzag;
+    zigzag.addPolygon(QPolygonF({{13.5, -25.0}, {4.5, -15.5}, {11.5, -14.5}, {4.5, -6.0}}));
+    QPainterPathStroker stroker;
+    stroker.setWidth(2.4);
+    stroker.setJoinStyle(Qt::MiterJoin);
+    QPainterPath head;
+    head.addPolygon(QPolygonF({{0.0, 0.0}, {2.0, -9.2}, {8.2, -4.1}}));
+    head.closeSubpath();
+    const QPainterPath shape = stroker.createStroke(zigzag).united(head);
+    // From the side where it covers the least text: above if that is as good as below.
+    QPainterPath best;
+    int fewest = std::numeric_limits<int>::max();
+    for (const auto& [x, y] : {std::pair{1.0, 1.0}, {-1.0, 1.0}, {1.0, -1.0}, {-1.0, -1.0}}) {
+        const QPainterPath turned = QTransform::fromScale(x, y).map(shape);
+        int covered = 0;
+        for (const QGraphicsItem* it : items(turned.boundingRect().translated(tip))) covered += dynamic_cast<const QGraphicsSimpleTextItem*>(it) ? 1 : 0;
+        if (covered >= fewest) continue;
+        fewest = covered;
+        best = turned;
+    }
+    marker_->setPath(best);
     marker_->setPos(tip);
     marker_->setBrush(ctx_.colors.fault);
-    QPen edge(ctx_.colors.canvas, 1.5);
-    edge.setJoinStyle(Qt::RoundJoin);
-    marker_->setPen(edge);
+    marker_->setPen(Qt::NoPen); // an outline would cut off the point
 }
 
 EquipmentItem* OneLineScene::item(Ref ref) const {
@@ -365,7 +384,7 @@ void OneLineScene::update_relays() {
         bool in_service = false;
         bool chosen = false;
         for (const auto& rg : doc_.study().relay_groups) {
-            const study::StudyTerminal where{{rg.is_transformer ? Kind::Transformer2W : Kind::Line, rg.branch_id}, rg.at_from_terminal};
+            const study::StudyTerminal where{rg.branch, rg.end};
             if (where != at) continue;
             names << QString::fromStdString(rg.name) + (rg.in_service ? QString() : tr(" (out of service)"));
             in_service = in_service || rg.in_service;
@@ -928,11 +947,17 @@ void OneLineScene::cancel_drag() {
 // Drawing tools
 // ---------------------------------------------------------------------------
 
+static bool hangs(OneLineScene::Tool tool) {
+    using Tool = OneLineScene::Tool;
+    return tool == Tool::Generator || tool == Tool::Inverter || tool == Tool::Load || tool == Tool::Shunt || tool == Tool::GroundingBank;
+}
+
 void OneLineScene::set_tool(Tool tool) {
     cancel_placement();
     cancel_drag();
     const bool is_new = tool != tool_;
     tool_ = tool;
+    if (is_new) turned_ = false;
     if (tool_ != Tool::Select) clearSelection();
     update_handles();
     for (QGraphicsView* v : views()) prepare_view(v);
@@ -951,7 +976,7 @@ void OneLineScene::show_tool_hint() {
     switch (tool_) {
         case Tool::Select: break;
         case Tool::Fault: text = tr("Click a bus, or anywhere along a line, to fault it. Press Esc when you are done."); break;
-        case Tool::Bus: text = tr("Click where the bus should go. Press Esc when you are done."); break;
+        case Tool::Bus: text = tr("Click where the bus should go. Press R to turn it, and Esc when you are done."); break;
         case Tool::Line:
         case Tool::Transformer2W:
             text = chosen_buses_.empty()
@@ -962,7 +987,7 @@ void OneLineScene::show_tool_hint() {
             text = chosen_buses_.empty() ? tr("Click the primary bus.")
                                          : (chosen_buses_.size() == 1 ? tr("Click the secondary bus.") : tr("Click the tertiary bus."));
             break;
-        default: text = tr("Click the bus to connect it to. Press Esc when you are done."); break;
+        default: text = tr("Click the bus to connect it to. Press R for the other side of the bus, and Esc when you are done."); break;
     }
     emit hint(text);
 }
@@ -976,8 +1001,9 @@ void OneLineScene::cancel_placement() {
 
 void OneLineScene::place(QPointF pos) {
     if (tool_ == Tool::Bus) {
-        create(tr("Add Bus"), [at = snapped(pos)](Study& s) {
+        create(tr("Add Bus"), [at = snapped(pos), vertical = turned_](Study& s) {
             Bus b{};
+            b.bar_vertical = vertical;
             const auto& buses = s.network.buses();
             b.base_kv = buses.empty() ? 138.0 : buses.back().base_kv;
             b.type = std::any_of(buses.begin(), buses.end(), [](const Bus& o) { return o.type == BusType::Slack; })
@@ -1008,7 +1034,7 @@ void OneLineScene::place(QPointF pos) {
     }
     EquipmentGraphic g;
     g.offset = free_offset(doc_.network(), *bus, diagram::offset_near(*bus, from_qt(pos)), 40.0);
-    g.side = diagram::side_of(*bus, from_qt(pos));
+    g.side = diagram::side_of(*bus, from_qt(pos)) * (turned_ ? -1 : 1);
     g.placed = true;
     const auto attach = [this, g, id = bus->id](const QString& text, auto equipment, const char* prefix, Kind kind, auto add) {
         equipment.bus_id = id;
@@ -1020,6 +1046,7 @@ void OneLineScene::place(QPointF pos) {
             if constexpr (std::is_same_v<decltype(e), Generator>) set_name(s.network.generators_mut());
             else if constexpr (std::is_same_v<decltype(e), InverterBasedResource>) set_name(s.network.ibrs_mut());
             else if constexpr (std::is_same_v<decltype(e), Load>) set_name(s.network.loads_mut());
+            else if constexpr (std::is_same_v<decltype(e), GroundingBank>) set_name(s.network.grounding_banks_mut());
             else set_name(s.network.shunts_mut());
             return Ref{kind, new_id};
         });
@@ -1038,6 +1065,9 @@ void OneLineScene::place(QPointF pos) {
             break;
         case Tool::Shunt:
             attach(tr("Add Shunt"), Shunt{}, "Shunt ", Kind::Shunt, [](NetworkModel& n, const Shunt& x) { return n.add_shunt(x); });
+            break;
+        case Tool::GroundingBank:
+            attach(tr("Add Grounding Bank"), GroundingBank{}, "ZZ", Kind::GroundingBank, [](NetworkModel& n, const GroundingBank& x) { return n.add_grounding_bank(x); });
             break;
         default: break;
     }
@@ -1164,12 +1194,23 @@ void OneLineScene::finish_branch(const Bus& to, QPointF pos) {
 
 void OneLineScene::update_preview(QPointF pos) {
     if (!preview_) return;
+    pointer_ = pos;
     QPainterPath path;
     const NetworkModel& net = doc_.network();
     if (tool_ == Tool::Bus) {
         const QPointF c = to_qt(snapped(pos));
-        path.moveTo(c - QPointF(0.5 * diagram::kDefaultBarLength, 0));
-        path.lineTo(c + QPointF(0.5 * diagram::kDefaultBarLength, 0));
+        const QPointF half = turned_ ? QPointF(0, 0.5 * diagram::kDefaultBarLength) : QPointF(0.5 * diagram::kDefaultBarLength, 0);
+        path.moveTo(c - half);
+        path.lineTo(c + half);
+    } else if (hangs(tool_)) { // only over a bus, where a click would connect it
+        if (const Bus* bus = bus_near(pos)) {
+            const Real offset = free_offset(net, *bus, diagram::offset_near(*bus, from_qt(pos)), 40.0);
+            const Real side = diagram::side_of(*bus, from_qt(pos)) * (turned_ ? -1 : 1);
+            const QPointF at = to_qt(diagram::bar_point(*bus, offset)), out = bus->bar_vertical ? QPointF(side, 0) : QPointF(0, side);
+            path.moveTo(at);
+            path.lineTo(at + out * 22.0);
+            path.addEllipse(at + out * 33.0, 11.0, 11.0);
+        }
     } else if (tool_ == Tool::Transformer3W) {
         for (const int id : chosen_buses_) {
             const Bus& b = net.bus_by_id(id);
@@ -1263,10 +1304,29 @@ void OneLineScene::paste() {
     }
 }
 
+bool OneLineScene::can_rotate() const {
+    if (tool_ != Tool::Select) return tool_ == Tool::Bus || hangs(tool_);
+    const auto refs = selected();
+    return std::any_of(refs.begin(), refs.end(), [this](const Ref& r) { return r.kind == Kind::Bus || r.kind >= Kind::Generator; });
+}
+
+void OneLineScene::rotate() {
+    if (tool_ == Tool::Select) {
+        rotate_selected();
+    } else if (can_rotate()) {
+        turned_ = !turned_;
+        update_preview(pointer_);
+    }
+}
+
 void OneLineScene::rotate_selected() {
     Study edited = doc_.study();
     bool any = false;
     for (const Ref& r : selected()) {
+        if (const auto hanging = find_hanging(edited.network, r)) {
+            hanging->graphic->side = -hanging->graphic->side;
+            any = true;
+        }
         if (r.kind != Kind::Bus) continue;
         Bus& b = edited.network.bus_by_id(r.id);
         b.bar_vertical = !b.bar_vertical;
@@ -1280,7 +1340,7 @@ void OneLineScene::rotate_selected() {
         reroute(edited.network.lines_mut(), &TransmissionLine::bus_from, &TransmissionLine::bus_to);
         reroute(edited.network.transformers_2w_mut(), &Transformer2W::bus_primary, &Transformer2W::bus_secondary);
     }
-    if (any) doc_.commit(tr("Rotate Bus"), std::move(edited), Document::Change::Drawing);
+    if (any) doc_.commit(tr("Rotate"), std::move(edited), Document::Change::Drawing);
 }
 
 void OneLineScene::remove_bends() {
@@ -1374,4 +1434,4 @@ void OneLineView::mouseReleaseEvent(QMouseEvent* event) {
     QGraphicsView::mouseReleaseEvent(event);
 }
 
-} // namespace vale::app
+} // namespace vail::app

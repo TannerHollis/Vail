@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 190" width="660" font-family="Segoe UI, sans-serif">
+<rect x="20" y="20" width="150" height="60" rx="6" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/>
+<text x="95" y="47.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">line</text>
+<text x="95" y="61.83" font-size="10.3" fill="#5f6368" text-anchor="middle">study, kind &quot;line&quot;, id 1</text>
+<rect x="20" y="112" width="150" height="60" rx="6" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/>
+<text x="95" y="139.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">same</text>
+<text x="95" y="153.83" font-size="10.3" fill="#5f6368" text-anchor="middle">study, kind &quot;line&quot;, id 1</text>
+<rect x="250" y="60" width="170" height="72" rx="6" fill="#f3e8fd" stroke="#7627bb" stroke-width="1.3"/>
+<text x="335" y="86.47" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">index</text>
+<text x="335" y="100.88" font-size="10.3" fill="#5f6368" text-anchor="middle">(&quot;line&quot;, 1) is at</text>
+<text x="335" y="114.79" font-size="10.3" fill="#5f6368" text-anchor="middle">position 0</text>
+<rect x="490" y="20" width="150" height="152" rx="6" fill="#e0f2f1" stroke="#00796b" stroke-width="1.3"/>
+<text x="565" y="46.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">list of lines</text>
+<rect x="500" y="56" width="130" height="23" rx="6" fill="#ffffff" stroke="#00796b" stroke-width="1.3"/>
+<text x="565" y="71.17" font-size="10.5" fill="#202124" text-anchor="middle" font-weight="600">1 LINE_2_3_CKT1</text>
+<rect x="500" y="83" width="130" height="23" rx="6" fill="#ffffff" stroke="#00796b" stroke-width="1.3"/>
+<text x="565" y="98.17" font-size="10.5" fill="#202124" text-anchor="middle" font-weight="600">2 LINE_2_3_CKT2</text>
+<rect x="500" y="110" width="130" height="23" rx="6" fill="#ffffff" stroke="#00796b" stroke-width="1.3"/>
+<text x="565" y="125.17" font-size="10.5" fill="#202124" text-anchor="middle" font-weight="600">3 LINE_4_5_230</text>
+<rect x="500" y="137" width="130" height="23" rx="6" fill="#ffffff" stroke="#00796b" stroke-width="1.3"/>
+<text x="565" y="152.18" font-size="10.5" fill="#202124" text-anchor="middle" font-weight="600">4 SOLAR_TIE_6_3</text>
+<path d="M170 50 L245.4 82.04" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M250 84 L242 84.15 L244.55 78.14 Z" fill="#188038"/>
+<path d="M170 142 L245.4 109.96" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M250 108 L244.55 113.86 L242 107.85 Z" fill="#188038"/>
+<path d="M420 90 L493.19 69.36" fill="none" stroke="#7627bb" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M498 68 L491.86 73.12 L490.08 66.84 Z" fill="#7627bb"/>
+</svg>

@@ -11,7 +11,7 @@
 #include <optional>
 #include <vector>
 
-namespace vale::app {
+namespace vail::app {
 
 /// The frame of a chart. The same on every page, so that they line up.
 [[nodiscard]] inline QRectF plot_area(const QRectF& whole) { return whole.adjusted(56.0, 14.0, -16.0, -46.0); }
@@ -62,4 +62,4 @@ struct TextBox {
     }
 };
 
-} // namespace vale::app
+} // namespace vail::app

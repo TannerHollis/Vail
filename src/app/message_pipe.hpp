@@ -7,8 +7,8 @@
 #include <optional>
 
 /// Messages to and from the Python processes: four bytes of length, lowest first, then that much JSON.
-/// The other end is class Pipe in python/vale/_host.py.
-namespace vale::app::message_pipe {
+/// The other end is class Pipe in python/vail/_host.py.
+namespace vail::app::message_pipe {
 
 [[nodiscard]] inline QByteArray pack(const QJsonObject& message) {
     const QByteArray body = QJsonDocument(message).toJson(QJsonDocument::Compact);
@@ -29,4 +29,4 @@ namespace vale::app::message_pipe {
     return message;
 }
 
-} // namespace vale::app::message_pipe
+} // namespace vail::app::message_pipe

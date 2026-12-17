@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 290" width="660" font-family="Segoe UI, sans-serif">
+<text x="330" y="18.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">Zero sequence, reactances in per unit</text>
+<circle cx="170" cy="70" r="3" fill="#202124"/>
+<circle cx="480" cy="185" r="3" fill="#202124"/>
+<circle cx="170" cy="185" r="3" fill="#202124"/>
+<path d="M170 70 L170 185" fill="none" stroke="#202124" stroke-width="3" stroke-linejoin="round"/>
+<text x="158" y="66.03" font-size="11.5" fill="#202124" text-anchor="end" font-weight="600">SUBA_138</text>
+<text x="492" y="176.03" font-size="11.5" fill="#202124" text-anchor="start" font-weight="600">SUBB_138</text>
+<path d="M170 70 L308 70" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M342 70 L480 70" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="308" y="64" width="34" height="12" fill="#fff" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="325" y="58.02" font-size="11.5" fill="#1a73e8" text-anchor="middle">Circuit 1: 0.24</text>
+<path d="M482 70 l4 -13 l-5 1 l6 -14 l5 0 l-4 9 l5 -1 l-11 18 z" fill="#d93025" stroke="#d93025" stroke-width="0.5" stroke-linejoin="round"/>
+<text x="500" y="73.85" font-size="11" fill="#d93025" text-anchor="start">breaker open, fault</text>
+<path d="M170 185 L308 185" fill="none" stroke="#e37400" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M342 185 L480 185" fill="none" stroke="#e37400" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="308" y="179" width="34" height="12" fill="#fff" stroke="#e37400" stroke-width="1.5"/>
+<text x="325" y="207.03" font-size="11.5" fill="#e37400" text-anchor="middle">Circuit 2: 0.24</text>
+<path d="M170 185 L170 203" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M170 237 L170 255" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="164" y="203" width="12" height="34" fill="#fff" stroke="#202124" stroke-width="1.5"/>
+<text x="152" y="223.85" font-size="11" fill="#202124" text-anchor="end">GSU_T1 0.065</text>
+<path d="M161 255 L179 255" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M164 259 L176 259" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M167 263 L173 263" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M480 185 L480 203" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M480 237 L480 255" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="474" y="203" width="12" height="34" fill="#fff" stroke="#202124" stroke-width="1.5"/>
+<text x="498" y="223.85" font-size="11" fill="#202124" text-anchor="start">AUTO_T2 and beyond 0.103</text>
+<path d="M471 255 L489 255" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M474 259 L486 259" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M477 263 L483 263" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M205 50 L257 50" fill="none" stroke="#1a73e8" stroke-width="2" stroke-linejoin="round"/>
+<path d="M262 50 L254.7 53.26 L254.7 46.74 Z" fill="#1a73e8"/>
+<text x="232" y="41.2" font-size="12" fill="#1a73e8" text-anchor="middle">I<tspan dy="0.25em" font-size="75%">1</tspan></text>
+<path d="M445 168 L393 168" fill="none" stroke="#e37400" stroke-width="2" stroke-linejoin="round"/>
+<path d="M388 168 L395.3 164.74 L395.3 171.26 Z" fill="#e37400"/>
+<text x="416" y="160.2" font-size="12" fill="#e37400" text-anchor="middle">I<tspan dy="0.25em" font-size="75%">2</tspan></text>
+<path d="M325 95 L325 159" fill="none" stroke="#7627bb" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M325 164 L321.74 156.7 L328.26 156.7 Z" fill="#7627bb"/>
+<path d="M325 90 L328.26 97.3 L321.74 97.3 Z" fill="#7627bb"/>
+<text x="336" y="132.03" font-size="11.5" fill="#7627bb" text-anchor="start">mutual 0.14</text>
+</svg>

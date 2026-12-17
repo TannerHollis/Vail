@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 670 220" width="670" font-family="Segoe UI, sans-serif">
+<path d="M60 90 L590 90" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<circle cx="45" cy="90" r="13" fill="#fff" fill-opacity="1" stroke="#202124" stroke-width="1.5"/>
+<path d="M37.85 90 q3.58 -7.15 7.15 0 q3.58 7.15 7.15 0" fill="none" stroke="#202124" stroke-width="1.4" stroke-linejoin="round"/>
+<path d="M100 60 L100 120" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="100" y="52.85" font-size="11" fill="#202124" text-anchor="middle">SUBA</text>
+<path d="M360 35 L360 145" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="360" y="27.85" font-size="11" fill="#202124" text-anchor="middle">SUBB</text>
+<rect x="116" y="84" width="12" height="12" fill="#1a73e8" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="122" y="119.85" font-size="11" fill="#1a73e8" text-anchor="middle" font-weight="600">RG1</text>
+<path d="M130 90 L223 90" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M257 90 L350 90" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="223" y="84" width="34" height="12" fill="#fff" stroke="#202124" stroke-width="1.5"/>
+<text x="240" y="78.03" font-size="11.5" fill="#202124" text-anchor="middle">Z<tspan dy="0.25em" font-size="75%">L1</tspan><tspan dy="-0.19em"> = 15.41 Ω</tspan></text>
+<path d="M370 90 L433 90" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M467 90 L530 90" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="433" y="84" width="34" height="12" fill="#fff" stroke="#202124" stroke-width="1.5"/>
+<text x="450" y="78.03" font-size="11.5" fill="#202124" text-anchor="middle">Z<tspan dy="0.25em" font-size="75%">F</tspan><tspan dy="-0.19em"> = 3.37 Ω</tspan></text>
+<path d="M530 90 l4 -13 l-5 1 l6 -14 l5 0 l-4 9 l5 -1 l-11 18 z" fill="#d93025" stroke="#d93025" stroke-width="0.5" stroke-linejoin="round"/>
+<path d="M142 110 L185 110" fill="none" stroke="#188038" stroke-width="2" stroke-linejoin="round"/>
+<path d="M190 110 L182.7 113.26 L182.7 106.74 Z" fill="#188038"/>
+<text x="200" y="114.03" font-size="11.5" fill="#188038" text-anchor="start" font-weight="600">803 A</text>
+<path d="M400 110 L443 110" fill="none" stroke="#d93025" stroke-width="2" stroke-linejoin="round"/>
+<path d="M448 110 L440.7 113.26 L440.7 106.74 Z" fill="#d93025"/>
+<text x="458" y="114.03" font-size="11.5" fill="#d93025" text-anchor="start" font-weight="600">3,218 A</text>
+<path d="M300 160 L345.64 134.44" fill="none" stroke="#e37400" stroke-width="2" stroke-linejoin="round"/>
+<path d="M350 132 L345.22 138.42 L342.03 132.72 Z" fill="#e37400"/>
+<text x="290" y="171.85" font-size="11" fill="#e37400" text-anchor="end">from line 2 and the</text>
+<text x="290" y="186.37" font-size="11" fill="#e37400" text-anchor="end">230 kV system: 2,414 A</text>
+<text x="335" y="209.85" font-size="11" fill="#5f6368" text-anchor="middle">The relay divides by its own 803 A, but 3,218 A makes the voltage drop in Z<tspan dy="0.25em" font-size="75%">F</tspan><tspan dy="-0.19em">. So Z</tspan><tspan dy="0.25em" font-size="75%">F</tspan><tspan dy="-0.19em"> looks four times as large.</tspan></text>
+</svg>

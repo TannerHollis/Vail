@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 235" width="660" font-family="Segoe UI, sans-serif">
+<rect x="8" y="70" width="120" height="70" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="68" y="102.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Base model</text>
+<text x="68" y="116.83" font-size="10.3" fill="#5f6368" text-anchor="middle">what you draw</text>
+<path d="M128 105 L163 105" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M168 105 L160.7 108.26 L160.7 101.74 Z" fill="#5f6368"/>
+<text x="148" y="95.85" font-size="11" fill="#5f6368" text-anchor="middle">copy</text>
+<rect x="170" y="22" width="322" height="172" rx="9" fill="none" stroke="#7627bb" stroke-width="1.1" stroke-dasharray="5 4"/>
+<text x="181" y="39.67" font-size="10.5" fill="#7627bb" text-anchor="start" font-weight="600">Changes of the case, in this order</text>
+<rect x="180" y="70" width="97" height="70" rx="6" fill="#f3e8fd" stroke="#7627bb" stroke-width="1.3"/>
+<text x="228.5" y="102.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">1. Scales</text>
+<text x="228.5" y="116.83" font-size="10.3" fill="#5f6368" text-anchor="middle">loads, generation</text>
+<rect x="283" y="70" width="97" height="70" rx="6" fill="#f3e8fd" stroke="#7627bb" stroke-width="1.3"/>
+<text x="331.5" y="102.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">2. Service</text>
+<text x="331.5" y="116.83" font-size="10.3" fill="#5f6368" text-anchor="middle">put in, take out</text>
+<rect x="386" y="70" width="97" height="70" rx="6" fill="#f3e8fd" stroke="#7627bb" stroke-width="1.3"/>
+<text x="434.5" y="102.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">3. Settings</text>
+<text x="434.5" y="116.83" font-size="10.3" fill="#5f6368" text-anchor="middle">values and taps</text>
+<text x="331" y="171.85" font-size="11" fill="#5f6368" text-anchor="middle">only the copy changes</text>
+<path d="M492 105 L525 105" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M530 105 L522.7 108.26 L522.7 101.74 Z" fill="#5f6368"/>
+<rect x="532" y="70" width="120" height="70" rx="6" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/>
+<text x="592" y="102.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Solver</text>
+<text x="592" y="116.83" font-size="10.3" fill="#5f6368" text-anchor="middle">knows no cases</text>
+<path d="M592 140 L592 163" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M592 168 L588.74 160.7 L595.26 160.7 Z" fill="#5f6368"/>
+<text x="592" y="186.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">result</text>
+<path d="M68 206 L68 149" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M68 144 L71.26 151.3 L64.74 151.3 Z" fill="#5f6368"/>
+<text x="68" y="223.85" font-size="11" fill="#5f6368" text-anchor="middle">corrections go here, once</text>
+</svg>

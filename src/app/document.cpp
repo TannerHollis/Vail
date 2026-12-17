@@ -1,6 +1,6 @@
 #include "document.hpp"
 
-#include <vale/edit/diagram.hpp>
+#include <vail/edit/diagram.hpp>
 
 #include <QFile>
 #include <QSaveFile>
@@ -8,7 +8,7 @@
 
 #include <stdexcept>
 
-namespace vale::app {
+namespace vail::app {
 
 /// Holds the study before and after a change. Neighboring commands share the copy between them.
 class StudyCommand : public QUndoCommand {
@@ -67,4 +67,4 @@ void Document::save(const QString& path) {
     emit path_changed();
 }
 
-} // namespace vale::app
+} // namespace vail::app

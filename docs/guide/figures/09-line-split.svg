@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 250" width="680" font-family="Segoe UI, sans-serif">
+<text x="14" y="16.2" font-size="12" fill="#202124" text-anchor="start" font-weight="600">The study</text>
+<text x="14" y="136.2" font-size="12" fill="#202124" text-anchor="start" font-weight="600">What the solver works on</text>
+<path d="M80 33 L80 99" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<path d="M600 33 L600 99" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="50" y="70.2" font-size="12" fill="#202124" text-anchor="middle">2</text>
+<text x="630" y="70.2" font-size="12" fill="#202124" text-anchor="middle">3</text>
+<path d="M80 159 L80 225" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<path d="M600 159 L600 225" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="50" y="196.2" font-size="12" fill="#202124" text-anchor="middle">2</text>
+<text x="630" y="196.2" font-size="12" fill="#202124" text-anchor="middle">3</text>
+<path d="M80 50 L323 50" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M357 50 L600 50" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="323" y="44" width="34" height="12" fill="#fff" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="340" y="38.02" font-size="11.5" fill="#1a73e8" text-anchor="middle">line 1: Z</text>
+<path d="M80 84 L323 84" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M357 84 L600 84" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="323" y="78" width="34" height="12" fill="#fff" stroke="#202124" stroke-width="1.5"/>
+<text x="340" y="106.03" font-size="11.5" fill="#202124" text-anchor="middle">line 2</text>
+<path d="M386 59 L386 75" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M386 80 L382.74 72.7 L389.26 72.7 Z" fill="#5f6368"/>
+<path d="M386 54 L389.26 61.3 L382.74 61.3 Z" fill="#5f6368"/>
+<text x="394" y="70.85" font-size="11" fill="#5f6368" text-anchor="start">Z<tspan dy="0.25em" font-size="75%">m</tspan></text>
+<path d="M288 48 l4 -13 l-5 1 l6 -14 l5 0 l-4 9 l5 -1 l-11 18 z" fill="#d93025" stroke="#d93025" stroke-width="0.5" stroke-linejoin="round"/>
+<path d="M80 176 L167 176" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M201 176 L288 176" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="167" y="170" width="34" height="12" fill="#fff" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="184" y="164.03" font-size="11.5" fill="#1a73e8" text-anchor="middle">line 1: αZ</text>
+<path d="M288 176 L427 176" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M461 176 L600 176" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="427" y="170" width="34" height="12" fill="#fff" stroke="#1a73e8" stroke-width="1.5"/>
+<text x="444" y="164.03" font-size="11.5" fill="#1a73e8" text-anchor="middle">SEG2: (1-α)Z</text>
+<path d="M288 161 L288 191" fill="none" stroke="#d93025" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="288" y="156.85" font-size="11" fill="#d93025" text-anchor="middle">virtual bus 990001</text>
+<path d="M288 190 L288 196" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M80 222 L323 222" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M357 222 L600 222" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="323" y="216" width="34" height="12" fill="#fff" stroke="#202124" stroke-width="1.5"/>
+<text x="340" y="244.03" font-size="11.5" fill="#202124" text-anchor="middle">line 2</text>
+<path d="M184 189 L184 213" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M184 218 L180.74 210.7 L187.26 210.7 Z" fill="#5f6368"/>
+<path d="M184 184 L187.26 191.3 L180.74 191.3 Z" fill="#5f6368"/>
+<text x="192" y="204.85" font-size="11" fill="#5f6368" text-anchor="start">αZ<tspan dy="0.25em" font-size="75%">m</tspan></text>
+<path d="M444 189 L444 213" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M444 218 L440.74 210.7 L447.26 210.7 Z" fill="#5f6368"/>
+<path d="M444 184 L447.26 191.3 L440.74 191.3 Z" fill="#5f6368"/>
+<text x="452" y="204.85" font-size="11" fill="#5f6368" text-anchor="start">(1-α)Z<tspan dy="0.25em" font-size="75%">m</tspan></text>
+</svg>

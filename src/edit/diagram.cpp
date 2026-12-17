@@ -1,12 +1,12 @@
-#include <vale/core/schematic_layout.hpp>
-#include <vale/edit/diagram.hpp>
+#include <vail/core/schematic_layout.hpp>
+#include <vail/edit/diagram.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <iterator>
 #include <set>
 
-namespace vale::diagram {
+namespace vail::diagram {
 
 namespace {
 
@@ -42,6 +42,7 @@ void for_each_equipment(NetworkModel& net, F&& f) {
     for (auto& e : net.ibrs_mut()) f(e);
     for (auto& e : net.loads_mut()) f(e);
     for (auto& e : net.shunts_mut()) f(e);
+    for (auto& e : net.grounding_banks_mut()) f(e);
 }
 
 struct Box {
@@ -111,6 +112,7 @@ std::vector<Obstacle> obstacles_of(const NetworkModel& net) {
     hanging(net.ibrs());
     hanging(net.loads());
     hanging(net.shunts());
+    hanging(net.grounding_banks());
     return found;
 }
 
@@ -341,4 +343,4 @@ void place_missing(NetworkModel& net) {
     for_each_equipment(net, [](auto& e) { e.graphic.placed = true; });
 }
 
-} // namespace vale::diagram
+} // namespace vail::diagram

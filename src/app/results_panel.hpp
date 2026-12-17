@@ -12,7 +12,7 @@ class QSortFilterProxyModel;
 class QTableView;
 class QTabWidget;
 
-namespace vale::app {
+namespace vail::app {
 
 /// A figure from a script. The wheel zooms, dragging moves, and a double click shows all of it.
 class PlotView : public QGraphicsView {
@@ -110,4 +110,4 @@ private:
     int run_{0};
 };
 
-} // namespace vale::app
+} // namespace vail::app

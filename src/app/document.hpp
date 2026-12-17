@@ -1,6 +1,6 @@
 #pragma once
 
-#include <vale/edit/study_edit.hpp>
+#include <vail/edit/study_edit.hpp>
 
 #include <QObject>
 #include <QString>
@@ -8,7 +8,7 @@
 
 #include <memory>
 
-namespace vale::app {
+namespace vail::app {
 
 using edit::Kind;
 using edit::Ref;
@@ -52,7 +52,7 @@ public:
     void save(const QString& path);
 
 signals:
-    void changed(vale::app::Document::Change change);
+    void changed(vail::app::Document::Change change);
     void path_changed();
 
 private:
@@ -66,4 +66,4 @@ private:
     int opened_{0};
 };
 
-} // namespace vale::app
+} // namespace vail::app

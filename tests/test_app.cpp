@@ -18,9 +18,10 @@
 #include "../src/app/study_results.hpp"
 #include "../src/app/theme.hpp"
 
-#include <vale/core/benchmarks.hpp>
-#include <vale/edit/diagram.hpp>
-#include <vale/study/run.hpp>
+#include <vail/core/benchmarks.hpp>
+#include <vail/edit/relay_edit.hpp>
+#include <vail/edit/diagram.hpp>
+#include <vail/study/run.hpp>
 
 #include <QAction>
 #include <QBuffer>
@@ -31,6 +32,7 @@
 #include <QTableWidget>
 #include <QComboBox>
 #include <QDialog>
+#include <QMenu>
 #include <QDockWidget>
 #include <QDir>
 #include <QElapsedTimer>
@@ -55,8 +57,8 @@
 
 #include <memory>
 
-using namespace vale;
-using namespace vale::app;
+using namespace vail;
+using namespace vail::app;
 using Tool = OneLineScene::Tool;
 
 static void trigger(MainWindow& window, const QString& text) {
@@ -141,7 +143,7 @@ struct Scripts {
 
     /// False if there is no Python, or the module was not built.
     static bool python() {
-        return !ScriptHost::python().isEmpty() && QFile::exists(QDir(QCoreApplication::applicationDirPath()).filePath("python/vale/_host.py"));
+        return !ScriptHost::python().isEmpty() && QFile::exists(QDir(QCoreApplication::applicationDirPath()).filePath("python/vail/_host.py"));
     }
     void run(const QString& code, int stop_after = 0) {
         auto* panel = window.findChild<ScriptsPanel*>();
@@ -432,6 +434,64 @@ private slots:
         }
     }
 
+    void a_grounding_bank_is_drawn_and_grounds_the_bus() {
+        draw_two_buses();
+        scene_->set_tool(Tool::GroundingBank);
+        click(40, 203);
+        QCOMPARE(net().grounding_banks().size(), 1u);
+        QCOMPARE(net().grounding_banks()[0].bus_id, 2);
+        QCOMPARE(net().grounding_banks()[0].graphic.offset, 40.0);
+        QCOMPARE(equipment_name(net(), {Kind::GroundingBank, 1}), QString("ZZ1"));
+        edit::Study s = doc_->study();
+        Ref bank{Kind::GroundingBank, 1};
+        EquipmentDialog dialog(s, bank, true);
+        dialog.accept();
+        QVERIFY(dialog.result() != static_cast<int>(QDialog::Accepted)); // ground faults need its X0
+        field(dialog, "Bank", 1)->setText("10");
+        dialog.accept();
+        QCOMPARE(dialog.result(), static_cast<int>(QDialog::Accepted));
+        const Real kv = net().bus_by_id(2).base_kv;
+        QCOMPARE(s.network.grounding_banks()[0].x0_pu, 10.0 * net().base_mva() / (kv * kv));
+        // A relay in its neutral has a mark there, and goes away with it.
+        auto with_relay = s;
+        with_relay.relay_groups.push_back(*edit::blank_relay(with_relay.network, {Kind::GroundingBank, 1}, End::FirstNeutral));
+        doc_->commit("relay", with_relay, Document::Change::Network);
+        QVERIFY(scene_->mark({{Kind::GroundingBank, 1}, End::FirstNeutral}));
+        edit::remove(with_relay, {{Kind::GroundingBank, 1}});
+        QVERIFY(with_relay.relay_groups.empty());
+        doc_->commit("gone", with_relay, Document::Change::Network);
+        QVERIFY(!scene_->mark({{Kind::GroundingBank, 1}, End::FirstNeutral}));
+    }
+
+    void r_turns_what_is_about_to_be_placed() {
+        scene_->set_tool(Tool::Bus);
+        QVERIFY(scene_->can_rotate());
+        scene_->rotate();
+        click(0, 0);
+        QVERIFY(net().buses()[0].bar_vertical);
+        click(200, 0); // the next one too, until R is pressed again
+        QVERIFY(net().buses()[1].bar_vertical);
+        scene_->rotate();
+        click(0, 200);
+        QVERIFY(!net().buses()[2].bar_vertical);
+
+        scene_->set_tool(Tool::Load); // starts unturned
+        click(0, 203);
+        QCOMPARE(net().loads()[0].graphic.side, 1);
+        scene_->rotate();
+        click(40, 203);
+        QCOMPARE(net().loads()[1].graphic.side, -1);
+        scene_->set_tool(Tool::Line);
+        QVERIFY(!scene_->can_rotate());
+
+        scene_->set_tool(Tool::Select);
+        scene_->select({{Kind::Load, 1}});
+        scene_->rotate();
+        QCOMPARE(net().loads()[0].graphic.side, -1);
+        doc_->undo_stack().undo();
+        QCOMPARE(net().loads()[0].graphic.side, 1);
+    }
+
     void sliding_equipment_and_resizing_a_bus() {
         draw_two_buses();
         scene_->set_tool(Tool::Load);
@@ -485,7 +545,7 @@ private slots:
         std::vector<Ref> buses;
         for (const auto& b : net().buses()) buses.push_back({Kind::Bus, b.id});
         scene_->select(buses);
-        scene_->rotate_selected();
+        scene_->rotate();
         QVERIFY(!net().buses()[0].bar_vertical);
         QVERIFY(!view_->grab().isNull());
     }
@@ -865,7 +925,7 @@ private slots:
         const QTemporaryDir folder;
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, folder.path());
-        QCoreApplication::setOrganizationName("ValeTest");
+        QCoreApplication::setOrganizationName("VailTest");
         const auto reset = qScopeGuard([] {
             QCoreApplication::setOrganizationName({});
             QSettings::setDefaultFormat(QSettings::NativeFormat);
@@ -996,7 +1056,7 @@ private slots:
         QCOMPARE(study::matrix_of(w.study(), w.cases().pairs[0]).size(), before.size() - 1);
         w.window.document().undo_stack().undo();
 
-        // Two relays that Vale does not pair.
+        // Two relays that Vail does not pair.
         study::PairKey own;
         for (const auto& a : w.study().relay_groups) {
             for (const auto& b : w.study().relay_groups) {
@@ -1028,6 +1088,72 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 20000);
         QVERIFY(!runner->busy());
         QVERIFY(w.cases().pair_cases.empty());
+    }
+
+    void arrows_show_where_fault_current_flows() {
+        Coordination c; // a fault in the middle of line 1
+        const auto arrows = [&](Ref r) {
+            for (QGraphicsItem* i : c.scene->items()) {
+                if (auto* e = dynamic_cast<EquipmentItem*>(i); e && e->ref() == r) return e->arrows();
+            }
+            return std::vector<EquipmentItem::Arrow>{};
+        };
+        const auto apart = [&](Ref r) { // whether the two arrows point at each other
+            const auto a = arrows(r);
+            return QPointF::dotProduct(a.at(0).direction, a.at(1).at - a.at(0).at) > 0.0 && QPointF::dotProduct(a.at(1).direction, a.at(0).at - a.at(1).at) > 0.0;
+        };
+        for (const auto quantity : {FaultQuantity::PhaseA, FaultQuantity::Positive}) {
+            c.scene->set_quantity(quantity);
+            QCOMPARE(arrows({Kind::Line, 1}).size(), std::size_t{2}); // both ends feed the fault
+            QVERIFY(apart({Kind::Line, 1}));
+            const auto through = arrows({Kind::Transformer2W, 1}); // what passes through keeps its direction
+            QCOMPARE(through.size(), std::size_t{2});
+            QVERIFY(QPointF::dotProduct(through[0].direction, through[1].direction) > 0.0);
+        }
+        // From the generator into its bus, and on through its transformer.
+        const auto source = arrows({Kind::Generator, 1});
+        QCOMPARE(source.size(), std::size_t{1});
+        const auto& g = c.doc().network().generators().front();
+        const Bus& bus = c.doc().network().bus_by_id(g.bus_id);
+        QVERIFY(QPointF::dotProduct(source[0].direction, to_qt(diagram::bar_point(bus, g.graphic.offset)) - source[0].at) > 0.0);
+        c.scene->set_fault(std::nullopt, nullptr);
+        QVERIFY(arrows({Kind::Line, 1}).empty());
+    }
+
+    void service_is_switched_on_the_diagram() {
+        Coordination c;
+        const auto in = [&](Ref r) { return study::in_service(c.doc().network(), r); };
+        const Ref line{Kind::Line, 1}, load{Kind::Load, 1};
+        const auto item = [&](Ref r) {
+            for (QGraphicsItem* i : c.scene->items()) {
+                if (auto* e = dynamic_cast<EquipmentItem*>(i); e && e->ref() == r) return e;
+            }
+            return static_cast<EquipmentItem*>(nullptr);
+        };
+        const QRectF whole = item(line)->shape().boundingRect();
+        c.scene->select({line, load});
+        QAction* action = nullptr;
+        for (auto* a : c.window.findChildren<QAction*>()) {
+            if (a->shortcut() != QKeySequence("I")) continue;
+            QVERIFY(!action); // the only one with this key
+            action = a;
+        }
+        QVERIFY(action && action->isEnabled());
+        QVERIFY(c.scene->fault());
+        action->trigger();
+        QVERIFY(!in(line) && !in(load));
+        QVERIFY(item(line)->opacity() < 1.0);
+        QVERIFY(item(line)->shape().boundingRect().width() < whole.width() - 30.0); // clear of both buses
+        c.scene->select({line});
+        action->trigger();
+        QVERIFY(in(line) && !in(load));
+        QCOMPARE(item(line)->opacity(), 1.0);
+        QCOMPARE(item(line)->shape().boundingRect(), whole);
+        c.doc().undo_stack().undo();
+        c.doc().undo_stack().undo();
+        QVERIFY(in(line) && in(load));
+        c.scene->select({{Kind::Bus, 1}});
+        QVERIFY(!action->isEnabled());
     }
 
     void power_flow_study() {
@@ -1180,7 +1306,7 @@ private slots:
         QCOMPARE(sketch->contents().note, QString("12.5 miles"));
         int poles = 0;
         for (auto* box : dialog.findChildren<QCheckBox*>()) {
-            if (box->text() == "C" && ++poles == 2) box->setChecked(false);
+            if (box->text() == "Closed" && ++poles == 2) box->setChecked(false);
             if (box->text() == "In service") box->setChecked(false);
         }
         QVERIFY(!sketch->contents().ends[0].breaker_open && sketch->contents().ends[1].breaker_open && !sketch->contents().in_service);
@@ -1305,11 +1431,11 @@ private slots:
         Scripts s;
         if (!s.python()) QSKIP("No Python to run scripts with");
         Document& doc = s.window.document();
-        s.run("import vale\n"
-              "with vale.study.edit('Uprate'):\n"
-              "    vale.study.lines[1].x1_pu = 0.5\n"
-              "    vale.study.loads[1].p_mw = 12\n"
-              "print('done', vale.study.lines[1].x1_pu)\n");
+        s.run("import vail\n"
+              "with vail.study.edit('Uprate'):\n"
+              "    vail.study.lines[1].x1_pu = 0.5\n"
+              "    vail.study.loads[1].p_mw = 12\n"
+              "print('done', vail.study.lines[1].x1_pu)\n");
         QCOMPARE(s.status, ScriptHost::Status::Finished);
         QVERIFY2(s.output().contains("done 0.5\n"), qPrintable(s.output()));
         QCOMPARE(doc.network().lines()[0].x1_pu, 0.5);
@@ -1318,15 +1444,15 @@ private slots:
         doc.undo_stack().undo();
         QVERIFY(doc.network().lines()[0].x1_pu != 0.5);
         // The console has the script's variables, and sees the undo.
-        s.console("print(vale.study.lines[1].x1_pu == 0.5)");
+        s.console("print(vail.study.lines[1].x1_pu == 0.5)");
         QVERIFY2(s.output().endsWith("False\n"), qPrintable(s.output()));
 
         // A script that only reads makes no undo step, nor does one that puts everything back.
         const int steps = doc.undo_stack().count();
-        s.run("import vale\nl = vale.study.loads[1]\np = l.p_mw\nl.p_mw = 1\nl.p_mw = p\n");
+        s.run("import vail\nl = vail.study.loads[1]\np = l.p_mw\nl.p_mw = 1\nl.p_mw = p\n");
         QCOMPARE(s.status, ScriptHost::Status::Finished);
         QCOMPARE(doc.undo_stack().count(), steps);
-        s.run("import vale\nvale.study.power_flow_cases.add('Peak', load_scale=1.1)\nvale.study.buses.add(138)\n");
+        s.run("import vail\nvail.study.power_flow_cases.add('Peak', load_scale=1.1)\nvail.study.buses.add(138)\n");
         QCOMPARE(doc.study().cases.power_flow.size(), 1u);
         QVERIFY(doc.network().buses().back().has_position);
     }
@@ -1340,7 +1466,7 @@ private slots:
             edited.network.loads_mut()[0].p_mw = 77;
             s.window.document().commit("By hand", std::move(edited));
         });
-        s.run("import vale, time\ntime.sleep(0.3)\nvale.study.loads[1].p_mw = 1\n");
+        s.run("import vail, time\ntime.sleep(0.3)\nvail.study.loads[1].p_mw = 1\n");
         QCOMPARE(s.status, ScriptHost::Status::Failed);
         QVERIFY2(s.output().contains("changed in the window"), qPrintable(s.output()));
         QCOMPARE(s.window.document().network().loads()[0].p_mw, 77.0);
@@ -1354,7 +1480,7 @@ private slots:
             early = s.window.document().network().loads()[0].p_mw == 5.0;
             dialog.close();
         });
-        s.run("import vale\nvale.study.loads[1].p_mw = 5\n");
+        s.run("import vail\nvail.study.loads[1].p_mw = 5\n");
         QVERIFY(!early);
         QCOMPARE(s.window.document().network().loads()[0].p_mw, 5.0);
     }
@@ -1363,8 +1489,8 @@ private slots:
         Scripts s;
         if (!s.python()) QSKIP("No Python to run scripts with");
         auto* scene = s.window.findChild<OneLineScene*>();
-        s.run("import vale\n"
-              "s, v = vale.study, vale.view\n"
+        s.run("import vail\n"
+              "s, v = vail.study, vail.view\n"
               "v.select(s.lines[1], s.buses[2])\n"
               "print(v.selected)\n"
               "v.zoom_to(s.lines[1])\n"
@@ -1383,9 +1509,9 @@ private slots:
         const double amps = s.output().section('\n', -2, -2).toDouble();
         QVERIFY(amps > 0.0 && std::abs(scene->fault()->max_phase_fault_amps - amps) < 1e-5);
 
-        s.run("import vale\ns = vale.study\nvale.view.show(s.power_flow(load_scale=0.9))\n"
-              "vale.view.show(s.fault_cases.add('F', at=s.buses[3], type='3LG'))\n"
-              "f = s.fault(s.buses[2])\ns.loads[1].p_mw = 3\nvale.view.show(f)\n");
+        s.run("import vail\ns = vail.study\nvail.view.show(s.power_flow(load_scale=0.9))\n"
+              "vail.view.show(s.fault_cases.add('F', at=s.buses[3], type='3LG'))\n"
+              "f = s.fault(s.buses[2])\ns.loads[1].p_mw = 3\nvail.view.show(f)\n");
         QCOMPARE(s.status, ScriptHost::Status::Failed);
         QVERIFY2(s.output().contains("Solve it again"), qPrintable(s.output()));
         QCOMPARE(s.window.findChild<FaultPanel*>()->fault().bus_id, 3);
@@ -1395,8 +1521,8 @@ private slots:
         Scripts s;
         if (!s.python()) QSKIP("No Python to run scripts with");
         s.window.load_sample({benchmarks::create_aspen_benchmark_6bus(), benchmarks::create_aspen_benchmark_relays(), {}});
-        s.run("import vale\n"
-              "s, v = vale.study, vale.view\n"
+        s.run("import vail\n"
+              "s, v = vail.study, vail.view\n"
               "with s.edit('Study'):\n"
               "    s.case_studies.add('Tie', terminals=s.lines[1])\n"
               "    f = s.pairs[1, 4].add_case('Line 2 out', s.lines[1].point(50), '1LG', outages=s.lines[3])\n"
@@ -1418,8 +1544,8 @@ private slots:
         s.window.load_sample({benchmarks::create_aspen_benchmark_6bus(), benchmarks::create_aspen_benchmark_relays(), {}});
         auto* panel = s.window.coordination_window().findChild<CoordinationPanel*>();
         auto* plot = s.window.coordination_window().findChild<CurvePlot*>();
-        s.run("import vale\n"
-              "s, v = vale.study, vale.view\n"
+        s.run("import vail\n"
+              "s, v = vail.study, vail.view\n"
               "r = s.relays[1]\n"
               "e = r.overcurrent.add('51N', quantity='3I0', curve='U3', pickup_sec_amps=1, time_dial=2, ct_primary_amps=800)\n"
               "v.show_curves(e, s.relays[3])\n"
@@ -1432,8 +1558,8 @@ private slots:
         QCOMPARE(s.window.document().study().relay_groups[0].oc_elements.size(), 3u);
 
         // The window and the script give the same time for the same fault.
-        s.run("import vale\ns = vale.study\nf = s.fault(s.lines[1].point(40), '1LG')\nvale.view.show(f)\n"
-              "vale.view.show(s.relays[1].overcurrent['51N'])\nprint(round(f.relays[1]['51N'].time_sec, 9))\n");
+        s.run("import vail\ns = vail.study\nf = s.fault(s.lines[1].point(40), '1LG')\nvail.view.show(f)\n"
+              "vail.view.show(s.relays[1].overcurrent['51N'])\nprint(round(f.relays[1]['51N'].time_sec, 9))\n");
         QVERIFY2(s.status == ScriptHost::Status::Finished, qPrintable(s.output()));
         const double seconds = s.output().section('\n', -2, -2).toDouble();
         bool found = false;
@@ -1466,7 +1592,7 @@ private slots:
     void script_errors_are_marked() {
         Scripts s;
         if (!s.python()) QSKIP("No Python to run scripts with");
-        s.run("import vale\n\nvale.study.buses[99]\n");
+        s.run("import vail\n\nvail.study.buses[99]\n");
         QCOMPARE(s.status, ScriptHost::Status::Failed);
         ScriptTab* tab = s.window.findChild<ScriptsPanel*>()->current();
         QCOMPARE(tab->editor()->error_line(), 3);
@@ -1519,12 +1645,12 @@ private slots:
     void results_from_scripts() {
         if (!Scripts::python()) QSKIP("No Python to run scripts with");
         Scripts s;
-        s.run("import vale\nt = vale.Table(('name', 'amps'), [('b, 1', 2.5), ('a', None), ('c', 1234.56789), ('d', 10)])\n"
-              "vale.view.show(t, 'Mine')\nvale.view.show(t, 'Mine')\n");
+        s.run("import vail\nt = vail.Table(('name', 'amps'), [('b, 1', 2.5), ('a', None), ('c', 1234.56789), ('d', 10)])\n"
+              "vail.view.show(t, 'Mine')\nvail.view.show(t, 'Mine')\n");
         QCOMPARE(s.status, ScriptHost::Status::Finished);
         auto* results = s.window.findChild<ResultsPanel*>();
         QCOMPARE(results->names(), (QStringList{"Mine", "Mine"})); // two from one script are both kept
-        s.run("import vale\nvale.view.show(vale.Table(('name', 'amps'), [('b, 1', 2.5), ('a', None), ('c', 1234.56789), ('d', 10)]), 'Mine')\n");
+        s.run("import vail\nvail.view.show(vail.Table(('name', 'amps'), [('b, 1', 2.5), ('a', None), ('c', 1234.56789), ('d', 10)]), 'Mine')\n");
         QCOMPARE(results->names().size(), 2); // the next script replaces the first
 
         auto* table = qobject_cast<TableView*>(results->current());
@@ -1573,7 +1699,7 @@ private slots:
         s.window.show();
         s.window.activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(&s.window));
-        ScriptTab* tab = s.window.findChild<ScriptsPanel*>()->new_script(); // import vale, study = vale.study
+        ScriptTab* tab = s.window.findChild<ScriptsPanel*>()->new_script(); // import vail, study = vail.study
         ScriptEditor* e = tab->editor();
         auto* assist = e->findChild<ScriptAssist*>();
         e->setFocus();
@@ -1593,7 +1719,7 @@ private slots:
         QCOMPARE(last_line(), QString("study.fault_c"));
 
         // Names in the open study, found by any part of them. The closing quote and bracket stay.
-        e->setPlainText("import vale\nstudy = vale.study\n");
+        e->setPlainText("import vail\nstudy = vail.study\n");
         e->moveCursor(QTextCursor::End);
         QTest::keyClicks(e, "study.lines[\"ckt");
         QVERIFY(wait_for({"LINE_2_3_CKT1", "LINE_2_3_CKT2"}));
@@ -1604,7 +1730,7 @@ private slots:
         Study renamed = s.window.document().study();
         renamed.network.lines_mut()[0].name = "North tie";
         s.window.document().commit("Rename", std::move(renamed));
-        e->setPlainText("import vale\nstudy = vale.study\n");
+        e->setPlainText("import vail\nstudy = vail.study\n");
         e->moveCursor(QTextCursor::End);
         QTest::keyClicks(e, "study.lines[\"nort");
         QVERIFY(wait_for({"North tie"}));
@@ -1612,28 +1738,28 @@ private slots:
         QVERIFY(!assist->list_visible());
 
         // Enter after a complete word is a new line, not a completion.
-        e->setPlainText("import vale\n");
+        e->setPlainText("import vail\n");
         e->moveCursor(QTextCursor::End);
-        QTest::keyClicks(e, "vale.view.select");
+        QTest::keyClicks(e, "vail.view.select");
         QVERIFY(wait_for({"select", "selected"}));
         QTest::keyClick(e, Qt::Key_Return);
-        QCOMPARE(e->toPlainText(), QString("import vale\nvale.view.select\n"));
+        QCOMPARE(e->toPlainText(), QString("import vail\nvail.view.select\n"));
 
-        QTest::keyClicks(e, "vale.study.fault(1, ");
+        QTest::keyClicks(e, "vail.study.fault(1, ");
         QVERIFY(QTest::qWaitFor([&] { return assist->hint_text().contains("<b>type: FaultType"); }, 20000));
         QTest::keyClick(e, Qt::Key_Escape);
         QVERIFY(assist->hint_text().isEmpty());
 
         // Mistakes are underlined, and the marks go away when they are put right.
-        e->setPlainText("import vale\nvale.study.buses[1].base_kvv\n");
+        e->setPlainText("import vail\nvail.study.buses[1].base_kvv\n");
         QVERIFY(QTest::qWaitFor([&] { return e->problem_at(36).contains("'base_kv'"); }, 20000));
         QVERIFY(e->problem_at(20).isEmpty());
-        e->setPlainText("import vale\nvale.study.buses[1].base_kv\n");
+        e->setPlainText("import vail\nvail.study.buses[1].base_kv\n");
         QTest::qWait(1200);
         QVERIFY(e->problem_at(36).isEmpty());
 
-        // Go to a definition in this script, then one in vale, which opens for reading only.
-        e->setPlainText("import vale\ndef mine(): pass\nmine()\nvale.study.copy()\n");
+        // Go to a definition in this script, then one in vail, which opens for reading only.
+        e->setPlainText("import vail\ndef mine(): pass\nmine()\nvail.study.copy()\n");
         e->go_to_line(3);
         e->moveCursor(QTextCursor::StartOfLine);
         QTest::keyClick(e, Qt::Key_F12);
@@ -1732,8 +1858,8 @@ private slots:
         // The time is for the solver's own current, at whatever voltage the chart has.
         emit c.scene->fault_requested(line, 5.0);
         const auto& net = c.doc().network();
-        const auto amps = protection::branch_fault_amps(net, *c.scene->fault(), 1, false);
-        const auto curve = protection::damage_curve(net, 1, false);
+        const auto amps = protection::branch_fault_amps(net, *c.scene->fault(), {Kind::Line, 1});
+        const auto curve = protection::damage_curve(net, {Kind::Line, 1});
         bool found = false;
         for (const DamageLine& d : c.plot->damage()) {
             if (d.branch != line) continue;
@@ -1951,11 +2077,43 @@ private slots:
         QCOMPARE(zone("Z2P").enabled_by, std::string("FD"));
     }
 
+    void relays_in_a_neutral_and_on_three_windings() {
+        Coordination c;
+        auto s = c.doc().study();
+        Transformer3W x;
+        x.name = "T3";
+        x.bus_primary = 4;
+        x.bus_secondary = 3;
+        x.bus_tertiary = 1;
+        const int id = s.network.add_transformer_3w(x);
+        vail::diagram::place_missing(s.network);
+        c.doc().commit("3W", s, Document::Change::Network);
+        const Ref t3{Kind::Transformer3W, id};
+        for (const End end : protection::ends_of(c.doc().network(), t3)) c.relays->add_relay(t3, end);
+        const auto& groups = c.doc().study().relay_groups;
+        QCOMPARE(groups.size(), 9u); // three windings, two of them grounded
+        std::set<std::pair<int, int>> places;
+        for (const End end : protection::ends_of(c.doc().network(), t3)) {
+            const auto* mark = c.scene->mark({t3, end});
+            QVERIFY(mark && mark->isVisible());
+            places.insert({qRound(mark->pos().x()), qRound(mark->pos().y())});
+        }
+        QCOMPARE(places.size(), 5u);
+
+        // The last one is in a neutral, where an element measures 3I0 and there are no zones.
+        QVERIFY(is_neutral(groups.back().end));
+        QVERIFY(terminal_text(c.doc().study(), {t3, groups.back().end}).contains("neutral"));
+        c.relays->add_element(RelayRef::Part::Overcurrent);
+        const auto& e = c.doc().study().relay_groups.back().oc_elements.at(0);
+        QCOMPARE(e.id, std::string("51N"));
+        QCOMPARE(e.quantity, protection::OCQuantity::NeutralResidual3I0);
+    }
+
     void relays_can_be_added_and_deleted() {
         Coordination c;
         const auto& groups = [&]() -> const std::vector<protection::RelayGroup>& { return c.doc().study().relay_groups; };
         c.scene->select({{Kind::Line, 4}});
-        c.relays->add_relay({Kind::Line, 4}, false);
+        c.relays->add_relay({Kind::Line, 4}, End::Second);
         QCOMPARE(groups().size(), 5u);
         c.relays->add_element(RelayRef::Part::Overcurrent);
         const auto& ratios = groups().back().oc_elements[0].transformers;
@@ -2049,6 +2207,69 @@ private slots:
         QCOMPARE(rg().breaker_interrupt_time_sec, 0.05);
     }
 
+    void a_breaker_can_have_several_relays() {
+        Coordination c;
+        const auto rg = [&]() -> const protection::RelayGroup& { return c.doc().study().relay_groups[0]; };
+        auto* tree = c.relays->findChild<QTreeWidget*>();
+        const auto before = rg();
+        c.relays->select(c.phase);
+        const auto curves = c.plot->curves().size();
+        fill_in_dialog<RelayDialog>(c.window, [](RelayDialog& d) {
+            d.findChild<QComboBox*>("role")->setCurrentText("Primary");
+            d.findChild<QLineEdit*>("model")->setText("SEL-421");
+            d.findChild<QLineEdit*>("serial")->setText("1234");
+        }, [&] { emit c.relays->device_wanted(1, {}); });
+        QCOMPARE(rg().devices.size(), 1u);
+        QCOMPARE(rg().devices[0].serial_number, std::string("1234"));
+        QCOMPARE(rg().oc_elements[0].id, std::string("A.67P"));
+        QCOMPARE(c.plot->curves().size(), curves); // they follow the new names
+        QTreeWidgetItem* row = tree->topLevelItem(0)->child(0);
+        QCOMPARE(row->text(0), QString("A"));
+        QCOMPARE(row->text(1), QString("Primary, SEL-421"));
+        QCOMPARE(row->childCount(), static_cast<int>(before.oc_elements.size() + before.distance_zones.size()));
+        QCOMPARE(row->child(0)->text(0), QString("67P"));
+        QVERIFY(c.relays->selected()->part == RelayRef::Part::Device);
+        QVERIFY(!c.field<QLineEdit>("CT primary"));
+
+        // A second one is empty, and what is added while it is selected goes into it.
+        fill_in_dialog<RelayDialog>(c.window, [](RelayDialog& d) { d.findChildren<QLineEdit*>().first()->setText("B"); },
+                                    [&] { emit c.relays->device_wanted(1, {}); });
+        QCOMPARE(rg().devices.size(), 2u);
+        QCOMPARE(c.relays->selected()->element, std::string("B"));
+        for (auto* a : c.relays->findChildren<QMenu*>().first()->actions()) if (a->text() == "Distance Zone") a->trigger();
+        QCOMPARE(rg().distance_zones.back().id, std::string("B.Z1"));
+        QCOMPARE(rg().distance_zones.back().zone_number, 1);
+        c.type("name", "Z1P"); // each relay can have one
+        QCOMPARE(rg().distance_zones.back().id, std::string("B.Z1P"));
+        QCOMPARE(c.field<QLineEdit>("name")->text(), QString("Z1P"));
+        emit c.relays->move_wanted({1, RelayRef::Part::Zone, "B.Z1P"}, "A");
+        QCOMPARE(rg().distance_zones.back().id, std::string("A.Z1P_2"));
+        c.doc().undo_stack().undo();
+
+        // A name that cannot be used leaves everything as it was.
+        const int steps = c.doc().undo_stack().count();
+        for (const char* bad : {"", "A", "B 2"}) {
+            fill_in_dialog<RelayDialog>(c.window, [&](RelayDialog& d) { d.findChildren<QLineEdit*>().first()->setText(bad); },
+                                        [&] { emit c.relays->device_wanted(1, "B"); });
+        }
+        QCOMPARE(c.doc().undo_stack().count(), steps);
+        fill_in_dialog<RelayDialog>(c.window, [](RelayDialog& d) {
+            d.findChildren<QLineEdit*>().first()->setText("Main");
+            for (auto* box : d.findChildren<QCheckBox*>()) box->setChecked(false);
+        }, [&] { emit c.relays->device_wanted(1, "A"); });
+        QVERIFY(!rg().devices[0].in_service);
+        QCOMPARE(rg().oc_elements[0].id, std::string("Main.67P"));
+        QVERIFY(tree->topLevelItem(0)->child(0)->text(1).endsWith("out of service"));
+        c.relays->select({1, RelayRef::Part::Device, "Main"});
+        c.relays->findChild<QTreeWidget*>()->setFocus();
+        for (auto* b : c.relays->findChildren<QToolButton*>()) if (b->toolTip() == "Delete the selected relay or element") b->click();
+        QCOMPARE(rg().devices.size(), 1u);
+        QVERIFY(rg().oc_elements.empty());
+        for (int i = c.doc().undo_stack().count(); i > 0; --i) c.doc().undo_stack().undo();
+        QCOMPARE(rg().oc_elements.size(), before.oc_elements.size());
+        QVERIFY(rg().devices.empty());
+    }
+
     void the_relay_list_follows_the_fault() {
         Coordination c;
         auto* tree = c.relays->findChild<QTreeWidget*>();
@@ -2131,7 +2352,7 @@ private slots:
 
         // The relay at the other end counts from its own end.
         const auto& groups = c.doc().study().relay_groups;
-        const auto far = std::find_if(groups.begin(), groups.end(), [](const auto& g) { return g.branch_id == 1 && !g.is_transformer && !g.at_from_terminal; });
+        const auto far = std::find_if(groups.begin(), groups.end(), [](const auto& g) { return g.branch == Ref{Kind::Line, 1} && g.end == End::Second; });
         QVERIFY(far != groups.end());
         c.panel->select({far->id, RelayRef::Part::Zone, far->distance_zones[0].id});
         QVERIFY(std::abs(point(70.0) - mark()) < 1e-9);
@@ -2238,7 +2459,7 @@ private slots:
                 button->setChecked(true);
                 const auto& now = reach->contents();
                 QCOMPARE(now.zones.size(), 2u);
-                const bool one_line = primary.branch_id == backup.branch_id && primary.is_transformer == backup.is_transformer;
+                const bool one_line = primary.branch == backup.branch;
                 if (!button->isEnabled()) {
                     QVERIFY(now.relays.empty());
                     continue;
@@ -2378,14 +2599,14 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&w.window));
         view->zoom_to_fit();
         QCoreApplication::processEvents();
-        const study::StudyTerminal first{{Kind::Line, 1}, true}, second{{Kind::Line, 1}, false};
+        const study::StudyTerminal first{{Kind::Line, 1}, End::First}, second{{Kind::Line, 1}, End::Second};
         const auto click = [&](const study::StudyTerminal& at, bool twice = false) {
             const QPoint p = view->mapFromScene(w.scene->mark(at)->pos());
             if (twice) QTest::mouseDClick(view->viewport(), Qt::LeftButton, {}, p);
             else QTest::mouseClick(view->viewport(), Qt::LeftButton, {}, p);
             QCoreApplication::processEvents();
         };
-        for (const auto& rg : w.study().relay_groups) QVERIFY(w.scene->mark({{rg.is_transformer ? Kind::Transformer2W : Kind::Line, rg.branch_id}, rg.at_from_terminal}));
+        for (const auto& rg : w.study().relay_groups) QVERIFY(w.scene->mark({rg.branch, rg.end}));
 
         // A double-click opens the relay.
         click(second, true);

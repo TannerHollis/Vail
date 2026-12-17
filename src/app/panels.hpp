@@ -2,8 +2,8 @@
 
 #include "one_line_items.hpp"
 
-#include <vale/shortcircuit/short_circuit_solver.hpp>
-#include <vale/study/cases.hpp>
+#include <vail/shortcircuit/short_circuit_solver.hpp>
+#include <vail/study/cases.hpp>
 
 #include <QWidget>
 
@@ -21,7 +21,7 @@ class QTableWidget;
 class QTreeWidget;
 class QTreeWidgetItem;
 
-namespace vale::app {
+namespace vail::app {
 
 /// Name for a piece of equipment, such as "Line 2-3 Ckt 1".
 [[nodiscard]] QString equipment_name(const NetworkModel& net, Ref ref);
@@ -39,8 +39,8 @@ public:
     void focus_search();
 
 signals:
-    void chosen(vale::edit::Ref ref);
-    void opened(vale::edit::Ref ref); // double-clicked
+    void chosen(vail::edit::Ref ref);
+    void opened(vail::edit::Ref ref); // double-clicked
 
 private:
     void filter(const QString& text);
@@ -156,10 +156,10 @@ public:
     void clear();
 
 signals:
-    void chosen(int bus, vale::shortcircuit::FaultType type);
+    void chosen(int bus, vail::shortcircuit::FaultType type);
 
 private:
     QTableWidget* table_;
 };
 
-} // namespace vale::app
+} // namespace vail::app

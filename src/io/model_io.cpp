@@ -1,11 +1,11 @@
-#include <vale/io/model_io.hpp>
+#include <vail/io/model_io.hpp>
 
 #include <cmath>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
 
-namespace vale::io {
+namespace vail::io {
 
 namespace {
 
@@ -77,12 +77,14 @@ std::string AspenDxtIO::to_dxt_string(
 
     out << "[RELAY GROUP DATA]\n";
     for (const auto& rg : relays) {
+        if (rg.branch.kind != Kind::Line && rg.branch.kind != Kind::Transformer2W) continue; // it has no place for these
+        if (is_neutral(rg.end)) continue;
         // One ratio for each relay is all this format holds.
         const auto ratios = !rg.oc_elements.empty()      ? rg.oc_elements.front().transformers
                             : !rg.distance_zones.empty() ? rg.distance_zones.front().transformers
                                                          : protection::InstrumentTransformers{.ct_primary_amps = 0.0};
-        out << rg.id << ", '" << rg.name << "', " << rg.branch_id << ", "
-            << (rg.at_from_terminal ? 1 : 0) << ", " << ratios.ct_primary_amps << ", "
+        out << rg.id << ", '" << rg.name << "', " << rg.branch.id << ", "
+            << (rg.end == End::First ? 1 : 0) << ", " << ratios.ct_primary_amps << ", "
             << ratios.vt_primary_kv_ll << "\n";
     }
     out << "[END RELAY GROUP DATA]\n";
@@ -167,8 +169,8 @@ SystemStudyBundle AspenDxtIO::from_dxt_string(const std::string& dxt_text) {
             protection::RelayGroup rg{};
             rg.id = std::stoi(toks[0]);
             rg.name = toks[1];
-            rg.branch_id = std::stoi(toks[2]);
-            rg.at_from_terminal = (std::stoi(toks[3]) != 0);
+            rg.branch.id = std::stoi(toks[2]);
+            rg.end = std::stoi(toks[3]) != 0 ? End::First : End::Second;
             bundle.relay_groups.push_back(std::move(rg));
         }
     }
@@ -178,8 +180,8 @@ SystemStudyBundle AspenDxtIO::from_dxt_string(const std::string& dxt_text) {
 std::string PsseRawSeqIO::to_raw_string(const NetworkModel& net) {
     std::ostringstream out;
     out << std::fixed << std::setprecision(5);
-    out << "0, " << net.base_mva() << ", 33, 0, 1, " << net.frequency_hz() << " / VALE PSS/E RAW EXPORT\n";
-    out << "VALE BENCHMARK SYSTEM\n\n";
+    out << "0, " << net.base_mva() << ", 33, 0, 1, " << net.frequency_hz() << " / VAIL PSS/E RAW EXPORT\n";
+    out << "VAIL BENCHMARK SYSTEM\n\n";
     for (const auto& b : net.buses()) {
         const int ide = (b.type == BusType::Slack) ? 3 : ((b.type == BusType::PV) ? 2 : 1);
         out << b.id << ", '" << b.name << "', " << b.base_kv << ", " << ide << ", "
@@ -208,7 +210,7 @@ std::string PsseRawSeqIO::to_raw_string(const NetworkModel& net) {
 std::string PsseRawSeqIO::to_seq_string(const NetworkModel& net) {
     std::ostringstream out;
     out << std::fixed << std::setprecision(5);
-    out << "0, 33 / VALE PSS/E SEQ EXPORT\n";
+    out << "0, 33 / VAIL PSS/E SEQ EXPORT\n";
     for (const auto& g : net.generators()) {
         out << g.bus_id << ", '1 ', " << g.ra_pu << ", " << g.xd_sub_pu << ", "
             << g.r2_pu << ", " << g.x2_pu << ", " << g.r0_pu << ", " << g.x0_pu << "\n";
@@ -224,8 +226,14 @@ std::string PsseRawSeqIO::to_seq_string(const NetworkModel& net) {
 
 NetworkModel PsseRawSeqIO::from_raw_and_seq_strings(
     const std::string& raw_text,
-    const std::string& /*seq_text*/) {
-    NetworkModel net(100.0, 60.0);
+    const std::string& seq_text) {
+    // The first line has IC, SBASE, REV, XFRRAT, NXFRAT, BASFRQ. Older files end before the frequency.
+    const auto header = split_delim(raw_text.substr(0, raw_text.find_first_of("/\n")), ',');
+    const auto above_zero = [&header](std::size_t at, Real otherwise) {
+        const Real given = at < header.size() && !header[at].empty() ? std::stod(header[at]) : 0.0;
+        return given > 0.0 ? given : otherwise;
+    };
+    NetworkModel net(above_zero(1, 100.0), above_zero(5, 60.0));
     std::istringstream iss(raw_text);
     std::string line;
     int line_no = 0;
@@ -279,6 +287,27 @@ NetworkModel PsseRawSeqIO::from_raw_and_seq_strings(
             net.add_line(l);
         }
     }
+
+    // The zero-sequence impedances of the lines, where the sequence file has them
+    std::istringstream seq(seq_text);
+    bool in_lines = false;
+    while (std::getline(seq, line)) {
+        const auto begins = line.find("BEGIN");
+        if (line.find("END OF") != std::string::npos) {
+            const std::string next = begins == std::string::npos ? "" : line.substr(begins);
+            in_lines = next.find("ZERO SEQ") != std::string::npos && next.find("BRANCH") != std::string::npos;
+            continue;
+        }
+        const auto toks = split_delim(line, ',');
+        if (!in_lines || toks.size() < 5) continue;
+        const int a = std::stoi(toks[0]), b = std::stoi(toks[1]);
+        for (auto& l : net.lines_mut()) {
+            if (l.circuit_id != toks[2] || !((l.bus_from == a && l.bus_to == b) || (l.bus_from == b && l.bus_to == a))) continue;
+            l.r0_pu = std::stod(toks[3]);
+            l.x0_pu = std::stod(toks[4]);
+            if (toks.size() > 5) l.b0_pu = std::stod(toks[5]);
+        }
+    }
     return net;
 }
 
@@ -289,7 +318,8 @@ std::pair<std::string, std::string> ComtradeWriter::generate_comtrade_strings(
     const WaveformOptions& opts) {
     const Real freq = net.frequency_hz();
     const Real omega = 2.0 * kPi * freq;
-    const Real dt = 1.0 / std::max(600.0, opts.sample_rate_hz);
+    const Real sample_rate = std::max(600.0, opts.sample_rate_hz);
+    const Real dt = 1.0 / sample_rate;
     const Real total_time = opts.pre_fault_sec + opts.fault_duration_sec + opts.post_clear_sec;
     const int num_samples = static_cast<int>(std::round(total_time / dt));
 
@@ -299,7 +329,7 @@ std::pair<std::string, std::string> ComtradeWriter::generate_comtrade_strings(
     Real base_kv = 138.0;
 
     for (const auto& br : fault_res.branch_contributions) {
-        if (br.branch_id == monitored_branch_id) {
+        if (br.branch_id == monitored_branch_id && !br.is_transformer) { // lines and transformers have numbers of their own
             i_fault_amps = br.i_from_abc_amps;
             for (const auto& bs : fault_res.bus_states) {
                 if (bs.bus_id == br.bus_from) {
@@ -329,7 +359,7 @@ std::pair<std::string, std::string> ComtradeWriter::generate_comtrade_strings(
     cfg << "1,FAULT_TRIP,,,0\n";
     cfg << std::fixed << std::setprecision(1) << freq << "\n";
     cfg << "1\n";
-    cfg << opts.sample_rate_hz << "," << num_samples << "\n";
+    cfg << sample_rate << "," << num_samples << "\n";
     cfg << "13/10/2026,22:00:00.000000\n";
     cfg << "13/10/2026,22:00:00.050000\n";
     cfg << "ASCII\n";
@@ -408,4 +438,4 @@ bool ComtradeWriter::write_comtrade_files(
     return true;
 }
 
-} // namespace vale::io
+} // namespace vail::io

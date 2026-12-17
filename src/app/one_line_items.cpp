@@ -1,6 +1,8 @@
 #include "one_line_items.hpp"
 
-#include <vale/edit/diagram.hpp>
+#include <vail/protection/coordination.hpp>
+
+#include <vail/edit/diagram.hpp>
 
 #include <QFont>
 #include <QFontMetricsF>
@@ -11,16 +13,25 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <tuple>
 
-namespace vale::app {
+namespace vail::app {
 
 namespace {
 
 constexpr Real kStem = 22.0;
 constexpr Real kSymbol = 11.0; // radius
 constexpr Real kWinding = 9.0; // radius
-constexpr Real kFlowText = 66.0; // length of the flow text next to a bus
+constexpr Real kMark = 12.0;     // from a bus to the middle of a breaker
+constexpr Real kEndText = 20.0;  // from a bus to the flow text, clear of the breaker
+constexpr Real kFlowText = 80.0; // from a bus to the end of that text
+constexpr Real kGap = 22.0;      // between a bus and what is disconnected from it
+constexpr Real kArrow = 30.0;    // from a bus to the arrow for fault current
+constexpr Real kNeutral = 12.0;  // from a winding to the middle of the CT in its neutral
+constexpr Real kBankLead = 14.0; // between a grounding bank and its ground
+const QPointF kWindingsOf3[] = {{-6, -4}, {6, -4}, {0, 6}}; // from the middle of a three-winding transformer
+constexpr Real kDimmed = 0.5;    // opacity of what is out of service
 
 template <class T>
 const T* find_id(const std::vector<T>& items, int id) {
@@ -34,6 +45,35 @@ QPainterPath polyline(const std::vector<DiagramPoint>& pts) {
     path.moveTo(to_qt(pts.front()));
     for (std::size_t i = 1; i < pts.size(); ++i) path.lineTo(to_qt(pts[i]));
     return path;
+}
+
+/// Leave out the start of a path.
+std::vector<DiagramPoint> without_start(std::vector<DiagramPoint> pts, Real gap) {
+    while (pts.size() >= 2) {
+        const Real length = std::hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        if (length > gap) {
+            const Real share = gap / length;
+            pts[0] = {pts[0].x + share * (pts[1].x - pts[0].x), pts[0].y + share * (pts[1].y - pts[0].y)};
+            return pts;
+        }
+        gap -= length;
+        pts.erase(pts.begin());
+    }
+    return pts;
+}
+
+/// Leave out the ends that are disconnected, but never more than a third at each.
+std::vector<DiagramPoint> connected_part(std::vector<DiagramPoint> pts, std::pair<bool, bool> open) {
+    Real length = 0.0;
+    for (std::size_t i = 1; i < pts.size(); ++i) length += std::hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    const Real gap = std::min(kGap, length / 3.0);
+    if (open.first) pts = without_start(std::move(pts), gap);
+    if (open.second) {
+        std::reverse(pts.begin(), pts.end());
+        pts = without_start(std::move(pts), gap);
+        std::reverse(pts.begin(), pts.end());
+    }
+    return pts;
 }
 
 /// Where a symbol and the name have the most room.
@@ -67,6 +107,18 @@ Anchor roomiest_run(const std::vector<DiagramPoint>& pts, Real needed) {
 
 bool is_vertical(QPointF direction) { return std::abs(direction.y()) > std::abs(direction.x()); }
 
+/// Where the name and symbol of a branch go.
+Anchor symbol_place(const std::vector<DiagramPoint>& path, const std::string& name, bool transformer) {
+    return roomiest_run(path, std::max(5.5 * static_cast<Real>(name.size()), transformer ? 4.0 * kWinding : 0.0));
+}
+
+/// From a bus to the middle of a three-winding transformer.
+std::vector<DiagramPoint> winding_path(const NetworkModel& net, const Transformer3W& x, std::size_t winding) {
+    const int buses[] = {x.bus_primary, x.bus_secondary, x.bus_tertiary};
+    const Bus& b = net.bus_by_id(buses[winding]);
+    return diagram::route(diagram::bar_point(b, x.graphic.offsets[winding]), b.bar_vertical, x.graphic.center, !b.bar_vertical, {});
+}
+
 QString name_text(const std::string& name) { return QString::fromStdString(name); }
 
 QString power_text(Real p, Real q) {
@@ -91,6 +143,25 @@ QString current_text(const DrawContext& ctx, const Seq012& pu, const Bus& bus) {
     const Complex i = pick(pu, ctx.quantity) * units::base_current_amps(ctx.network->base_mva(), bus.base_kv);
     if (std::abs(i) < 0.5) return "0 A";
     return QString("%1 A ∠%2°").arg(std::abs(i), 0, 'f', 0).arg(angle_deg(i), 0, 'f', 0);
+}
+
+/// 1 for a current that flows toward the fault, -1 for one that comes from it, 0 for neither. A phasor has no direction of
+/// its own, so it is compared with the current into the fault: what feeds the fault is nearly in phase with that. A phase that is
+/// not faulted has nothing to compare with, so all sequences count together unless one of them is shown.
+int toward_fault(const shortcircuit::FaultResult& fault, const Seq012& i, FaultQuantity quantity) {
+    const Seq012& f = fault.i_fault_012_pu;
+    const bool zero = quantity != FaultQuantity::Positive && quantity != FaultQuantity::Negative;
+    const bool positive = quantity != FaultQuantity::Ground && quantity != FaultQuantity::Negative;
+    const bool negative = quantity != FaultQuantity::Ground && quantity != FaultQuantity::Positive;
+    Real along = 0.0, sizes_i = 0.0, sizes_f = 0.0;
+    for (const auto& [counts, a, b] : {std::tuple{zero, i.v0, f.v0}, {positive, i.v1, f.v1}, {negative, i.v2, f.v2}}) {
+        if (!counts) continue;
+        along += (a * std::conj(b)).real();
+        sizes_i += std::norm(a);
+        sizes_f += std::norm(b);
+    }
+    const Real least = 0.1 * std::sqrt(sizes_i * sizes_f);
+    return sizes_i <= 0.0 || sizes_f <= 1e-12 ? 0 : along > least ? 1 : along < -least ? -1 : 0;
 }
 
 /// Fault current leaving each end of a line or two-winding transformer.
@@ -135,6 +206,60 @@ std::vector<DiagramPoint> branch_path(const DrawContext& ctx, Ref ref) {
     return {};
 }
 
+std::optional<MarkPlace> mark_place(const DrawContext& ctx, const study::StudyTerminal& at) {
+    const NetworkModel& net = *ctx.network;
+    const auto along = [](std::vector<DiagramPoint> path, bool from_start) -> std::optional<MarkPlace> {
+        if (path.size() < 2) return std::nullopt;
+        if (!from_start) std::reverse(path.begin(), path.end());
+        const QPointF from = to_qt(path[0]), d = to_qt(path[1]) - from;
+        const Real length = std::hypot(d.x(), d.y());
+        if (length < 1.0) return MarkPlace{from, {}};
+        return MarkPlace{from + d * (std::min(kMark, 0.5 * length) / length), d / length};
+    };
+    const auto beside = [](QPointF winding, QPointF out) { return MarkPlace{winding + out * (kWinding + kNeutral), out}; };
+    const std::size_t i = index_of(at.end);
+    if (at.branch.kind == Kind::GroundingBank) {
+        const auto* g = find_id(net.grounding_banks(), at.branch.id);
+        if (!g) return std::nullopt;
+        const Bus& bus = net.bus_by_id(g->bus_id);
+        const QPointF out = bus.bar_vertical ? QPointF(g->graphic.side, 0) : QPointF(0, g->graphic.side);
+        return MarkPlace{to_qt(diagram::bar_point(bus, g->graphic.offset)) + out * (kStem + 2.0 * kWinding + 0.5 * kBankLead), out};
+    }
+    if (at.branch.kind == Kind::Transformer3W) {
+        const auto* x = find_id(net.transformers_3w(), at.branch.id);
+        if (!x) return std::nullopt;
+        if (!is_neutral(at.end)) return along(winding_path(net, *x, i), true);
+        const QPointF sides[] = {{-1, 0}, {1, 0}, {0, 1}};
+        return beside(to_qt(x->graphic.center) + kWindingsOf3[i], sides[i]);
+    }
+    const auto path = branch_path(ctx, at.branch);
+    if (path.size() < 2) return std::nullopt;
+    if (!is_neutral(at.end)) return along(path, i == 0);
+    const auto* x = find_id(net.transformers_2w(), at.branch.id);
+    if (!x) return std::nullopt;
+    const Anchor mid = symbol_place(path, x->name, true);
+    // On the side that the name is not on.
+    return beside(mid.at + mid.direction * ((i == 0 ? -0.65 : 0.65) * kWinding), is_vertical(mid.direction) ? QPointF(-1, 0) : QPointF(0, 1));
+}
+
+std::pair<bool, bool> open_ends(const DrawContext& ctx, Ref ref) {
+    std::pair<bool, bool> open{false, false};
+    if (ref.kind == Kind::Line) {
+        const auto* l = find_id(ctx.network->lines(), ref.id);
+        if (!l || !ctx.live(ref, l->in_service)) return {true, true};
+        const auto all_open = [](const std::array<bool, 3>& closed) { return !closed[0] && !closed[1] && !closed[2]; };
+        open = {all_open(l->breaker_from_closed), all_open(l->breaker_to_closed)};
+        if (ctx.fault && ctx.fault->spec.target_line_id == ref.id) { // one breaker has opened for the fault
+            open.first = open.first || ctx.fault->spec.location_kind == shortcircuit::FaultLocationKind::LineEndFrom;
+            open.second = open.second || ctx.fault->spec.location_kind == shortcircuit::FaultLocationKind::LineEndTo;
+        }
+    } else if (ref.kind == Kind::Transformer2W) {
+        const auto* x = find_id(ctx.network->transformers_2w(), ref.id);
+        if (!x || !ctx.live(ref, x->in_service)) return {true, true};
+    }
+    return open;
+}
+
 EquipmentItem::EquipmentItem(Ref ref, const DrawContext& ctx) : ref_(ref), ctx_(ctx) {
     setFlag(ItemIsSelectable);
     setZValue(ref.kind == Kind::Bus ? 2.0 : 1.0);
@@ -168,6 +293,7 @@ void EquipmentItem::refresh() {
     strokes_ = {};
     outlines_ = {};
     solids_ = {};
+    arrows_.clear();
     hit_ = {};
     width_ = 1.5;
     const NetworkModel& net = *ctx_.network;
@@ -194,6 +320,7 @@ void EquipmentItem::refresh() {
     hit_ = stroker.createStroke(strokes_);
     hit_ = hit_.united(outlines_).united(solids_);
     bounds_ = hit_.boundingRect().adjusted(-4, -4, 4, 4);
+    setOpacity(in_service_ ? 1.0 : kDimmed);
     update();
 }
 
@@ -241,10 +368,9 @@ void EquipmentItem::refresh_branch(const std::string& name, int from, int to, bo
     color_ = ctx_.colors.voltage_color(std::max(net.bus_by_id(from).base_kv, net.bus_by_id(to).base_kv));
     in_service_ = in_service;
     const auto path = branch_path(ctx_, ref_);
-    strokes_ = polyline(path);
+    strokes_ = polyline(connected_part(path, open_ends(ctx_, ref_)));
 
-
-    const Anchor mid = roomiest_run(path, std::max(5.5 * static_cast<Real>(name.size()), transformer ? 4.0 * kWinding : 0.0));
+    const Anchor mid = symbol_place(path, name, transformer);
     Real clear = 3.0;
     if (transformer) {
         for (const Real side : {-1.0, 1.0}) {
@@ -271,8 +397,33 @@ void EquipmentItem::refresh_branch(const std::string& name, int from, int to, bo
         }
     }
     if (ctx_.fault && in_service) std::tie(from_text, to_text) = fault_flow(ctx_, ref_, net.bus_by_id(from), net.bus_by_id(to));
+    if (ctx_.fault && in_service) {
+        for (const auto& b : ctx_.fault->branch_contributions) {
+            if (b.is_transformer != transformer || b.branch_id != ref_.id) continue;
+            const auto ends = shortcircuit::branch_end_currents(*ctx_.fault, b);
+            add_end_arrow(ends.from, from, path, true);
+            add_end_arrow(ends.to, to, path, false);
+            break;
+        }
+    }
     set_end_label(1, from_text, path, true);
     set_end_label(2, to_text, path, false);
+}
+
+void EquipmentItem::add_arrow(const Seq012& leaving, int bus, QPointF at, QPointF away) {
+    const Real base = units::base_current_amps(ctx_.network->base_mva(), ctx_.network->bus_by_id(bus).base_kv);
+    if (std::abs(pick(leaving, ctx_.quantity)) * base < 0.5) return; // written as 0 A
+    if (const int way = toward_fault(*ctx_.fault, leaving, ctx_.quantity)) arrows_.push_back({at, away * way});
+}
+
+void EquipmentItem::add_end_arrow(const std::optional<Seq012>& leaving, int bus, std::vector<DiagramPoint> path, bool at_start) {
+    if (!leaving) return;
+    if (!at_start) std::reverse(path.begin(), path.end());
+    const QPainterPath line = polyline(path);
+    if (line.length() < 1.0) return;
+    const Real share = line.percentAtLength(std::min(kArrow, 0.3 * line.length()));
+    const Real angle = line.angleAtPercent(share) * std::numbers::pi / 180.0; // counterclockwise, while y points down
+    add_arrow(*leaving, bus, line.pointAtPercent(share), {std::cos(angle), -std::sin(angle)});
 }
 
 /// Power or current leaving a bus, written along the run next to it.
@@ -280,10 +431,11 @@ void EquipmentItem::set_end_label(std::size_t slot, const QString& text, const s
     if (path.size() < 2) return;
     const QPointF at = to_qt(at_start ? path.front() : path.back());
     const QPointF d = to_qt(at_start ? path[1] : path[path.size() - 2]) - at;
+    const Real up = ctx_.fault ? 15.5 : 13.0; // clear of the arrow
     if (is_vertical(d)) {
-        set_label(slot, text, at + QPointF(-13.0, d.y() > 0 ? 6.0 : -6.0), d.y() > 0 ? Align::Right : Align::Left, true);
+        set_label(slot, text, at + QPointF(-up, d.y() > 0 ? kEndText : -kEndText), d.y() > 0 ? Align::Right : Align::Left, true);
     } else {
-        set_label(slot, text, at + QPointF(d.x() > 0 ? 6.0 : -6.0, -13.0), d.x() > 0 ? Align::Left : Align::Right);
+        set_label(slot, text, at + QPointF(d.x() > 0 ? kEndText : -kEndText, -up), d.x() > 0 ? Align::Left : Align::Right);
     }
 }
 
@@ -298,16 +450,18 @@ void EquipmentItem::refresh_transformer3(const Transformer3W& x) {
     const int buses[] = {x.bus_primary, x.bus_secondary, x.bus_tertiary};
     for (std::size_t i = 0; i < 3; ++i) {
         const Bus& b = net.bus_by_id(buses[i]);
-        const auto path = diagram::route(diagram::bar_point(b, x.graphic.offsets[i]), b.bar_vertical, x.graphic.center,
-                                         !b.bar_vertical, {});
-        strokes_.addPath(polyline(path));
+        const auto path = winding_path(net, x, i);
+        strokes_.addPath(polyline(connected_part(path, {!in_service_, false})));
         QString text;
-        if (currents) text = current_text(ctx_, currents->i_012_pu[i], b);
+        if (currents) {
+            text = current_text(ctx_, currents->i_012_pu[i], b);
+            if (in_service_) add_end_arrow(currents->i_012_pu[i], b.id, path, true);
+        }
         if (flows) text = power_text(flows->s_mva[i].real(), flows->s_mva[i].imag());
         set_end_label(i + 1, text, path, true);
     }
     const QPointF c = to_qt(x.graphic.center);
-    for (const QPointF d : {QPointF(-6, -4), QPointF(6, -4), QPointF(0, 6)}) {
+    for (const QPointF d : kWindingsOf3) {
         QPainterPath circle;
         circle.addEllipse(c + d, kWinding, kWinding);
         outlines_.addPath(circle);
@@ -317,23 +471,30 @@ void EquipmentItem::refresh_transformer3(const Transformer3W& x) {
 
 void EquipmentItem::refresh_hanging() {
     const NetworkModel& net = *ctx_.network;
-    const auto place = [&](const auto& e, const QString& rating) {
+    const auto place = [&](const auto& e, const QString& rating, Real longer = 0.0) {
         const Bus& bus = net.bus_by_id(e.bus_id);
         color_ = ctx_.colors.voltage_color(bus.base_kv);
         in_service_ = live(e.in_service);
         const QPointF at = to_qt(diagram::bar_point(bus, e.graphic.offset));
         const QPointF out = bus.bar_vertical ? QPointF(e.graphic.side, 0) : QPointF(0, e.graphic.side);
-        strokes_.moveTo(at);
+        strokes_.moveTo(in_service_ ? at : at + out * 0.6 * kStem);
         strokes_.lineTo(at + out * kStem);
 
         const QString text = (e.name.empty() ? QString() : name_text(e.name) + "\n") + rating;
-        const QPointF end = at + out * (kStem + 2.0 * kSymbol + 5.0);
+        const QPointF end = at + out * (kStem + 2.0 * kSymbol + 5.0 + longer);
         QString current; // what a source feeds into the fault
         if (ctx_.fault) {
             for (const auto& c : ctx_.fault->source_contributions) {
                 if (c.id == ref_.id && c.is_inverter == (ref_.kind == Kind::Inverter) && (ref_.kind == Kind::Inverter || ref_.kind == Kind::Generator)) {
                     current = current_text(ctx_, c.i_012_pu, bus);
+                    if (in_service_) add_arrow(c.i_012_pu, bus.id, at + out * 0.5 * kStem, -out); // into the bus
                 }
+            }
+            const auto* bank = ref_.kind == Kind::GroundingBank ? find_id(ctx_.fault->bank_contributions, ref_.id) : nullptr;
+            if (bank) { // like a source, it feeds the fault
+                const Seq012 up{-bank->i_012_pu.v0, {}, {}};
+                current = current_text(ctx_, up, bus);
+                if (in_service_) add_arrow(up, bus.id, at + out * 0.5 * kStem, -out);
             }
         }
         if (bus.bar_vertical) {
@@ -392,6 +553,27 @@ void EquipmentItem::refresh_hanging() {
         }
         strokes_.lineTo(at + out * 14.0);
         add_ground(strokes_, at + out * 14.0, out);
+    } else if (const auto* b = ref_.kind == Kind::GroundingBank ? find_id(net.grounding_banks(), ref_.id) : nullptr) {
+        const auto [at, out] = place(*b, {}, 2.0 * (kWinding - kSymbol) + kBankLead + 6.0);
+        const QPointF c = at + out * kWinding;
+        outlines_.addEllipse(c, kWinding, kWinding);
+        strokes_.moveTo(c + QPointF(-4, -4)); // a zigzag
+        strokes_.lineTo(c + QPointF(4, -4));
+        strokes_.lineTo(c + QPointF(-4, 4));
+        strokes_.lineTo(c + QPointF(4, 4));
+        const QPointF ground = at + out * (2.0 * kWinding + kBankLead);
+        strokes_.moveTo(at + out * 2.0 * kWinding);
+        strokes_.lineTo(ground);
+        add_ground(strokes_, ground, out);
+    }
+}
+
+void EquipmentItem::paint_arrows(QPainter* p) const {
+    p->setPen(Qt::NoPen);
+    p->setBrush(ctx_.colors.fault);
+    for (const Arrow& a : arrows_) {
+        const QPointF across(-a.direction.y(), a.direction.x());
+        p->drawPolygon(QPolygonF({a.at + a.direction * 4.5, a.at - a.direction * 4.5 + across * 3.0, a.at - a.direction * 4.5 - across * 3.0}));
     }
 }
 
@@ -423,6 +605,7 @@ void EquipmentItem::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*
     p->setBrush(Qt::NoBrush);
     if (outlines_.isEmpty()) {
         p->drawPath(strokes_);
+        paint_arrows(p);
         return;
     }
     // Keep the conductor out of the symbol, but draw the symbol's own inner strokes on top.
@@ -431,7 +614,7 @@ void EquipmentItem::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*
     outside.addRect(bounds_.adjusted(-10, -10, 10, 10));
     QPainterPath symbol = outlines_;
     symbol.setFillRule(Qt::WindingFill);
-    if (ref_.kind != Kind::Generator && ref_.kind != Kind::Inverter) {
+    if (ref_.kind != Kind::Generator && ref_.kind != Kind::Inverter && ref_.kind != Kind::GroundingBank) {
         p->setClipPath(outside.subtracted(symbol.simplified()), Qt::IntersectClip);
     }
     p->drawPath(strokes_);
@@ -440,6 +623,7 @@ void EquipmentItem::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*
     p->setPen(pen);
     p->setBrush(Qt::NoBrush);
     p->drawPath(outlines_);
+    paint_arrows(p);
 }
 
 RelayMark::RelayMark(study::StudyTerminal at, const DrawContext& ctx) : at_(at), ctx_(ctx) {
@@ -449,16 +633,19 @@ RelayMark::RelayMark(study::StudyTerminal at, const DrawContext& ctx) : at_(at),
 }
 
 void RelayMark::refresh() {
-    const auto path = branch_path(ctx_, at_.branch);
-    if (path.size() < 2) return;
-    const QPointF from = to_qt(at_.at_from ? path.front() : path.back());
-    const QPointF d = to_qt(at_.at_from ? path[1] : path[path.size() - 2]) - from;
-    const Real length = std::hypot(d.x(), d.y());
-    setPos(length < 1.0 ? from : from + d * (std::min(12.0, 0.5 * length) / length));
-    if (const auto* l = at_.branch.kind == Kind::Line ? find_id(ctx_.network->lines(), at_.branch.id) : nullptr) {
-        color_ = ctx_.colors.voltage_color(ctx_.network->bus_by_id(at_.at_from ? l->bus_from : l->bus_to).base_kv);
-    } else if (const auto* x = find_id(ctx_.network->transformers_2w(), at_.branch.id)) {
-        color_ = ctx_.colors.voltage_color(ctx_.network->bus_by_id(at_.at_from ? x->bus_primary : x->bus_secondary).base_kv);
+    const auto place = mark_place(ctx_, at_);
+    const auto there = protection::terminal_of(*ctx_.network, at_.branch, at_.end);
+    setVisible(place.has_value());
+    if (!place || !there) return;
+    if (is_neutral(at_.end) && at_.branch.kind != Kind::GroundingBank && out_ != place->out) prepareGeometryChange();
+    setPos(place->at);
+    out_ = place->out;
+    color_ = ctx_.colors.voltage_color(ctx_.network->bus_by_id(there->bus).base_kv);
+    if (at_.branch.kind == Kind::Line || at_.branch.kind == Kind::Transformer2W) {
+        const auto open = open_ends(ctx_, at_.branch);
+        open_ = at_.end == End::First ? open.first : open.second;
+    } else {
+        open_ = !ctx_.live(at_.branch, protection::branch_in_service(*ctx_.network, at_.branch));
     }
     update();
 }
@@ -482,8 +669,18 @@ void RelayMark::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*) {
         p->setBrush(halo);
         p->drawEllipse(QPointF(0, 0), 12.0, 12.0);
     }
+    if (is_neutral(at_.end) && at_.branch.kind != Kind::GroundingBank) { // the way from the winding to ground, which is only drawn for a relay
+        QPainterPath lead;
+        lead.moveTo(out_ * -kNeutral);
+        lead.lineTo(out_ * 11.0);
+        add_ground(lead, out_ * 11.0, out_);
+        p->setPen(QPen(open_ ? ctx_.colors.out_of_service : color_, 1.5));
+        p->setBrush(Qt::NoBrush);
+        p->drawPath(lead);
+    }
     // Filled is what counts: in the study, or simply there when no study is open.
-    const bool hollow = look_ == Look::Candidate || !in_service_;
+    // An open breaker is hollow as well.
+    const bool hollow = look_ == Look::Candidate || !in_service_ || (open_ && !picking);
     const QColor color = look_ != Look::Plain ? accent : in_service_ ? color_ : ctx_.colors.out_of_service;
     const Real half = picking ? 5.5 : look_ == Look::InStudy ? 5.0 : 4.0;
     p->setPen(QPen(color, picking ? 2.0 : 1.5));
@@ -491,4 +688,4 @@ void RelayMark::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*) {
     p->drawRect(QRectF(-half, -half, 2.0 * half, 2.0 * half));
 }
 
-} // namespace vale::app
+} // namespace vail::app

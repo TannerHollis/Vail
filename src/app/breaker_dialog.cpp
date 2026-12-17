@@ -2,12 +2,16 @@
 
 #include "form_kit.hpp"
 
+#include <vail/edit/relay_edit.hpp>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLineEdit>
 #include <QVBoxLayout>
 
-namespace vale::app {
+#include <tuple>
+
+namespace vail::app {
 
 using protection::PilotSchemeType;
 
@@ -57,4 +61,30 @@ BreakerDialog::BreakerDialog(const Study& study, protection::RelayGroup& draft, 
     body_->addStretch();
 }
 
-} // namespace vale::app
+RelayDialog::RelayDialog(protection::RelayDevice& draft, const QString& place, std::vector<std::string> taken, QWidget* parent)
+    : FormDialog(tr("Relay"), draft.id, std::move(taken), parent) {
+    form_->insertRow(0, muted(place));
+    checks_.push_back([&draft] { return QString::fromStdString(edit::device_name_problem(draft.id).value_or("")); });
+    auto* role = new QComboBox;
+    role->setObjectName("role");
+    role->setEditable(true);
+    role->addItems({QString(), tr("Primary"), tr("Backup"), tr("Breaker failure")});
+    role->setCurrentText(QString::fromStdString(draft.role));
+    form_->addRow(form_label(tr("Role")), role);
+    store_.push_back([role, &draft] { draft.role = role->currentText().trimmed().toStdString(); });
+    check(tr("In service"), draft.in_service)->setToolTip(tr("Clear it to see how the others at this breaker do without it"));
+
+    form_section(form_, tr("Records"));
+    for (const auto& [label, name, text] : {std::tuple{tr("Manufacturer"), "manufacturer", &draft.manufacturer}, {tr("Model"), "model", &draft.model},
+                                            {tr("Serial number"), "serial", &draft.serial_number}, {tr("Firmware"), "firmware", &draft.firmware},
+                                            {tr("Settings date"), "settings date", &draft.settings_date}}) {
+        auto* edit = new QLineEdit(QString::fromStdString(*text));
+        edit->setObjectName(name);
+        form_->addRow(form_label(label), edit);
+        store_.push_back([edit, text] { *text = edit->text().trimmed().toStdString(); });
+    }
+    notes(draft.notes);
+    body_->addStretch();
+}
+
+} // namespace vail::app

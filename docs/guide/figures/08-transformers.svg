@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 190" width="660" font-family="Segoe UI, sans-serif">
+<text x="150" y="16.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">Two windings</text>
+<path d="M30 45 L30 105" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="30" y="37.85" font-size="11" fill="#202124" text-anchor="middle">primary</text>
+<path d="M30 75 L70 75" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<circle cx="80.85" cy="75" r="11" fill="none" fill-opacity="1" stroke="#202124" stroke-width="1.5"/>
+<circle cx="95.15" cy="75" r="11" fill="none" fill-opacity="1" stroke="#202124" stroke-width="1.5"/>
+<path d="M106 75 L130 75" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="88" y="52.02" font-size="11.5" fill="#7627bb" text-anchor="middle" font-weight="600">t∠φ : 1</text>
+<path d="M130 75 L183 75" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M217 75 L270 75" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="183" y="69" width="34" height="12" fill="#fff" stroke="#202124" stroke-width="1.5"/>
+<text x="200" y="63.02" font-size="11.5" fill="#202124" text-anchor="middle">y<tspan dy="0.25em" font-size="75%">leak</tspan></text>
+<path d="M270 45 L270 105" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="270" y="37.85" font-size="11" fill="#202124" text-anchor="middle">secondary</text>
+<text x="150" y="143.68" font-size="10.5" fill="#5f6368" text-anchor="middle">The transformer is an ideal one,</text>
+<text x="150" y="157.54" font-size="10.5" fill="#5f6368" text-anchor="middle">with its leakage on the secondary side.</text>
+<path d="M322 10 L322 180" fill="none" stroke="#dadce0" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="490" y="16.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">Three windings</text>
+<path d="M350 45 L350 95" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="350" y="37.85" font-size="11" fill="#202124" text-anchor="middle">primary</text>
+<path d="M350 70 L403 70" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M437 70 L490 70" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="403" y="64" width="34" height="12" fill="#fff" stroke="#202124" stroke-width="1.5"/>
+<text x="420" y="58.02" font-size="11.5" fill="#202124" text-anchor="middle">z<tspan dy="0.25em" font-size="75%">P</tspan></text>
+<path d="M490 70 L543 70" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M577 70 L630 70" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="543" y="64" width="34" height="12" fill="#fff" stroke="#202124" stroke-width="1.5"/>
+<text x="560" y="58.02" font-size="11.5" fill="#202124" text-anchor="middle">z<tspan dy="0.25em" font-size="75%">S</tspan></text>
+<path d="M630 45 L630 95" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="630" y="37.85" font-size="11" fill="#202124" text-anchor="middle">secondary</text>
+<path d="M490 70 L490 93" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M490 127 L490 150" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="484" y="93" width="12" height="34" fill="#fff" stroke="#202124" stroke-width="1.5"/>
+<text x="502" y="114.03" font-size="11.5" fill="#202124" text-anchor="start">z<tspan dy="0.25em" font-size="75%">T</tspan></text>
+<path d="M460 150 L520 150" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="530" y="153.85" font-size="11" fill="#202124" text-anchor="start">tertiary</text>
+<circle cx="490" cy="70" r="5" fill="#d93025"/>
+<text x="490" y="43.85" font-size="11" fill="#d93025" text-anchor="middle" font-weight="600">star point</text>
+</svg>

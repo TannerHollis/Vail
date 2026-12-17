@@ -27,7 +27,7 @@ class QListWidget;
 class QMenu;
 class QTabWidget;
 
-namespace vale::app {
+namespace vail::app {
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -128,6 +128,10 @@ private:
     void edit_matrix(const study::PairKey& key);
     /// Name, trip time and pilot scheme of the relays at one breaker.
     void edit_breaker(int relay_id);
+    /// One of the relays at a breaker, or a new one without a name.
+    void edit_device(int relay_id, const std::string& device);
+    /// Commit a change that gave elements of a relay other names, and go on showing them.
+    void commit_renamed(const QString& what, Study edited, int relay_id);
     void find_worst(const std::vector<study::PairKey>& keys, const std::vector<int>& relays);
     void worst_found(const std::vector<study::PairSearch>& found, const std::vector<study::CoverageSearch>& coverage);
     void rule_out(const PairCasesPanel::Row& row, const std::vector<Ref>& outages);
@@ -143,7 +147,8 @@ private:
     void new_pair_case(const study::PairKey& key, const study::ElementPair& check);
     void save_pair_case();
     /// Both ends of a line or transformer.
-    [[nodiscard]] static std::vector<study::StudyTerminal> terminals_of(Ref branch);
+    /// Every place on it that a relay can be.
+    [[nodiscard]] std::vector<study::StudyTerminal> terminals_of(Ref branch) const;
     void add_terminals(int study_id, const std::vector<study::StudyTerminal>& terminals);
     void remove_terminal(int study_id, const study::StudyTerminal& terminal);
     /// Let the user choose the relays of a study on the diagram, or those of a new one with 0.
@@ -261,4 +266,4 @@ private:
     QElapsedTimer script_time_;
 };
 
-} // namespace vale::app
+} // namespace vail::app

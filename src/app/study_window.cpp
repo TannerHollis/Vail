@@ -4,7 +4,7 @@
 #include <QSettings>
 #include <QStatusBar>
 
-namespace vale::app {
+namespace vail::app {
 
 constexpr int kVersion = 3; // raise when panels are added or move
 
@@ -46,4 +46,4 @@ void StudyWindow::closeEvent(QCloseEvent* event) {
     event->accept(); // it is only hidden, and opens again as it was
 }
 
-} // namespace vale::app
+} // namespace vail::app

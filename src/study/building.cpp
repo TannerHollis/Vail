@@ -1,9 +1,9 @@
-#include <vale/study/results.hpp>
+#include <vail/study/results.hpp>
 
 #include <algorithm>
 #include <set>
 
-namespace vale::study {
+namespace vail::study {
 
 namespace {
 
@@ -105,4 +105,4 @@ std::string free_contingency_name(const Cases& cases, int study_id, const std::s
     return free_name(cases.contingencies, wanted, [study_id](const Contingency& c) { return c.study_id == study_id; });
 }
 
-} // namespace vale::study
+} // namespace vail::study

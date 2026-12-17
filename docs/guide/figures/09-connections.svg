@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 386" width="680" font-family="Segoe UI, sans-serif">
+<text x="90" y="18.55" font-size="13" fill="#202124" text-anchor="middle" font-weight="600">3LG</text>
+<rect x="14" y="34" width="92" height="54" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="60" y="58.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Positive</text>
+<text x="60" y="72.83" font-size="10.3" fill="#5f6368" text-anchor="middle">E, Z<tspan dy="0.25em" font-size="75%">1</tspan></text>
+<path d="M106 46 L150 46" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M106 76 L150 76" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M150 46 L172 46 L172 46" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M150 76 L172 76" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M172 46 L172 52" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M172 70 L172 76" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="166" y="52" width="12" height="18" fill="#fff" stroke="#d93025" stroke-width="1.5"/>
+<text x="184" y="65.03" font-size="11.5" fill="#d93025" text-anchor="start">Z<tspan dy="0.25em" font-size="75%">f</tspan></text>
+<path d="M116 46 L133 46" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M138 46 L130.7 49.26 L130.7 42.74 Z" fill="#d93025"/>
+<text x="128" y="40.67" font-size="10.5" fill="#d93025" text-anchor="middle">I<tspan dy="0.25em" font-size="75%">1</tspan></text>
+<text x="14" y="111.67" font-size="10.5" fill="#5f6368" text-anchor="start">The other two networks</text>
+<text x="14" y="125.53" font-size="10.5" fill="#5f6368" text-anchor="start">carry nothing.</text>
+<text x="90" y="168.55" font-size="13" fill="#202124" text-anchor="middle" font-weight="600">LL</text>
+<rect x="14" y="184" width="92" height="54" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="60" y="208.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Positive</text>
+<text x="60" y="222.83" font-size="10.3" fill="#5f6368" text-anchor="middle">E, Z<tspan dy="0.25em" font-size="75%">1</tspan></text>
+<rect x="14" y="264" width="92" height="54" rx="6" fill="#fef3e0" stroke="#e37400" stroke-width="1.3"/>
+<text x="60" y="288.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Negative</text>
+<text x="60" y="302.83" font-size="10.3" fill="#5f6368" text-anchor="middle">Z<tspan dy="0.25em" font-size="75%">2</tspan></text>
+<path d="M106 196 L178 196" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M178 196 L178 219" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M178 253 L178 276" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="172" y="219" width="12" height="34" fill="#fff" stroke="#d93025" stroke-width="1.5"/>
+<text x="188" y="240.03" font-size="11.5" fill="#d93025" text-anchor="start">Z<tspan dy="0.25em" font-size="75%">f</tspan></text>
+<path d="M178 276 L106 276" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M106 226 L142 226 L142 306 L106 306" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M114 196 L131 196" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M136 196 L128.7 199.26 L128.7 192.74 Z" fill="#d93025"/>
+<text x="126" y="190.68" font-size="10.5" fill="#d93025" text-anchor="middle">I<tspan dy="0.25em" font-size="75%">1</tspan></text>
+<text x="14" y="343.85" font-size="11" fill="#5f6368" text-anchor="start">I<tspan dy="0.25em" font-size="75%">2</tspan><tspan dy="-0.19em"> = -I</tspan><tspan dy="0.25em" font-size="75%">1</tspan><tspan dy="-0.19em"> and I</tspan><tspan dy="0.25em" font-size="75%">0</tspan><tspan dy="-0.19em"> = 0</tspan></text>
+<path d="M222 10 L222 376" fill="none" stroke="#dadce0" stroke-width="1" stroke-linejoin="round"/>
+<text x="330" y="18.55" font-size="13" fill="#202124" text-anchor="middle" font-weight="600">1LG</text>
+<rect x="246" y="34" width="92" height="54" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="292" y="58.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Positive</text>
+<text x="292" y="72.83" font-size="10.3" fill="#5f6368" text-anchor="middle">E, Z<tspan dy="0.25em" font-size="75%">1</tspan></text>
+<rect x="246" y="128" width="92" height="54" rx="6" fill="#fef3e0" stroke="#e37400" stroke-width="1.3"/>
+<text x="292" y="152.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Negative</text>
+<text x="292" y="166.83" font-size="10.3" fill="#5f6368" text-anchor="middle">Z<tspan dy="0.25em" font-size="75%">2</tspan></text>
+<rect x="246" y="222" width="92" height="54" rx="6" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/>
+<text x="292" y="246.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Zero</text>
+<text x="292" y="260.83" font-size="10.3" fill="#5f6368" text-anchor="middle">Z<tspan dy="0.25em" font-size="75%">0</tspan></text>
+<path d="M338 76 L358 76 L358 140 L338 140" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M338 170 L358 170 L358 234 L338 234" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M338 46 L404 46" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M404 46 L404 138" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M404 172 L404 264" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="398" y="138" width="12" height="34" fill="#fff" stroke="#d93025" stroke-width="1.5"/>
+<text x="414" y="159.03" font-size="11.5" fill="#d93025" text-anchor="start">3Z<tspan dy="0.25em" font-size="75%">f</tspan></text>
+<path d="M404 264 L338 264" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M352 46 L369 46" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M374 46 L366.7 49.26 L366.7 42.74 Z" fill="#d93025"/>
+<text x="364" y="40.67" font-size="10.5" fill="#d93025" text-anchor="middle">I<tspan dy="0.25em" font-size="75%">1</tspan></text>
+<text x="246" y="313.85" font-size="11" fill="#5f6368" text-anchor="start">One loop, so</text>
+<text x="246" y="328.37" font-size="11" fill="#5f6368" text-anchor="start">I<tspan dy="0.25em" font-size="75%">0</tspan><tspan dy="-0.19em"> = I</tspan><tspan dy="0.25em" font-size="75%">1</tspan><tspan dy="-0.19em"> = I</tspan><tspan dy="0.25em" font-size="75%">2</tspan></text>
+<path d="M446 10 L446 376" fill="none" stroke="#dadce0" stroke-width="1" stroke-linejoin="round"/>
+<text x="560" y="18.55" font-size="13" fill="#202124" text-anchor="middle" font-weight="600">2LG</text>
+<rect x="466" y="34" width="92" height="54" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="512" y="58.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Positive</text>
+<text x="512" y="72.83" font-size="10.3" fill="#5f6368" text-anchor="middle">E, Z<tspan dy="0.25em" font-size="75%">1</tspan></text>
+<rect x="466" y="128" width="92" height="54" rx="6" fill="#fef3e0" stroke="#e37400" stroke-width="1.3"/>
+<text x="512" y="152.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Negative</text>
+<text x="512" y="166.83" font-size="10.3" fill="#5f6368" text-anchor="middle">Z<tspan dy="0.25em" font-size="75%">2</tspan></text>
+<rect x="466" y="222" width="92" height="54" rx="6" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/>
+<text x="512" y="246.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Zero</text>
+<text x="512" y="260.83" font-size="10.3" fill="#5f6368" text-anchor="middle">Z<tspan dy="0.25em" font-size="75%">0</tspan></text>
+<path d="M558 46 L652 46" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M558 76 L592 76" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M558 140 L652 140" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M558 170 L592 170" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M558 234 L598 234" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M598 234 L612 234" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M638 234 L652 234" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="612" y="228" width="26" height="12" fill="#fff" stroke="#d93025" stroke-width="1.5"/>
+<text x="625" y="223.03" font-size="11.5" fill="#d93025" text-anchor="middle">3Z<tspan dy="0.25em" font-size="75%">f</tspan></text>
+<path d="M558 264 L592 264" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M652 46 L652 234" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M592 76 L592 264" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<circle cx="652" cy="46" r="3" fill="#202124"/>
+<circle cx="592" cy="76" r="3" fill="#202124"/>
+<circle cx="652" cy="140" r="3" fill="#202124"/>
+<circle cx="592" cy="170" r="3" fill="#202124"/>
+<circle cx="652" cy="234" r="3" fill="#202124"/>
+<circle cx="592" cy="264" r="3" fill="#202124"/>
+<path d="M608 46 L625 46" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M630 46 L622.7 49.26 L622.7 42.74 Z" fill="#d93025"/>
+<text x="620" y="40.67" font-size="10.5" fill="#d93025" text-anchor="middle">I<tspan dy="0.25em" font-size="75%">1</tspan></text>
+<path d="M608 140 L625 140" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M630 140 L622.7 143.26 L622.7 136.74 Z" fill="#d93025"/>
+<text x="620" y="134.68" font-size="10.5" fill="#d93025" text-anchor="middle">I<tspan dy="0.25em" font-size="75%">2</tspan></text>
+<text x="466" y="313.85" font-size="11" fill="#5f6368" text-anchor="start">All side by side, so</text>
+<text x="466" y="328.37" font-size="11" fill="#5f6368" text-anchor="start">I<tspan dy="0.25em" font-size="75%">0</tspan><tspan dy="-0.19em"> + I</tspan><tspan dy="0.25em" font-size="75%">1</tspan><tspan dy="-0.19em"> + I</tspan><tspan dy="0.25em" font-size="75%">2</tspan><tspan dy="-0.19em"> = 0</tspan></text>
+</svg>

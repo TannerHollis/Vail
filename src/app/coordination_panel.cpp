@@ -3,8 +3,8 @@
 #include "cases.hpp"
 #include "form_kit.hpp"
 
-#include <vale/core/units.hpp>
-#include <vale/study/coverage.hpp>
+#include <vail/core/units.hpp>
+#include <vail/study/coverage.hpp>
 
 #include <QApplication>
 #include <QClipboard>
@@ -26,7 +26,7 @@
 #include <tuple>
 #include <utility>
 
-namespace vale::app {
+namespace vail::app {
 
 using protection::DirectionMode;
 using protection::DistanceLoopType;
@@ -248,7 +248,7 @@ void CoordinationPanel::set_study(const Document& doc, const shortcircuit::Fault
         std::vector<RelayRef> phase;
         for (const auto& rg : study_->relay_groups) {
             for (const auto& e : rg.oc_elements) {
-                if (e.enabled && e.trips && e.quantity == OCQuantity::PhaseMaxABC) phase.push_back({rg.id, Part::Overcurrent, e.id});
+                if (rg.uses(e) && e.trips && e.quantity == OCQuantity::PhaseMaxABC) phase.push_back({rg.id, Part::Overcurrent, e.id});
             }
         }
         if (phase.size() <= kMostAtFirst) {
@@ -265,7 +265,7 @@ void CoordinationPanel::set_study(const Document& doc, const shortcircuit::Fault
         damage_.clear();
         damage_exact_.clear();
         const auto add_damage = [&](Ref branch) {
-            if (auto curve = protection::damage_curve(net(), branch.id, branch.kind == Kind::Transformer2W, false)) damage_.emplace(branch, std::move(*curve));
+            if (auto curve = protection::damage_curve(net(), branch, false)) damage_.emplace(branch, std::move(*curve));
         };
         for (const auto& x : net().transformers_2w()) add_damage({Kind::Transformer2W, x.id});
         for (const auto& l : net().lines()) add_damage({Kind::Line, l.id});
@@ -290,7 +290,7 @@ void CoordinationPanel::set_fault(const shortcircuit::FaultResult* fault, const 
     damage_amps_.clear();
     if (fault && study_) {
         for (const auto& [branch, curve] : damage_) {
-            if (const auto amps = protection::branch_fault_amps(net(), *fault, branch.id, branch.kind == Kind::Transformer2W)) damage_amps_[branch] = *amps;
+            if (const auto amps = protection::branch_fault_amps(net(), *fault, branch)) damage_amps_[branch] = *amps;
         }
     }
     update_plots();
@@ -354,7 +354,7 @@ void CoordinationPanel::show_check(const study::PairKey& key, const study::Eleme
         for (const auto& e : rg->oc_elements) {
             const bool ground = e.quantity == OCQuantity::NeutralResidual3I0 || e.quantity == OCQuantity::NegativeSeq3I2;
             const bool any = element.empty() || element == protection::kAnyElement;
-            if (any ? e.enabled && e.trips && ground == to_ground && e.direction != DirectionMode::Reverse : e.id == element) curves.push_back({id, Part::Overcurrent, e.id});
+            if (any ? rg->uses(e) && e.trips && ground == to_ground && e.direction != DirectionMode::Reverse : e.id == element) curves.push_back({id, Part::Overcurrent, e.id});
         }
     }
     const int page = tabs_->currentIndex(); // these two stay open while one goes through the checks
@@ -524,7 +524,7 @@ void CoordinationPanel::update_plots() {
         if (!damage_.contains(branch) || kv <= 0.0) continue;
         auto found = damage_exact_.find(branch);
         if (found == damage_exact_.end()) {
-            auto curve = protection::damage_curve(net(), branch.id, branch.kind == Kind::Transformer2W);
+            auto curve = protection::damage_curve(net(), branch);
             found = damage_exact_.emplace(branch, curve ? std::move(*curve) : damage_.at(branch)).first;
         }
         const Real scale = found->second.base_kv / kv;
@@ -592,10 +592,10 @@ void CoordinationPanel::update_order() {
     const auto backs_up = [this](const Curve& back, const Curve& front) {
         const RelayGroup* b = relay(back.ref.relay);
         const RelayGroup* f = relay(front.ref.relay);
-        if (b->branch_id == f->branch_id && b->is_transformer == f->is_transformer) return false;
+        if (b->branch == f->branch) return false;
         const auto tb = protection::terminal_of(net(), *b);
         const auto tf = protection::terminal_of(net(), *f);
-        return tb && tf && tb->remote_bus == tf->bus;
+        return tb && tf && !is_neutral(f->end) && std::find(tb->looks_at.begin(), tb->looks_at.end(), tf->bus) != tb->looks_at.end();
     };
     QStringList parts;
     for (const auto& [t, c] : times) {
@@ -621,11 +621,12 @@ std::optional<Complex> CoordinationPanel::branch_ohms(const RelayGroup& rg) cons
     const Bus* bus = bus_of(rg);
     if (!bus) return std::nullopt;
     const Real base = units::base_impedance_ohms(net().base_mva(), bus->base_kv);
-    if (rg.is_transformer) {
-        const auto* x = find_number(net().transformers_2w(), rg.branch_id);
+    if (rg.branch.kind == Kind::Transformer2W) {
+        const auto* x = find_number(net().transformers_2w(), rg.branch.id);
         return x ? std::optional(Complex{x->r1_pu, x->x1_pu} * base) : std::nullopt;
     }
-    const auto* line = find_number(net().lines(), rg.branch_id);
+    if (rg.branch.kind != Kind::Line) return std::nullopt;
+    const auto* line = find_number(net().lines(), rg.branch.id);
     return line ? std::optional(Complex{line->r1_pu, line->x1_pu} * base) : std::nullopt;
 }
 
@@ -635,7 +636,7 @@ void CoordinationPanel::add_zones(ReachPlot::Contents& c, const RelayGroup& rg, 
     const std::vector<int> colors_at = zone_slots(rg);
     for (std::size_t i = 0; i < rg.distance_zones.size(); ++i) {
         const DistanceZone& z = rg.distance_zones[i];
-        if (only.empty() ? !z.enabled : z.id != only) continue;
+        if (only.empty() ? !rg.uses(z) : z.id != only) continue;
         const QString name = only.empty() ? QString::fromStdString(z.id) : label_of({rg.id, Part::Zone, z.id});
         const int color = only.empty() ? colors_at[i] : slot;
         const Real to_secondary = z.transformers.z_ohms_pri_to_sec_factor();
@@ -736,7 +737,7 @@ std::optional<CoordinationPanel::Place> CoordinationPanel::place_of_backup() con
     const auto behind = branch_ohms(*backup);
     if (!here || !there || !origin || !other || !own || !behind || other->base_kv <= 0.0) return std::nullopt;
     const Real scale = std::pow(origin->base_kv / other->base_kv, 2); // everything at the primary's voltage
-    if (primary->branch_id == backup->branch_id && primary->is_transformer == backup->is_transformer) {
+    if (primary->branch == backup->branch) {
         if (here->bus == there->bus) return Place{{0.0, 0.0}, scale, true};
         return Place{*own, -scale, true}; // from the far end, looking back
     }
@@ -792,9 +793,9 @@ void CoordinationPanel::update_reach() {
     } else if (rg) {
         c.title = QString::fromStdString(rg->name);
         c.empty = tr("%1 has no distance zones to show.").arg(c.title);
-        if (const auto line = rg->is_transformer ? std::nullopt : branch_ohms(*rg)) c.lines.push_back({{0.0, 0.0}, *line, tr("line end")});
+        if (const auto line = rg->branch.kind != Kind::Line ? std::nullopt : branch_ohms(*rg)) c.lines.push_back({{0.0, 0.0}, *line, tr("line end")});
         add_zones(c, *rg, {}, {0.0, 0.0}, 1.0, 0, note);
-        const auto* line = rg->is_transformer ? nullptr : find_number(net().lines(), rg->branch_id);
+        const auto* line = rg->branch.kind != Kind::Line ? nullptr : find_number(net().lines(), rg->branch.id);
         if (const auto ohms = line && study_->cases.coordination.check_load ? study::max_load_ohms(net(), *line) : std::nullopt) c.load = {*ohms, line->max_load_angle_deg};
         if (has_fault_ && note.isEmpty()) note << tr("No zone of %1 operates for this fault.").arg(c.title.toHtmlEscaped());
     } else {
@@ -837,14 +838,14 @@ study::TimesRequest CoordinationPanel::times_request(const NetworkModel*& base) 
     if (timed_ == kTheCheck && check_) {
         const RelayGroup* primary = relay(check_->key.primary_id);
         from = relay(check_->key.backup_id);
-        if (!primary->is_transformer) line = primary->branch_id;
+        if (primary->branch.kind == Kind::Line) line = primary->branch.id;
         for (const auto& [id, element] : {std::pair{check_->key.primary_id, check_->check.primary}, {check_->key.backup_id, check_->check.backup}}) {
             r.elements.push_back({id, element.empty() ? protection::kAnyElement : element});
         }
         if (protection::in_seconds(check_->key.kind, check_->check)) r.check = study::TimedCheck{check_->key, check_->check, margin_of(check_->key)};
         r.path = study::path_to(net(), from, line);
         // Percents count from the primary, whatever the backup is.
-        if (!r.path.empty() && !primary->is_transformer) r.path.back().from_first = primary->at_from_terminal;
+        if (!r.path.empty() && primary->branch.kind == Kind::Line) r.path.back().from_first = primary->end == End::First;
         const auto there = protection::terminal_of(net(), *primary);
         const auto here = protection::terminal_of(net(), *from);
         if (r.path.size() == 2 && here && there && here->remote_bus != there->bus) r.path.erase(r.path.begin());
@@ -853,13 +854,13 @@ study::TimesRequest CoordinationPanel::times_request(const NetworkModel*& base) 
     if (timed_ > 0) {
         from = relay(timed_);
         if (!from) return r;
-        for (const auto& z : from->distance_zones) if (z.enabled && z.trips) r.elements.push_back({from->id, z.id});
-        for (const auto& e : from->oc_elements) if (e.enabled && e.trips) r.elements.push_back({from->id, e.id});
+        for (const auto& z : from->distance_zones) if (from->uses(z) && z.trips) r.elements.push_back({from->id, z.id});
+        for (const auto& e : from->oc_elements) if (from->uses(e) && e.trips) r.elements.push_back({from->id, e.id});
         if (from->pilot_scheme.scheme_type != protection::PilotSchemeType::StepDistanceAndOC || !from->diff_elements.empty()) r.elements.push_back({from->id, {}});
     } else {
         for (const auto& rg : study_->relay_groups) if (rg.in_service) r.elements.push_back({rg.id, {}});
     }
-    if (line == 0 && from && !from->is_transformer) line = from->branch_id;
+    if (line == 0 && from && from->branch.kind == Kind::Line) line = from->branch.id;
     r.path = study::path_to(net(), from, line);
     return r;
 }
@@ -912,7 +913,7 @@ void CoordinationPanel::update_times() {
         }
         if (!least) continue;
         const RelayGroup* rg = relay(wanted.elements[e].relay_id);
-        const bool on_path = !rg->is_transformer && std::any_of(wanted.path.begin(), wanted.path.end(), [rg](const auto& l) { return l.line_id == rg->branch_id; });
+        const bool on_path = std::any_of(wanted.path.begin(), wanted.path.end(), [rg](const auto& l) { return rg->branch == Ref{Kind::Line, l.line_id}; });
         found.push_back({e, on_path, *least});
     }
     std::size_t left_out = 0;
@@ -1091,4 +1092,4 @@ void CoordinationPanel::save_picture() {
     if (!saved) QMessageBox::warning(this, tr("Save Chart"), tr("The file could not be written. Is it open in another program?"));
 }
 
-} // namespace vale::app
+} // namespace vail::app

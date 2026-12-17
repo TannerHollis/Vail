@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 270" width="660" font-family="Segoe UI, sans-serif">
+<text x="14" y="122.85" font-size="11" fill="#5f6368" text-anchor="middle" transform="rotate(-90 14 119)">Voltage at bus 3, per unit</text>
+<rect x="70" y="14" width="560" height="210" fill="#fff" stroke="#dadce0"/>
+<path d="M126 14 L126 224" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="126" y="238.5" font-size="10" fill="#5f6368" text-anchor="middle">1</text>
+<path d="M238 14 L238 224" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="238" y="238.5" font-size="10" fill="#5f6368" text-anchor="middle">2</text>
+<path d="M350 14 L350 224" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="350" y="238.5" font-size="10" fill="#5f6368" text-anchor="middle">3</text>
+<path d="M462 14 L462 224" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="462" y="238.5" font-size="10" fill="#5f6368" text-anchor="middle">4</text>
+<path d="M574 14 L574 224" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="574" y="238.5" font-size="10" fill="#5f6368" text-anchor="middle">5</text>
+<path d="M70 201.89 L630 201.89" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="64" y="205.39" font-size="10" fill="#5f6368" text-anchor="end">0.99</text>
+<path d="M70 146.63 L630 146.63" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="64" y="150.13" font-size="10" fill="#5f6368" text-anchor="end">0.995</text>
+<path d="M70 91.37 L630 91.37" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="64" y="94.87" font-size="10" fill="#5f6368" text-anchor="end">1</text>
+<path d="M70 36.11 L630 36.11" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="64" y="39.61" font-size="10" fill="#5f6368" text-anchor="end">1.005</text>
+<text x="350" y="255.85" font-size="11" fill="#5f6368" text-anchor="middle">Round of the tap loop</text>
+<rect x="70.0" y="36.105263157894875" width="560.0" height="110.5263157894731" fill="#188038" fill-opacity="0.12"/>
+<text x="81.2" y="56.53" font-size="11" fill="#188038" text-anchor="start" font-weight="600">inside the deadband</text>
+<path d="M126 196.04 L238 182.88 L350 169.73 L462 156.47 L574 143.32" fill="none" stroke="#1a73e8" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="126" cy="196.04" r="4.5" fill="#1a73e8"/>
+<text x="126" y="214.54" font-size="10" fill="#5f6368" text-anchor="middle">tap 1.00000</text>
+<circle cx="238" cy="182.88" r="4.5" fill="#1a73e8"/>
+<text x="238" y="201.38" font-size="10" fill="#5f6368" text-anchor="middle">tap 0.99375</text>
+<circle cx="350" cy="169.73" r="4.5" fill="#1a73e8"/>
+<text x="350" y="188.23" font-size="10" fill="#5f6368" text-anchor="middle">tap 0.98750</text>
+<circle cx="462" cy="156.47" r="4.5" fill="#1a73e8"/>
+<text x="462" y="174.97" font-size="10" fill="#5f6368" text-anchor="middle">tap 0.98125</text>
+<circle cx="574" cy="143.32" r="4.5" fill="#1a73e8"/>
+<text x="574" y="161.82" font-size="10" fill="#5f6368" text-anchor="middle">tap 0.97500</text>
+</svg>

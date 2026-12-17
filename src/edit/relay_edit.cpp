@@ -1,13 +1,13 @@
-#include <vale/edit/relay_edit.hpp>
+#include <vail/edit/relay_edit.hpp>
 
-#include <vale/protection/coordination.hpp>
+#include <vail/protection/coordination.hpp>
 
 #include <algorithm>
 #include <cctype>
 #include <map>
 #include <set>
 
-namespace vale::edit {
+namespace vail::edit {
 
 using namespace protection;
 
@@ -51,12 +51,12 @@ bool waits_for(const std::map<std::string, std::string>& conditions, std::string
 
 } // namespace
 
-std::optional<RelayGroup> blank_relay(const NetworkModel& net, int branch_id, bool is_transformer, bool at_from) {
+std::optional<RelayGroup> blank_relay(const NetworkModel& net, Ref branch, End end) {
     RelayGroup rg;
-    rg.branch_id = branch_id;
-    rg.is_transformer = is_transformer;
-    rg.at_from_terminal = at_from;
-    if (!terminal_of(net, rg)) return std::nullopt;
+    rg.branch = branch;
+    rg.end = end;
+    const auto possible = ends_of(net, branch);
+    if (std::find(possible.begin(), possible.end(), end) == possible.end()) return std::nullopt;
     return rg;
 }
 
@@ -73,6 +73,7 @@ OvercurrentElement blank_overcurrent(const NetworkModel& net, const RelayGroup& 
     e.transformers = blank_transformers(net, relay);
     e.pickup_sec_amps = 0.0;
     e.time_dial = 1.0;
+    if (is_neutral(relay.end)) e.quantity = OCQuantity::NeutralResidual3I0; // all there is in a neutral
     return e;
 }
 
@@ -81,7 +82,7 @@ DistanceZone blank_zone(const NetworkModel& net, const RelayGroup& relay) {
     z.transformers = blank_transformers(net, relay);
     z.zone_number = static_cast<int>(relay.distance_zones.size()) + 1;
     z.reach_ohms = 0.0;
-    if (const auto* line = relay.is_transformer ? nullptr : find_id(net.lines(), relay.branch_id)) {
+    if (const auto* line = relay.branch.kind != Kind::Line ? nullptr : find_id(net.lines(), relay.branch.id)) {
         const Complex z1{line->r1_pu, line->x1_pu};
         if (z1 != Complex{}) {
             z.line_angle_deg = angle_deg(z1);
@@ -117,7 +118,7 @@ std::vector<std::string> possible_enablers(const RelayGroup& relay, const std::s
     const auto conditions = conditions_of(relay);
     std::vector<std::string> out;
     each_enabled(relay, [&](const auto& e) {
-        if (!waits_for(conditions, e.id, element)) out.push_back(e.id);
+        if (relay.device_of(e.id) == relay.device_of(element) && !waits_for(conditions, e.id, element)) out.push_back(e.id);
     });
     return out;
 }
@@ -158,6 +159,36 @@ void remove_element(RelayGroup& relay, const std::string& name) {
     });
 }
 
+std::string free_device_name(const RelayGroup& relay) {
+    const auto taken = [&relay](const std::string& name) {
+        return std::any_of(relay.devices.begin(), relay.devices.end(), [&name](const auto& d) { return d.id == name; });
+    };
+    for (char c = 'A'; c <= 'Z'; ++c) if (!taken({c})) return {c};
+    int n = 1;
+    while (taken("R" + std::to_string(n))) ++n;
+    return "R" + std::to_string(n);
+}
+
+std::optional<std::string> device_name_problem(const std::string& name) {
+    if (name.empty()) return "A relay needs a name.";
+    if (std::all_of(name.begin(), name.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; })) return std::nullopt;
+    return "The name of a relay can have letters, digits and underscores, because the names of its elements start with it.";
+}
+
+std::vector<std::string> elements_in(const RelayGroup& relay, const std::string& device) {
+    std::vector<std::string> out;
+    each_element_name(relay, [&](const std::string& name) {
+        const auto* d = relay.device_of(name);
+        if (d && d->id == device) out.push_back(name);
+    });
+    return out;
+}
+
+void remove_device(RelayGroup& relay, const std::string& device) {
+    for (const auto& name : elements_in(relay, device)) remove_element(relay, name);
+    std::erase_if(relay.devices, [&device](const auto& d) { return d.id == device; });
+}
+
 void remove_relay(std::vector<RelayGroup>& relays, int id) {
     std::erase_if(relays, [id](const RelayGroup& rg) { return rg.id == id; });
     for (auto& rg : relays) {
@@ -168,10 +199,13 @@ void remove_relay(std::vector<RelayGroup>& relays, int id) {
     }
 }
 
-void set_transformers(RelayGroup& relay, const InstrumentTransformers& transformers) {
-    for (auto& e : relay.oc_elements) e.transformers = transformers;
-    for (auto& z : relay.distance_zones) z.transformers = transformers;
-    for (auto& d : relay.diff_elements) d.transformers = transformers;
+void set_transformers(RelayGroup& relay, const InstrumentTransformers& transformers, const std::string& like) {
+    const auto set = [&](auto& all) {
+        for (auto& e : all) if (like.empty() || relay.device_of(e.id) == relay.device_of(like)) e.transformers = transformers;
+    };
+    set(relay.oc_elements);
+    set(relay.distance_zones);
+    set(relay.diff_elements);
 }
 
 bool convert_zone_ohms(DistanceZone& zone, bool primary) {
@@ -190,7 +224,7 @@ bool share_load_blocking(RelayGroup& relay, const std::string& zone_id) {
     if (from == relay.distance_zones.end()) return false;
     std::vector<DistanceZone> all = relay.distance_zones;
     for (DistanceZone& z : all) {
-        if (z.id == zone_id) continue;
+        if (z.id == zone_id || relay.device_of(z.id) != relay.device_of(zone_id)) continue;
         DistanceZone same = *from;
         if (z.in_primary_ohms != from->in_primary_ohms || (!z.in_primary_ohms && z.transformers.z_ohms_pri_to_sec_factor() != from->transformers.z_ohms_pri_to_sec_factor())) {
             // By way of primary ohms, which are the same for all.
@@ -211,11 +245,21 @@ bool share_load_blocking(RelayGroup& relay, const std::string& zone_id) {
 }
 
 std::optional<std::string> relay_problem(const NetworkModel& net, const std::vector<RelayGroup>& relays, const RelayGroup& relay) {
-    if (!terminal_of(net, relay)) return "The line or transformer of this relay is not in the study.";
+    if (!terminal_of(net, relay)) return "What this relay is connected to is not in the study, or has no such end.";
+    if (is_neutral(relay.end)) {
+        if (windings_on(net, relay.branch, relay.end).empty()) return "This winding has no grounded neutral of its own for a relay to be in.";
+        const bool others = std::any_of(relay.oc_elements.begin(), relay.oc_elements.end(), [](const auto& e) { return e.quantity != OCQuantity::NeutralResidual3I0; });
+        if (others || !relay.distance_zones.empty() || !relay.diff_elements.empty()) return "A relay in a neutral only sees ground current, so it can only have overcurrent elements that measure 3I0.";
+    }
 
     std::set<std::string> names;
     std::optional<std::string> found;
     const auto problem = [&found](std::string text) { if (!found) found = std::move(text); };
+    std::set<std::string> devices;
+    for (const auto& d : relay.devices) {
+        if (const auto wrong = device_name_problem(d.id)) problem(*wrong);
+        else if (!devices.insert(d.id).second) problem("There is already a relay called \"" + d.id + "\" at this breaker.");
+    }
     each_element_name(relay, [&](const std::string& name) {
         if (name.empty()) problem("An element of a relay needs a name.");
         else if (!names.insert(name).second) problem("This relay already has an element called \"" + name + "\".");
@@ -226,6 +270,7 @@ std::optional<std::string> relay_problem(const NetworkModel& net, const std::vec
         const std::string what = "\"" + e.id + "\"";
         if (e.enabled_by == e.id) problem(what + " cannot enable itself.");
         else if (!conditions.contains(e.enabled_by)) problem(what + " is enabled by \"" + e.enabled_by + "\", which is not a zone or overcurrent element of this relay.");
+        else if (relay.device_of(e.enabled_by) != relay.device_of(e.id)) problem(what + " is enabled by \"" + e.enabled_by + "\", which is in another relay.");
         else if (waits_for(conditions, e.enabled_by, e.id)) problem(what + " and \"" + e.enabled_by + "\" would wait for each other.");
     });
     const auto other_end = [&](int id, const char* key) {
@@ -288,4 +333,4 @@ std::optional<std::string> relay_problem(const NetworkModel& net, const std::vec
     return found;
 }
 
-} // namespace vale::edit
+} // namespace vail::edit

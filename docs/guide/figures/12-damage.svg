@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 330" width="660" font-family="Segoe UI, sans-serif">
+<rect x="62" y="14" width="560" height="262" fill="#fff" stroke="#dadce0"/>
+<path d="M62 14 L62 276" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="62" y="290.5" font-size="10" fill="#5f6368" text-anchor="middle">300</text>
+<path d="M124.12 14 L124.12 276" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="124.12" y="290.5" font-size="10" fill="#5f6368" text-anchor="middle">500</text>
+<path d="M208.41 14 L208.41 276" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="208.41" y="290.5" font-size="10" fill="#5f6368" text-anchor="middle">1000</text>
+<path d="M292.69 14 L292.69 276" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="292.69" y="290.5" font-size="10" fill="#5f6368" text-anchor="middle">2000</text>
+<path d="M404.12 14 L404.12 276" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="404.12" y="290.5" font-size="10" fill="#5f6368" text-anchor="middle">5000</text>
+<path d="M488.41 14 L488.41 276" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="488.41" y="290.5" font-size="10" fill="#5f6368" text-anchor="middle">10000</text>
+<path d="M622 14 L622 276" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="622" y="290.5" font-size="10" fill="#5f6368" text-anchor="middle">30000</text>
+<path d="M62 276 L622 276" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="56" y="279.5" font-size="10" fill="#5f6368" text-anchor="end">0.01</text>
+<path d="M62 226.58 L622 226.58" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="56" y="230.08" font-size="10" fill="#5f6368" text-anchor="end">0.1</text>
+<path d="M62 177.15 L622 177.15" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="56" y="180.65" font-size="10" fill="#5f6368" text-anchor="end">1</text>
+<path d="M62 127.73 L622 127.73" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="56" y="131.23" font-size="10" fill="#5f6368" text-anchor="end">10</text>
+<path d="M62 78.3 L622 78.3" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="56" y="81.8" font-size="10" fill="#5f6368" text-anchor="end">100</text>
+<path d="M62 28.88 L622 28.88" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="56" y="32.38" font-size="10" fill="#5f6368" text-anchor="end">1000</text>
+<text x="342" y="307.85" font-size="11" fill="#5f6368" text-anchor="middle">amperes at 138 kV</text>
+<text x="26" y="148.85" font-size="11" fill="#5f6368" text-anchor="middle" transform="rotate(-90 26 145)">seconds</text>
+<path d="M187.81 57.81 L193.74 72.68 L199.68 82.06 L205.61 89.09 L211.54 94.82 L217.48 99.71 L223.41 104.03 L229.34 107.93 L235.27 111.5 L241.21 114.82 L247.14 117.93 L253.07 120.87 L259.01 123.66 L264.94 126.32 L270.87 128.88 L276.81 131.34 L282.74 133.71 L288.67 136 L294.6 138.22 L300.54 140.36 L306.47 142.45 L312.4 144.46 L318.34 146.42 L324.27 148.32 L330.2 150.16 L336.14 151.95 L342.07 153.67 L348 155.34 L353.93 156.96 L359.87 158.51 L365.8 160.01 L371.73 161.46 L377.67 162.84 L383.6 164.17 L389.53 165.44 L395.47 166.65 L401.4 167.8 L407.33 168.9 L413.26 169.95 L419.2 170.93 L425.13 171.86 L431.06 172.74 L437 173.57 L442.93 174.34 L448.86 175.07 L454.8 175.75 L460.73 176.39 L466.66 176.98 L472.59 177.53 L478.53 178.04 L484.46 178.51 L490.39 178.94 L496.33 179.35 L502.26 179.72 L508.19 180.06 L514.13 180.38 L520.06 180.67 L525.99 180.94 L531.92 181.18 L537.86 181.41 L543.79 181.61 L549.72 181.8 L555.66 181.97 L561.59 182.13 L567.52 182.27 L573.46 182.4 L579.39 182.52 L585.32 182.63 L591.26 182.73 L597.19 182.82 L603.12 182.9 L609.05 182.97 L614.99 183.04" fill="none" stroke="#1a73e8" stroke-width="2" stroke-linejoin="round"/>
+<path d="M394.15 127.73 L622 208.17" fill="none" stroke="#202124" stroke-width="2.4" stroke-linejoin="round"/>
+<path d="M186.73 16.26 L223.32 44.8 L223.32 132.52 L307.6 162.27" fill="none" stroke="#d93025" stroke-width="2.4" stroke-linejoin="round"/>
+<circle cx="510.58" cy="168.83" r="4" fill="#202124"/>
+<text x="520.58" y="164.68" font-size="11" fill="#202124" text-anchor="start">12 000 A, 1.47 s</text>
+<text x="390.14" y="119.75" font-size="11.5" fill="#202124" text-anchor="start" font-weight="600">336.4 kcmil aluminum</text>
+<text x="213.27" y="133.29" font-size="11.5" fill="#d93025" text-anchor="end" font-weight="600">GSU_T1</text>
+<text x="213.27" y="148.12" font-size="11" fill="#d93025" text-anchor="end">100 MVA self-cooled</text>
+<text x="426.29" y="202.24" font-size="11.5" fill="#1a73e8" text-anchor="middle" font-weight="600">RG1 67P</text>
+</svg>

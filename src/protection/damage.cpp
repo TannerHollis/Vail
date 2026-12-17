@@ -1,4 +1,4 @@
-#include <vale/protection/damage.hpp>
+#include <vail/protection/damage.hpp>
 
 #include <algorithm>
 #include <array>
@@ -6,7 +6,7 @@
 #include <exception>
 #include <numbers>
 
-namespace vale::protection {
+namespace vail::protection {
 
 namespace {
 
@@ -85,7 +85,7 @@ std::optional<Real> through_fault_amps(const NetworkModel& net, int transformer_
     for (const int bus : {x->bus_primary, x->bus_secondary}) {
         try {
             const auto fault = shortcircuit::ShortCircuitSolver::simulate_fault(net, shortcircuit::FaultSpec::bus_fault(bus, shortcircuit::FaultType::LLLG));
-            if (fault.success) most = std::max(most, branch_fault_amps(net, fault, transformer_id, true).value_or(0.0));
+            if (fault.success) most = std::max(most, branch_fault_amps(net, fault, {Kind::Transformer2W, transformer_id}).value_or(0.0));
         } catch (const std::exception&) {
             // Data is missing elsewhere in the study, which Model Check reports.
         }
@@ -93,17 +93,18 @@ std::optional<Real> through_fault_amps(const NetworkModel& net, int transformer_
     return most > 0.0 && std::isfinite(most) ? std::optional(most) : std::nullopt;
 }
 
-std::optional<DamageCurve> damage_curve(const NetworkModel& net, int branch_id, bool is_transformer, bool with_system) {
+std::optional<DamageCurve> damage_curve(const NetworkModel& net, Ref branch, bool with_system) {
+    if (branch.kind != Kind::Line && branch.kind != Kind::Transformer2W) return std::nullopt; // no rating is stored
     DamageCurve out;
-    if (is_transformer) {
-        const auto* x = find_id(net.transformers_2w(), branch_id);
+    if (branch.kind == Kind::Transformer2W) {
+        const auto* x = find_id(net.transformers_2w(), branch.id);
         const Bus* bus = x ? find_id(net.buses(), x->bus_primary) : nullptr;
         if (!bus || !(bus->base_kv > 0.0)) return std::nullopt;
         const Real impedance = std::abs(Complex{x->r1_pu, x->x1_pu}) * x->self_cooled_mva / net.base_mva();
         const Real rated = x->self_cooled_mva * 1000.0 / (std::numbers::sqrt3 * bus->base_kv);
         std::optional<Real> largest;
         if (with_system && x->self_cooled_mva > kSystemCountsMva) {
-            if (const auto amps = through_fault_amps(net, branch_id)) largest = *amps / rated;
+            if (const auto amps = through_fault_amps(net, branch.id)) largest = *amps / rated;
         }
         out.points = transformer_damage(x->self_cooled_mva, impedance, x->frequent_faults, largest);
         out.base_kv = bus->base_kv;
@@ -113,7 +114,7 @@ std::optional<DamageCurve> damage_curve(const NetworkModel& net, int branch_id, 
             out.ground_shift = 1.0 / std::numbers::sqrt3;
         }
     } else {
-        const auto* line = find_id(net.lines(), branch_id);
+        const auto* line = find_id(net.lines(), branch.id);
         const Bus* bus = line ? find_id(net.buses(), line->bus_from) : nullptr;
         if (!bus) return std::nullopt;
         out.points = conductor_damage(line->conductor_metal, line->conductor_kcmil, line->conductors_per_phase, line->conductor_start_c, line->conductor_limit_c);
@@ -133,19 +134,20 @@ std::optional<Real> damage_time_sec(const DamageCurve& curve, Real amps) {
     return p.back().seconds * ratio * ratio;
 }
 
-std::optional<Real> branch_fault_amps(const NetworkModel& net, const shortcircuit::FaultResult& fault, int branch_id, bool is_transformer) {
+std::optional<Real> branch_fault_amps(const NetworkModel& net, const shortcircuit::FaultResult& fault, Ref branch) {
+    if (branch.kind != Kind::Line && branch.kind != Kind::Transformer2W) return std::nullopt;
     const int bus_id = [&] {
-        if (is_transformer) {
-            const auto* x = find_id(net.transformers_2w(), branch_id);
+        if (branch.kind == Kind::Transformer2W) {
+            const auto* x = find_id(net.transformers_2w(), branch.id);
             return x ? x->bus_primary : 0;
         }
-        const auto* line = find_id(net.lines(), branch_id);
+        const auto* line = find_id(net.lines(), branch.id);
         return line ? line->bus_from : 0;
     }();
     const Bus* bus = find_id(net.buses(), bus_id);
     if (!bus || !(bus->base_kv > 0.0)) return std::nullopt;
     for (const auto& b : fault.branch_contributions) {
-        if (b.branch_id != branch_id || b.is_transformer != is_transformer) continue;
+        if (b.branch_id != branch.id || b.is_transformer != (branch.kind == Kind::Transformer2W)) continue;
         const auto ends = shortcircuit::branch_end_currents(fault, b);
         Real most = 0.0;
         for (const auto& end : {ends.from, ends.to}) {
@@ -158,4 +160,4 @@ std::optional<Real> branch_fault_amps(const NetworkModel& net, const shortcircui
     return std::nullopt;
 }
 
-} // namespace vale::protection
+} // namespace vail::protection

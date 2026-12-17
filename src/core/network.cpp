@@ -1,10 +1,10 @@
-#include <vale/core/network.hpp>
+#include <vail/core/network.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
-namespace vale {
+namespace vail {
 
 int NetworkModel::add_substation(Substation sub) {
     if (sub.id == 0) {
@@ -111,6 +111,15 @@ int NetworkModel::add_shunt(Shunt shunt) {
     return shunts_.back().id;
 }
 
+int NetworkModel::add_grounding_bank(GroundingBank bank) {
+    if (bank.id == 0) {
+        for (const auto& b : grounding_banks_) bank.id = std::max(bank.id, b.id);
+        ++bank.id;
+    }
+    grounding_banks_.push_back(std::move(bank));
+    return grounding_banks_.back().id;
+}
+
 bool NetworkModel::remove_bus(int bus_id) {
     auto it = std::remove_if(buses_.begin(), buses_.end(),
                              [bus_id](const Bus& b) { return b.id == bus_id; });
@@ -162,6 +171,8 @@ bool NetworkModel::remove_bus(int bus_id) {
                        [bus_id](const Shunt& s) { return s.bus_id == bus_id; }),
         shunts_.end());
 
+    std::erase_if(grounding_banks_, [bus_id](const GroundingBank& g) { return g.bus_id == bus_id; });
+
     return true;
 }
 
@@ -210,6 +221,7 @@ bool NetworkModel::renumber_bus(int old_id, int new_id) {
     for (auto& i : ibrs_) fix(i.bus_id);
     for (auto& l : loads_) fix(l.bus_id);
     for (auto& sh : shunts_) fix(sh.bus_id);
+    for (auto& g : grounding_banks_) fix(g.bus_id);
     return true;
 }
 
@@ -285,8 +297,66 @@ Real NetworkModel::winding_shift_deg(WindingConnection connection) noexcept {
     return 0.0;
 }
 
-Real NetworkModel::xfmr2w_shift_deg(const Transformer2W& xfmr) noexcept {
-    if (std::abs(xfmr.phase_shift_deg) >= 1e-6) return xfmr.phase_shift_deg;
+namespace {
+
+/// Put an impedance between ground and a neutral that several windings share. `y` is the stamp with the neutral solidly
+/// grounded. `share` is what 1 pu of current at each terminal comes to in the neutral, on the base of the winding that
+/// zn is given on: the ratio of their base voltages, or 0 for a winding that is not on this neutral.
+///
+/// Every winding on the neutral is lifted by the same volts e = 3 zn share'i, so i = y (v - share e), solved for i.
+template <std::size_t N>
+void lift_neutral(std::array<std::array<Complex, N>, N>& y, const std::array<Real, N>& share, Complex zn) {
+    if (zn == Complex{}) return;
+    std::array<Complex, N> column{}, row{}; // y share, and share' y
+    Complex both{};
+    for (std::size_t i = 0; i < N; ++i) {
+        for (std::size_t j = 0; j < N; ++j) {
+            column[i] += y[i][j] * share[j];
+            row[j] += share[i] * y[i][j];
+            both += share[i] * y[i][j] * share[j];
+        }
+    }
+    const Complex factor = 3.0 * zn / (1.0 + 3.0 * zn * both);
+    for (std::size_t i = 0; i < N; ++i) {
+        for (std::size_t j = 0; j < N; ++j) y[i][j] -= factor * column[i] * row[j];
+    }
+}
+
+/// The neutral that autotransformer windings share, for lift_neutral. No share at all without two such windings.
+template <std::size_t N>
+struct SharedNeutral {
+    std::array<Real, N> share{};
+    Complex zn{};
+    [[nodiscard]] bool any() const { return std::any_of(share.begin(), share.end(), [](Real s) { return s != 0.0; }); }
+};
+
+template <std::size_t N>
+SharedNeutral<N> shared_neutral(const NetworkModel& net, const std::array<WindingConnection, N>& conn, const std::array<int, N>& bus, const std::array<Complex, N>& zg) {
+    SharedNeutral<N> out;
+    if (std::count(conn.begin(), conn.end(), WindingConnection::Auto) < 2) return out;
+    std::array<Real, N> kv{};
+    std::size_t given = N; // the winding whose base zn is on
+    for (std::size_t i = 0; i < N; ++i) {
+        if (conn[i] != WindingConnection::Auto) continue;
+        const auto at = net.bus_index(bus[i]);
+        kv[i] = at ? net.buses()[*at].base_kv : 0.0;
+        if (!(kv[i] > 0.0)) return {};
+        if (given == N || (out.zn == Complex{} && zg[i] != Complex{})) {
+            given = i;
+            out.zn = zg[i];
+        }
+    }
+    for (std::size_t i = 0; i < N; ++i) {
+        if (kv[i] > 0.0) out.share[i] = kv[given] / kv[i];
+    }
+    return out;
+}
+
+} // namespace
+
+Real NetworkModel::xfmr2w_shift_deg(const Transformer2W& xfmr) noexcept { return connection_shift_deg(xfmr) + xfmr.phase_shift_deg; }
+
+Real NetworkModel::connection_shift_deg(const Transformer2W& xfmr) noexcept {
     const auto is_delta = [](WindingConnection c) {
         return c == WindingConnection::DeltaLagging || c == WindingConnection::DeltaLeading;
     };
@@ -297,16 +367,19 @@ Real NetworkModel::xfmr2w_shift_deg(const Transformer2W& xfmr) noexcept {
 std::array<std::array<Complex, 3>, 3> NetworkModel::compute_xfmr3w_nodal_stamp(
     const Transformer3W& xfmr,
     int seq,
-    bool include_phase_shift) noexcept {
+    bool include_phase_shift) const noexcept {
     std::array<std::array<Complex, 3>, 3> y{};
     if (!xfmr.in_service) return y;
 
     const std::array<WindingConnection, 3> conn{xfmr.conn_primary, xfmr.conn_secondary, xfmr.conn_tertiary};
     const std::array<Real, 3> taps{xfmr.tap_primary_pu, xfmr.tap_secondary_pu, xfmr.tap_tertiary_pu};
-    const std::array<Complex, 3> z = seq == 0
-        ? std::array<Complex, 3>{xfmr.z0_p_pu + 3.0 * xfmr.zg_primary_pu, xfmr.z0_s_pu + 3.0 * xfmr.zg_secondary_pu,
-                                 xfmr.z0_t_pu + 3.0 * xfmr.zg_tertiary_pu}
-        : std::array<Complex, 3>{xfmr.z1_p_pu, xfmr.z1_s_pu, xfmr.z1_t_pu};
+    const std::array<Complex, 3> zg{xfmr.zg_primary_pu, xfmr.zg_secondary_pu, xfmr.zg_tertiary_pu};
+    const auto shared = shared_neutral<3>(*this, conn, {xfmr.bus_primary, xfmr.bus_secondary, xfmr.bus_tertiary}, zg);
+    std::array<Complex, 3> z = seq == 0 ? std::array<Complex, 3>{xfmr.z0_p_pu, xfmr.z0_s_pu, xfmr.z0_t_pu}
+                                        : std::array<Complex, 3>{xfmr.z1_p_pu, xfmr.z1_s_pu, xfmr.z1_t_pu};
+    for (std::size_t i = 0; i < 3; ++i) {
+        if (seq == 0 && shared.share[i] == 0.0) z[i] += 3.0 * zg[i];
+    }
 
     // Each winding is one leg of a star. In zero sequence a grounded wye joins its bus to the star point, a delta
     // ties the star point to ground, and an ungrounded wye is open.
@@ -332,6 +405,7 @@ std::array<std::array<Complex, 3>, 3> NetworkModel::compute_xfmr3w_nodal_stamp(
             y[i][j] = inner / (std::conj(ratio[i]) * ratio[j]);
         }
     }
+    if (seq == 0) lift_neutral(y, shared.share, shared.zn);
     return y;
 }
 
@@ -342,7 +416,7 @@ void NetworkModel::compute_xfmr2w_nodal_stamp(
     Complex& y_pp,
     Complex& y_ps,
     Complex& y_sp,
-    Complex& y_ss) noexcept {
+    Complex& y_ss) const noexcept {
     y_pp = {0.0, 0.0};
     y_ps = {0.0, 0.0};
     y_sp = {0.0, 0.0};
@@ -383,8 +457,11 @@ void NetworkModel::compute_xfmr2w_nodal_stamp(
     if (std::abs(z0_leak) < 1e-12) z0_leak = {xfmr.r1_pu, xfmr.x1_pu};
     if (std::abs(z0_leak) < 1e-12) z0_leak = {0.0, 1e-6};
 
-    const Complex z0_p_gnd{3.0 * xfmr.rg_primary_pu, 3.0 * xfmr.xg_primary_pu};
-    const Complex z0_s_gnd{3.0 * xfmr.rg_secondary_pu, 3.0 * xfmr.xg_secondary_pu};
+    const Complex zg_p{xfmr.rg_primary_pu, xfmr.xg_primary_pu};
+    const Complex zg_s{xfmr.rg_secondary_pu, xfmr.xg_secondary_pu};
+    const auto shared = shared_neutral<2>(*this, {xfmr.conn_primary, xfmr.conn_secondary}, {xfmr.bus_primary, xfmr.bus_secondary}, {zg_p, zg_s});
+    const Complex z0_p_gnd = shared.any() ? Complex{} : 3.0 * zg_p;
+    const Complex z0_s_gnd = shared.any() ? Complex{} : 3.0 * zg_s;
 
     const bool p_gnd = (xfmr.conn_primary == WindingConnection::WyeGrounded ||
                         xfmr.conn_primary == WindingConnection::Auto);
@@ -426,6 +503,12 @@ void NetworkModel::compute_xfmr2w_nodal_stamp(
             y_ps = -y_series / (tp * ts);
             y_sp = -y_series / (tp * ts);
         }
+        std::array<std::array<Complex, 2>, 2> y{{{y_pp, y_ps}, {y_sp, y_ss}}};
+        lift_neutral(y, shared.share, shared.zn);
+        y_pp = y[0][0];
+        y_ps = y[0][1];
+        y_sp = y[1][0];
+        y_ss = y[1][1];
         return;
     }
 
@@ -451,4 +534,4 @@ void NetworkModel::compute_xfmr2w_nodal_stamp(
     // Otherwise (e.g., Yg-Y without delta, Y-Y, D-D): open circuit in zero-sequence
 }
 
-} // namespace vale
+} // namespace vail

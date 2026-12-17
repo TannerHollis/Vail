@@ -1,16 +1,16 @@
 cmake_minimum_required(VERSION 3.20)
-project(Vale VERSION 0.1.0 LANGUAGES CXX)
+project(Vail VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-option(VALE_BUILD_TESTS "Build Vale C++ unit and benchmark tests" ON)
-option(VALE_BUILD_CLI "Build Vale command-line interface" ON)
-option(VALE_BUILD_APP "Build the Vale desktop application" ON)
-option(VALE_BUILD_PYTHON "Build the vale Python module" ON)
-option(VALE_ENABLE_GPU "Enable cross-platform dynamic GPU (OpenCL/CUDA) compute backend" ON)
+option(VAIL_BUILD_TESTS "Build Vail C++ unit and benchmark tests" ON)
+option(VAIL_BUILD_CLI "Build Vail command-line interface" ON)
+option(VAIL_BUILD_APP "Build the Vail desktop application" ON)
+option(VAIL_BUILD_PYTHON "Build the vail Python module" ON)
+option(VAIL_ENABLE_GPU "Enable cross-platform dynamic GPU (OpenCL/CUDA) compute backend" ON)
 
 # Platform-portable compiler flags (Windows MSVC/Clang, macOS AppleClang, Linux GCC/Clang)
 if(MSVC)
@@ -26,7 +26,7 @@ endif()
 find_package(Threads REQUIRED)
 
 # Core C++20 Library Sources
-set(VALE_CORE_SOURCES
+set(VAIL_CORE_SOURCES
     src/core/network.cpp
     src/compute/sparse_solver.cpp
     src/compute/gpu_backend.cpp
@@ -53,53 +53,53 @@ set(VALE_CORE_SOURCES
     src/study/trip_times.cpp
 )
 
-add_library(vale_core STATIC ${VALE_CORE_SOURCES})
-set_target_properties(vale_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_include_directories(vale_core PUBLIC
+add_library(vail_core STATIC ${VAIL_CORE_SOURCES})
+set_target_properties(vail_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(vail_core PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
 )
-target_link_libraries(vale_core PUBLIC Threads::Threads)
+target_link_libraries(vail_core PUBLIC Threads::Threads)
 
-if(VALE_ENABLE_GPU)
-    target_compile_definitions(vale_core PUBLIC VALE_ENABLE_GPU=1)
+if(VAIL_ENABLE_GPU)
+    target_compile_definitions(vail_core PUBLIC VAIL_ENABLE_GPU=1)
 endif()
 
 # Dynamic library loading on Linux/macOS (dlopen)
 if(UNIX AND NOT APPLE)
-    target_link_libraries(vale_core PUBLIC ${CMAKE_DL_LIBS})
+    target_link_libraries(vail_core PUBLIC ${CMAKE_DL_LIBS})
 elseif(APPLE)
-    target_link_libraries(vale_core PUBLIC ${CMAKE_DL_LIBS})
+    target_link_libraries(vail_core PUBLIC ${CMAKE_DL_LIBS})
 endif()
 
-# C ABI Shared Library for Python SDK (pyvale + olxapi) and external FFI
-add_library(vale_c_api SHARED src/c_api/vale_c_api.cpp)
-target_link_libraries(vale_c_api PRIVATE vale_core)
+# C ABI Shared Library for Python SDK (pyvail + olxapi) and external FFI
+add_library(vail_c_api SHARED src/c_api/vail_c_api.cpp)
+target_link_libraries(vail_c_api PRIVATE vail_core)
 
-# Python module (python/vale). Built against the stable ABI, so one file serves Python 3.10 and every later version.
-if(VALE_BUILD_PYTHON)
+# Python module (python/vail). Built against the stable ABI, so one file serves Python 3.10 and every later version.
+if(VAIL_BUILD_PYTHON)
     find_package(Python3 3.10 COMPONENTS Interpreter Development.SABIModule QUIET)
     if(Python3_Development.SABIModule_FOUND)
-        Python3_add_library(vale_python MODULE USE_SABI 3.10 src/python/core_module.cpp)
-        target_link_libraries(vale_python PRIVATE vale_core)
-        target_include_directories(vale_python PRIVATE src)
-        set_target_properties(vale_python PROPERTIES
+        Python3_add_library(vail_python MODULE USE_SABI 3.10 src/python/core_module.cpp)
+        target_link_libraries(vail_python PRIVATE vail_core)
+        target_include_directories(vail_python PRIVATE src)
+        set_target_properties(vail_python PROPERTIES
             OUTPUT_NAME _core
-            LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>/python/vale"
+            LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>/python/vail"
         )
         # Keep a complete, importable package next to the programs.
-        file(GLOB VALE_PYTHON_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/python/vale/*.py" "${CMAKE_CURRENT_SOURCE_DIR}/python/vale/py.typed")
+        file(GLOB VAIL_PYTHON_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/python/vail/*.py" "${CMAKE_CURRENT_SOURCE_DIR}/python/vail/py.typed")
         # What completion in the script editor needs.
-        file(GLOB VALE_PYTHON_LIBRARIES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/python/*")
+        file(GLOB VAIL_PYTHON_LIBRARIES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/python/*")
         add_custom_command(
             OUTPUT "${CMAKE_BINARY_DIR}/$<CONFIG>/python/_libraries/unpacked"
             COMMAND "${CMAKE_COMMAND}" "-DFROM=${CMAKE_CURRENT_SOURCE_DIR}/third_party/python"
                     "-DTO=${CMAKE_BINARY_DIR}/$<CONFIG>/python/_libraries" -P "${CMAKE_CURRENT_SOURCE_DIR}/third_party/python/unpack.cmake"
-            DEPENDS ${VALE_PYTHON_LIBRARIES}
+            DEPENDS ${VAIL_PYTHON_LIBRARIES}
         )
-        add_custom_target(vale_python_package ALL
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${VALE_PYTHON_SOURCES} "$<TARGET_FILE_DIR:vale_python>"
-            DEPENDS vale_python "${CMAKE_BINARY_DIR}/$<CONFIG>/python/_libraries/unpacked"
+        add_custom_target(vail_python_package ALL
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${VAIL_PYTHON_SOURCES} "$<TARGET_FILE_DIR:vail_python>"
+            DEPENDS vail_python "${CMAKE_BINARY_DIR}/$<CONFIG>/python/_libraries/unpacked"
         )
     else()
         message(WARNING "Python 3.10 or later not found (or CMake is older than 3.26); skipping the Python module")
@@ -107,13 +107,13 @@ if(VALE_BUILD_PYTHON)
 endif()
 
 # Command-line interface
-if(VALE_BUILD_CLI)
-    add_executable(vale_cli src/cli/main.cpp)
-    target_link_libraries(vale_cli PRIVATE vale_core)
+if(VAIL_BUILD_CLI)
+    add_executable(vail_cli src/cli/main.cpp)
+    target_link_libraries(vail_cli PRIVATE vail_core)
 endif()
 
 # Desktop application (needs Qt 6; pass -DCMAKE_PREFIX_PATH=/path/to/Qt6 if it is not found)
-if(VALE_BUILD_APP)
+if(VAIL_BUILD_APP)
     if(WIN32 AND EXISTS "C:/Qt/6.9.0/msvc2022_64")
         list(APPEND CMAKE_PREFIX_PATH "C:/Qt/6.9.0/msvc2022_64")
     elseif(APPLE AND EXISTS "/opt/homebrew/opt/qt")
@@ -121,7 +121,7 @@ if(VALE_BUILD_APP)
     endif()
     find_package(Qt6 COMPONENTS Core Gui Widgets Svg Test QUIET)
     if(Qt6_FOUND)
-        add_library(vale_app STATIC
+        add_library(vail_app STATIC
             src/app/breaker_dialog.cpp src/app/breaker_dialog.hpp
             src/app/case_dialogs.cpp src/app/case_dialogs.hpp
             src/app/cases.cpp src/app/cases.hpp
@@ -151,17 +151,17 @@ if(VALE_BUILD_APP)
             src/app/pair_cases.cpp src/app/pair_cases.hpp src/app/pair_dialog.cpp src/app/pair_dialog.hpp
             src/app/main_window_pairs.cpp src/app/case_tools.hpp src/app/study_window.hpp src/app/study_window.cpp
             src/app/theme.cpp src/app/theme.hpp
-            src/app/resources/vale.qrc
+            src/app/resources/vail.qrc
         )
-        set_target_properties(vale_app PROPERTIES AUTOMOC ON AUTORCC ON)
-        target_link_libraries(vale_app PUBLIC vale_core Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg)
+        set_target_properties(vail_app PROPERTIES AUTOMOC ON AUTORCC ON)
+        target_link_libraries(vail_app PUBLIC vail_core Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg)
 
-        add_executable(vale_studio WIN32 src/app/main.cpp)
+        add_executable(vail_studio WIN32 src/app/main.cpp)
         if(WIN32)
             enable_language(RC)
-            target_sources(vale_studio PRIVATE src/app/vale.rc) # program icon
+            target_sources(vail_studio PRIVATE src/app/vail.rc) # program icon
         endif()
-        target_link_libraries(vale_studio PRIVATE vale_app)
+        target_link_libraries(vail_studio PRIVATE vail_app)
 
         if(WIN32)
             # Put the Qt runtime beside the program so it starts without Qt on PATH.
@@ -169,9 +169,9 @@ if(VALE_BUILD_APP)
             get_filename_component(_qt_bin_dir "${_qmake_executable}" DIRECTORY)
             find_program(WINDEPLOYQT_EXECUTABLE windeployqt HINTS "${_qt_bin_dir}")
             if(WINDEPLOYQT_EXECUTABLE)
-                add_custom_command(TARGET vale_studio POST_BUILD
-                    COMMAND "${WINDEPLOYQT_EXECUTABLE}" --no-translations --no-system-d3d-compiler --no-opengl-sw "$<TARGET_FILE:vale_studio>"
-                    COMMENT "Copying the Qt runtime next to vale_studio"
+                add_custom_command(TARGET vail_studio POST_BUILD
+                    COMMAND "${WINDEPLOYQT_EXECUTABLE}" --no-translations --no-system-d3d-compiler --no-opengl-sw "$<TARGET_FILE:vail_studio>"
+                    COMMENT "Copying the Qt runtime next to vail_studio"
                 )
             endif()
         endif()
@@ -181,9 +181,9 @@ if(VALE_BUILD_APP)
 endif()
 
 # Test Suite
-if(VALE_BUILD_TESTS)
+if(VAIL_BUILD_TESTS)
     enable_testing()
-    add_executable(vale_tests
+    add_executable(vail_tests
         tests/test_main.cpp
         tests/test_powerflow.cpp
         tests/test_shortcircuit.cpp
@@ -195,25 +195,26 @@ if(VALE_BUILD_TESTS)
         tests/test_cases.cpp
         tests/test_studies.cpp
         tests/test_pairs.cpp
+        tests/test_transformers.cpp
     )
-    target_link_libraries(vale_tests PRIVATE vale_core vale_c_api)
-    add_test(NAME vale_unit_tests COMMAND vale_tests)
+    target_link_libraries(vail_tests PRIVATE vail_core vail_c_api)
+    add_test(NAME vail_unit_tests COMMAND vail_tests)
 
-    if(TARGET vale_python)
-        add_test(NAME vale_python_tests COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/python/tests/test_vale.py")
-        set_tests_properties(vale_python_tests PROPERTIES
-            ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:vale_python>/..;PYTHONUTF8=1")
+    if(TARGET vail_python)
+        add_test(NAME vail_python_tests COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/python/tests/test_vail.py")
+        set_tests_properties(vail_python_tests PROPERTIES
+            ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:vail_python>/..;PYTHONUTF8=1")
     endif()
 
-    if(TARGET vale_app)
-        add_executable(vale_app_tests tests/test_app.cpp)
-        set_target_properties(vale_app_tests PROPERTIES AUTOMOC ON)
-        target_link_libraries(vale_app_tests PRIVATE vale_app Qt6::Test)
-        add_test(NAME vale_app_tests COMMAND vale_app_tests)
+    if(TARGET vail_app)
+        add_executable(vail_app_tests tests/test_app.cpp)
+        set_target_properties(vail_app_tests PROPERTIES AUTOMOC ON)
+        target_link_libraries(vail_app_tests PRIVATE vail_app Qt6::Test)
+        add_test(NAME vail_app_tests COMMAND vail_app_tests)
         get_target_property(_qt_core_location Qt6::Core LOCATION)
         get_filename_component(_qt_runtime_dir "${_qt_core_location}" DIRECTORY)
-        set_tests_properties(vale_app_tests PROPERTIES
-            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=${_qt_runtime_dir}/../plugins;VALE_PYTHON=${Python3_EXECUTABLE}"
+        set_tests_properties(vail_app_tests PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=${_qt_runtime_dir}/../plugins;VAIL_PYTHON=${Python3_EXECUTABLE}"
             ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_runtime_dir}"
         )
     endif()

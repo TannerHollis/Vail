@@ -3,7 +3,7 @@
 #include "form_kit.hpp"
 #include "panels.hpp"
 
-#include <vale/protection/coordination.hpp>
+#include <vail/protection/coordination.hpp>
 
 #include <QAction>
 #include <QCheckBox>
@@ -23,7 +23,7 @@
 
 #include <algorithm>
 
-namespace vale::app {
+namespace vail::app {
 
 using study::kPairFaults;
 using study::PairKey;
@@ -635,14 +635,14 @@ void PairCasesPanel::add_coverage(QTreeWidgetItem* parent, int relay_id) {
         }
         item->setExpanded(opened_.contains({key, check}));
     }
-    if (seen && !rg->is_transformer && study_->cases.coordination.check_load) add_load(top, *seen);
+    if (seen && rg->branch.kind == Kind::Line && study_->cases.coordination.check_load) add_load(top, *seen);
     top->setExpanded(opened_.contains({key, std::nullopt}));
 }
 
 void PairCasesPanel::add_load(QTreeWidgetItem* parent, const study::CoverageOutcome& seen) {
     const PairKey key = alone(seen.relay_id);
     const auto* rg = find_id(study_->relay_groups, seen.relay_id);
-    const auto* line = find_id(study_->network.lines(), rg->branch_id);
+    const auto* line = find_id(study_->network.lines(), rg->branch.id);
     if (!line || !seen.problem.empty()) return;
     const study::ElementPair check{{}, kLoad};
     std::optional<Verdict> worst;
@@ -1002,4 +1002,4 @@ void PairCasesPanel::show_progress(int done, int total) {
     progress_->setToolTip(tr("%1 of %2 outages").arg(QLocale().toString(done), QLocale().toString(total)));
 }
 
-} // namespace vale::app
+} // namespace vail::app

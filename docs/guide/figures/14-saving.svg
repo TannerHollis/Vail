@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 190" width="660" font-family="Segoe UI, sans-serif">
+<rect x="15" y="30" width="140" height="62" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="85" y="58.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">study in memory</text>
+<text x="85" y="72.83" font-size="10.3" fill="#5f6368" text-anchor="middle">complete text is made first</text>
+<rect x="215" y="30" width="150" height="62" rx="6" fill="#fef3e0" stroke="#e37400" stroke-width="1.3"/>
+<text x="290" y="58.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">temporary file</text>
+<text x="290" y="72.83" font-size="10.3" fill="#5f6368" text-anchor="middle">north.json.tmp</text>
+<rect x="435" y="30" width="140" height="62" rx="6" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/>
+<text x="505" y="58.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">north.json</text>
+<text x="505" y="72.83" font-size="10.3" fill="#5f6368" text-anchor="middle">the study you open</text>
+<path d="M155 61 L210 61" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M215 61 L207.7 64.26 L207.7 57.74 Z" fill="#1a73e8"/>
+<text x="185" y="54.67" font-size="10.5" fill="#5f6368" text-anchor="middle">write</text>
+<path d="M365 61 L430 61" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M435 61 L427.7 64.26 L427.7 57.74 Z" fill="#188038"/>
+<text x="400" y="54.67" font-size="10.5" fill="#5f6368" text-anchor="middle">rename</text>
+<path d="M290 92 L290 123" fill="none" stroke="#d93025" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M290 128 L286.74 120.7 L293.26 120.7 Z" fill="#d93025"/>
+<text x="290" y="149.85" font-size="11" fill="#d93025" text-anchor="middle">disk full, or no access:</text>
+<text x="290" y="165.85" font-size="11" fill="#d93025" text-anchor="middle">delete it, and report</text>
+<text x="505" y="131.85" font-size="11" fill="#5f6368" text-anchor="middle">The earlier version stays whole</text>
+<text x="505" y="147.85" font-size="11" fill="#5f6368" text-anchor="middle">until the rename.</text>
+</svg>

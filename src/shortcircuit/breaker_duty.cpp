@@ -1,9 +1,9 @@
-#include <vale/shortcircuit/breaker_duty.hpp>
+#include <vail/shortcircuit/breaker_duty.hpp>
 
 #include <algorithm>
 #include <cmath>
 
-namespace vale::shortcircuit {
+namespace vail::shortcircuit {
 
 std::vector<BreakerDutyResult> BreakerDutyAnalyzer::evaluate_breaker_duty(
     const NetworkModel& net,
@@ -126,4 +126,4 @@ ArcFlashStudyResult BreakerDutyAnalyzer::evaluate_arc_flash_ieee1584(
     return res;
 }
 
-} // namespace vale::shortcircuit
+} // namespace vail::shortcircuit

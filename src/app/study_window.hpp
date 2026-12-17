@@ -2,7 +2,7 @@
 
 #include <QMainWindow>
 
-namespace vale::app {
+namespace vail::app {
 
 /// A window of its own for one type of study, next to the main window. It has no parent: Windows would otherwise keep it
 /// above the main window and leave it out of the taskbar. The main window makes and deletes it.
@@ -30,4 +30,4 @@ private:
     QByteArray first_layout_;
 };
 
-} // namespace vale::app
+} // namespace vail::app

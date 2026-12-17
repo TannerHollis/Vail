@@ -4,7 +4,7 @@
 
 #include <utility>
 
-namespace vale::app {
+namespace vail::app {
 
 namespace {
 
@@ -17,6 +17,7 @@ QString icon_of(Kind kind) {
         case Kind::Generator: return "generator";
         case Kind::Inverter: return "inverter";
         case Kind::Load: return "load";
+        case Kind::GroundingBank: return "grounding";
         default: return "shunt";
     }
 }
@@ -137,4 +138,4 @@ void EquipmentSketch::paintEvent(QPaintEvent*) {
     text(QRectF(x0 + 8.0, y + 24.0, x1 - x0 - 16.0, line), Qt::AlignHCenter, contents_.note, false, theme.muted);
 }
 
-} // namespace vale::app
+} // namespace vail::app

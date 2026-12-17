@@ -27,7 +27,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace vale::app {
+namespace vail::app {
 
 namespace {
 
@@ -193,7 +193,7 @@ void ScriptsPanel::update_tab(ScriptTab* tab) {
 
 ScriptTab* ScriptsPanel::new_script() {
     auto* tab = new ScriptTab(tr("Untitled %1").arg(++untitled_));
-    tab->editor()->setPlainText(tr("import vale\n\nstudy = vale.study  # the study open in the window\n"));
+    tab->editor()->setPlainText(tr("import vail\n\nstudy = vail.study  # the study open in the window\n"));
     tab->editor()->moveCursor(QTextCursor::End);
     tab->editor()->document()->setModified(false);
     add(tab);
@@ -507,4 +507,4 @@ bool OutputPanel::eventFilter(QObject* watched, QEvent* event) {
     return QWidget::eventFilter(watched, event);
 }
 
-} // namespace vale::app
+} // namespace vail::app

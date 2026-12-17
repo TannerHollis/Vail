@@ -3,7 +3,7 @@
 #include "cases.hpp"
 #include "form_kit.hpp"
 
-#include <vale/protection/coordination.hpp>
+#include <vail/protection/coordination.hpp>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -16,7 +16,7 @@
 
 #include <algorithm>
 
-namespace vale::app {
+namespace vail::app {
 
 using study::ElementPair;
 using study::PairKind;
@@ -52,7 +52,7 @@ PairDialog::PairDialog(const Study& study, study::PairSettings& draft, bool is_n
 
     auto* automatic = new QPushButton(tr("Back to Automatic"));
     automatic->setAutoDefault(false);
-    automatic->setToolTip(tr("Tick what Vale would"));
+    automatic->setToolTip(tr("Tick what Vail would"));
     auto* head = new QHBoxLayout;
     head->addWidget(titled(tr("Trip matrix")));
     head->addStretch();
@@ -108,7 +108,7 @@ void PairDialog::follow_relays() {
     margin_->setEnabled(!blocking);
     sees_->setVisible(!blocking);
     rule_->setText(blocking ? tr("Each ticked element of the backup must not see a fault that no ticked element of the primary sees.")
-                            : tr("Each tick is a check of its own: the backup's element has to wait for the primary's. Vale ticks the usual ones. Tick any other two, such as a zone and an overcurrent, to compare their times."));
+                            : tr("Each tick is a check of its own: the backup's element has to wait for the primary's. Vail ticks the usual ones. Tick any other two, such as a zone and an overcurrent, to compare their times."));
     build_matrix(study::matrix_of(study_, described()));
     problem_->clear();
 }
@@ -209,4 +209,4 @@ void PairDialog::accept() {
     QDialog::accept();
 }
 
-} // namespace vale::app
+} // namespace vail::app

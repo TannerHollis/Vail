@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 330" width="680" font-family="Segoe UI, sans-serif">
+<rect x="8" y="8" width="448" height="312" rx="9" fill="none" stroke="#5f6368" stroke-width="1.1" stroke-dasharray="5 4"/>
+<text x="19" y="25.68" font-size="10.5" fill="#5f6368" text-anchor="start" font-weight="600">Vail process</text>
+<rect x="474" y="8" width="198" height="312" rx="9" fill="none" stroke="#5f6368" stroke-width="1.1" stroke-dasharray="5 4"/>
+<text x="485" y="25.68" font-size="10.5" fill="#5f6368" text-anchor="start" font-weight="600">Python processes</text>
+<rect x="24" y="38" width="180" height="180" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="114" y="90.66" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">UI thread</text>
+<text x="114" y="105.07" font-size="10.3" fill="#5f6368" text-anchor="middle">event loop, all widgets,</text>
+<text x="114" y="118.98" font-size="10.3" fill="#5f6368" text-anchor="middle">Document, drawing</text>
+<text x="114" y="132.88" font-size="10.3" fill="#5f6368" text-anchor="middle"></text>
+<text x="114" y="146.78" font-size="10.3" fill="#5f6368" text-anchor="middle">one fault, one power flow,</text>
+<text x="114" y="160.69" font-size="10.3" fill="#5f6368" text-anchor="middle">Fault Levels at All Buses,</text>
+<text x="114" y="174.59" font-size="10.3" fill="#5f6368" text-anchor="middle">the Times page</text>
+<rect x="286" y="38" width="156" height="68" rx="6" fill="#f3e8fd" stroke="#7627bb" stroke-width="1.3"/>
+<text x="364" y="62.47" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">StudyRunner thread</text>
+<text x="364" y="76.88" font-size="10.3" fill="#5f6368" text-anchor="middle">all studies and checks,</text>
+<text x="364" y="90.79" font-size="10.3" fill="#5f6368" text-anchor="middle">150 ms after a change</text>
+<rect x="286" y="134" width="156" height="68" rx="6" fill="#f3e8fd" stroke="#7627bb" stroke-width="1.3"/>
+<text x="364" y="158.47" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">SearchRunner thread</text>
+<text x="364" y="172.88" font-size="10.3" fill="#5f6368" text-anchor="middle">Find Worst Cases,</text>
+<text x="364" y="186.78" font-size="10.3" fill="#5f6368" text-anchor="middle">can be stopped</text>
+<path d="M204 58 L281 58" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M286 58 L278.7 61.26 L278.7 54.74 Z" fill="#5f6368"/>
+<text x="245" y="51.5" font-size="10" fill="#5f6368" text-anchor="middle">Study</text>
+<path d="M286 90 L209 90" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M204 90 L211.3 86.74 L211.3 93.26 Z" fill="#188038"/>
+<text x="245" y="104.5" font-size="10" fill="#188038" text-anchor="middle">done()</text>
+<path d="M204 154 L281 154" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M286 154 L278.7 157.26 L278.7 150.74 Z" fill="#5f6368"/>
+<text x="245" y="147.5" font-size="10" fill="#5f6368" text-anchor="middle">Study</text>
+<path d="M286 186 L209 186" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M204 186 L211.3 182.74 L211.3 189.26 Z" fill="#188038"/>
+<text x="245" y="200.5" font-size="10" fill="#188038" text-anchor="middle">done()</text>
+<rect x="24" y="244" width="418" height="60" rx="6" fill="#e0f2f1" stroke="#00796b" stroke-width="1.3"/>
+<text x="233" y="271.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Worker threads, one per processor core</text>
+<text x="233" y="285.83" font-size="10.3" fill="#5f6368" text-anchor="middle">used by both runners inside the calculations</text>
+<path d="M364 202 L364 239" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M364 244 L360.74 236.7 L367.26 236.7 Z" fill="#5f6368"/>
+<path d="M442 72 L449 72 L449 223 L410 223 L410 239" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M410 244 L406.74 236.7 L413.26 236.7 Z" fill="#5f6368"/>
+<rect x="488" y="60" width="170" height="74" rx="6" fill="#fef3e0" stroke="#e37400" stroke-width="1.3"/>
+<text x="573" y="87.47" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">ScriptHost&#x27;s Python</text>
+<text x="573" y="101.88" font-size="10.3" fill="#5f6368" text-anchor="middle">runs your script,</text>
+<text x="573" y="115.79" font-size="10.3" fill="#5f6368" text-anchor="middle">talks JSON over a pipe</text>
+<rect x="488" y="170" width="170" height="74" rx="6" fill="#fef3e0" stroke="#e37400" stroke-width="1.3"/>
+<text x="573" y="197.47" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">AssistHost&#x27;s Python</text>
+<text x="573" y="211.88" font-size="10.3" fill="#5f6368" text-anchor="middle">completion and checks,</text>
+<text x="573" y="225.78" font-size="10.3" fill="#5f6368" text-anchor="middle">talks JSON over a pipe</text>
+</svg>

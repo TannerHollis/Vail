@@ -1,0 +1,37 @@
+from kit import AMBER, BLUE, GREEN, SOFT, Figure
+
+f = Figure(660, 250)
+for x, w, color, kv, amps, ohms in ((20, 170, GREEN, "13.8 kV", "4,183.7 A", "1.9044 Ω"), (245, 170, BLUE, "138 kV", "418.37 A", "190.44 Ω"),
+                                    (470, 170, AMBER, "230 kV", "251.02 A", "529.00 Ω")):
+    f.box(x, 118, w, 118, f"Zone at {kv}", f"V_{{base}} = {kv}\nI_{{base}} = {amps}\nZ_{{base}} = {ohms}", color)
+f.line((50, 50), (199, 50), color=GREEN)
+f.source(37, 50)
+f.bus(120, 50, 50)
+f.transformer(217.5, 50, "GSU_T1")
+f.line((236, 50), (424, 50), color=BLUE)
+f.bus(270, 50, 50)
+f.impedance((270, 50), (390, 50), "LINE_2_3_CKT1", BLUE)
+f.bus(390, 50, 50)
+f.transformer(442.5, 50, "AUTO_T2")
+f.line((461, 50), (610, 50), color=AMBER)
+f.source(623, 50)
+f.bus(545, 50, 50)
+for x in (217.5, 442.5):
+    f.line((x, 70), (x, 236), color=SOFT, width=1, dash="4 4")
+f.save("04-zones")
+
+f = Figure(660, 190)
+f.text(155, 14, "In ohms, the value depends on the side", 12, bold=True)
+f.impedance((30, 60), (140, 60), "26.45 Ω")
+f.transformer(172, 60)
+f.line((140, 60), (154, 60)); f.line((190, 60), (280, 60))
+f.text(60, 92, "seen from 230 kV", 10.5, SOFT)
+f.line((30, 140), (120, 140))
+f.transformer(138, 140); f.line((156, 140), (170, 140))
+f.impedance((170, 140), (280, 140), "9.522 Ω")
+f.text(250, 172, "seen from 138 kV", 10.5, SOFT)
+f.arrow((320, 100), (375, 100))
+f.text(510, 14, "In per unit, there is one value and no transformer", 12, bold=True)
+f.impedance((410, 100), (610, 100), "j0.05", BLUE)
+f.bus(410, 100, 56, "SUBB_230"); f.bus(610, 100, 56, "SUBB_138")
+f.save("04-referring")

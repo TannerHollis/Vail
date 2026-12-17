@@ -6,7 +6,7 @@
 #include <string>
 
 /// Small helpers for the parts of MainWindow that edit lists of cases.
-namespace vale::app {
+namespace vail::app {
 
 template <class List>
 auto* find_case(List& all, int id) {
@@ -34,4 +34,4 @@ std::string free_name(const List& all, const std::string& wanted) {
 /// Solve one case of a pair, and keep the result as the one to compare later ones with.
 void accept_pair_case(Study& edited, int case_id);
 
-} // namespace vale::app
+} // namespace vail::app

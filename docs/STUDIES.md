@@ -1,5 +1,7 @@
 # Studies and contingencies
 
+For a complete explanation with examples, see the [guide](guide/README.md).
+
 A file holds one **base model**: the network and its relays. A **study** is a set of conditions to look at on top of
 that model. It never holds a copy of it.
 
@@ -38,7 +40,11 @@ snapped beside the main window, and they open where they were closed. View > Pan
 | One value | MW, Mvar or voltage of a generator or inverter, MW or Mvar of a load, Mvar of a shunt, a tap of a transformer |
 
 A single value replaces the one in the base model and is not scaled. A tap set this way stays where it is: that
-transformer's automatic tap changer is off in the contingency.
+transformer's automatic tap changer is off in the contingency. A grounding bank can be taken out, and has no values to change.
+
+A phase-shifting transformer keeps the angle that was entered. The **extra phase shift adds to the shift of the windings**, so a
+delta-wye transformer with nothing entered still turns 30 degrees in a fault study. A file that entered those 30 degrees as the extra shift
+counts them twice, and has to be corrected.
 
 ## Numbers that are compared
 
@@ -51,12 +57,12 @@ purpose is what later changes are compared with. Contingencies from "Add One Con
 
 ## Where it is
 
-- `include/vale/study/cases.hpp`: what is stored. Contingencies are a flat list that names its studies.
+- `include/vail/study/cases.hpp`: what is stored. Contingencies are a flat list that names its studies.
 - `src/study/run.cpp`: applying conditions and solving.
 - `src/study/results.cpp`: the numbers, and comparing them with the accepted ones. The window and scripts both use it.
 - `src/app/cases.*`: the study list. `src/app/case_dialogs.*`: its dialogs. `src/app/main_window_cases.cpp`: opening
   and changing them. `src/app/study_results.*`: the results table, calculated in the background.
   `src/app/study_window.*`: the windows.
-- `python/vale/_base.py`: `CaseStudyBase` and `ContingencyBase`, for scripts.
+- `python/vail/_base.py`: `CaseStudyBase` and `ContingencyBase`, for scripts.
 
 Single cases, outside any study, still work as before.

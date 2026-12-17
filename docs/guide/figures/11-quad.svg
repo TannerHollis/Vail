@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 670 330" width="670" font-family="Segoe UI, sans-serif">
+<rect x="60" y="16" width="270" height="270" fill="#fff" stroke="#dadce0"/>
+<path d="M60 16 L60 286" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="60" y="300.5" font-size="10" fill="#5f6368" text-anchor="middle">-10</text>
+<path d="M105 16 L105 286" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="105" y="300.5" font-size="10" fill="#5f6368" text-anchor="middle">-5</text>
+<path d="M150 16 L150 286" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="150" y="300.5" font-size="10" fill="#5f6368" text-anchor="middle">0</text>
+<path d="M195 16 L195 286" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="195" y="300.5" font-size="10" fill="#5f6368" text-anchor="middle">5</text>
+<path d="M240 16 L240 286" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="240" y="300.5" font-size="10" fill="#5f6368" text-anchor="middle">10</text>
+<path d="M285 16 L285 286" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="285" y="300.5" font-size="10" fill="#5f6368" text-anchor="middle">15</text>
+<path d="M330 16 L330 286" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="330" y="300.5" font-size="10" fill="#5f6368" text-anchor="middle">20</text>
+<path d="M60 259 L330 259" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="262.5" font-size="10" fill="#5f6368" text-anchor="end">-5</text>
+<path d="M60 214 L330 214" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="217.5" font-size="10" fill="#5f6368" text-anchor="end">0</text>
+<path d="M60 169 L330 169" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="172.5" font-size="10" fill="#5f6368" text-anchor="end">5</text>
+<path d="M60 124 L330 124" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="127.5" font-size="10" fill="#5f6368" text-anchor="end">10</text>
+<path d="M60 79 L330 79" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="82.5" font-size="10" fill="#5f6368" text-anchor="end">15</text>
+<path d="M60 34 L330 34" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="37.5" font-size="10" fill="#5f6368" text-anchor="end">20</text>
+<text x="195" y="317.85" font-size="11" fill="#5f6368" text-anchor="middle">R, primary Ω</text>
+<path d="M60 214 L330 214" fill="none" stroke="#5f6368" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M150 286 L150 16" fill="none" stroke="#5f6368" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="156" y="29.85" font-size="11" fill="#5f6368" text-anchor="start">X</text>
+<path d="M150.0 214.0 L276.0 214.0 L276.0 114.1 L96.0 98.4 L96.0 205.9 Z" fill="#1a73e8" fill-opacity="0.1" stroke="#1a73e8" stroke-width="2" stroke-linejoin="round"/>
+<path d="M150 214 L170.57 76.88" fill="none" stroke="#202124" stroke-width="3.5" stroke-linejoin="round"/>
+<path d="M172.5 105.1 L186 86.2" fill="none" stroke="#5f6368" stroke-width="1" stroke-linejoin="round"/>
+<circle cx="186" cy="86.2" r="9" fill="#fff" fill-opacity="1" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="186" y="90.05" font-size="11" fill="#1a73e8" text-anchor="middle" font-weight="600">1</text>
+<path d="M276 160 L294 160" fill="none" stroke="#5f6368" stroke-width="1" stroke-linejoin="round"/>
+<circle cx="294" cy="160" r="9" fill="#fff" fill-opacity="1" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="294" y="163.85" font-size="11" fill="#1a73e8" text-anchor="middle" font-weight="600">2</text>
+<path d="M96 151 L78 151" fill="none" stroke="#5f6368" stroke-width="1" stroke-linejoin="round"/>
+<circle cx="78" cy="151" r="9" fill="#fff" fill-opacity="1" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="78" y="154.85" font-size="11" fill="#1a73e8" text-anchor="middle" font-weight="600">3</text>
+<path d="M123 209.95 L109.5 241" fill="none" stroke="#5f6368" stroke-width="1" stroke-linejoin="round"/>
+<circle cx="109.5" cy="241" r="9" fill="#fff" fill-opacity="1" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="109.5" y="244.85" font-size="11" fill="#1a73e8" text-anchor="middle" font-weight="600">4</text>
+<path d="M231 214 L244.5 245.5" fill="none" stroke="#5f6368" stroke-width="1" stroke-linejoin="round"/>
+<circle cx="244.5" cy="245.5" r="9" fill="#fff" fill-opacity="1" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="244.5" y="249.35" font-size="11" fill="#1a73e8" text-anchor="middle" font-weight="600">5</text>
+<circle cx="372" cy="40" r="10" fill="#fff" fill-opacity="1" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="372" y="43.85" font-size="11" fill="#1a73e8" text-anchor="middle" font-weight="600">1</text>
+<text x="392" y="38.2" font-size="12" fill="#202124" text-anchor="start" font-weight="600">Top: Reach and Tilt of the top</text>
+<text x="392" y="54.67" font-size="10.5" fill="#5f6368" text-anchor="start">X ≤ reach + R tan(tilt). The reach is on the X axis.</text>
+<circle cx="372" cy="102" r="10" fill="#fff" fill-opacity="1" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="372" y="105.85" font-size="11" fill="#1a73e8" text-anchor="middle" font-weight="600">2</text>
+<text x="392" y="100.2" font-size="12" fill="#202124" text-anchor="start" font-weight="600">R, right</text>
+<text x="392" y="116.67" font-size="10.5" fill="#5f6368" text-anchor="start">R ≤ right. The line is vertical.</text>
+<circle cx="372" cy="164" r="10" fill="#fff" fill-opacity="1" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="372" y="167.85" font-size="11" fill="#1a73e8" text-anchor="middle" font-weight="600">3</text>
+<text x="392" y="162.2" font-size="12" fill="#202124" text-anchor="start" font-weight="600">R, left</text>
+<text x="392" y="178.68" font-size="10.5" fill="#5f6368" text-anchor="start">R ≥ −left. The line is vertical.</text>
+<circle cx="372" cy="226" r="10" fill="#fff" fill-opacity="1" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="372" y="229.85" font-size="11" fill="#1a73e8" text-anchor="middle" font-weight="600">4</text>
+<text x="392" y="224.2" font-size="12" fill="#202124" text-anchor="start" font-weight="600">Directional line</text>
+<text x="392" y="240.68" font-size="10.5" fill="#5f6368" text-anchor="start">At a right angle to the Angle of the zone.</text>
+<circle cx="372" cy="288" r="10" fill="#fff" fill-opacity="1" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="372" y="291.85" font-size="11" fill="#1a73e8" text-anchor="middle" font-weight="600">5</text>
+<text x="392" y="286.2" font-size="12" fill="#202124" text-anchor="start" font-weight="600">Bottom</text>
+<text x="392" y="302.68" font-size="10.5" fill="#5f6368" text-anchor="start">X ≥ −Reach behind, which is 0 here.</text>
+</svg>

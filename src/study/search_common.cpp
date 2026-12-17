@@ -1,20 +1,26 @@
 #include "search_common.hpp"
 
-#include <vale/io/model_io.hpp>
-#include <vale/protection/pairs.hpp>
-#include <vale/study/pairs.hpp>
-#include <vale/study/run.hpp>
+#include <vail/io/model_io.hpp>
+#include <vail/protection/pairs.hpp>
+#include <vail/study/pairs.hpp>
+#include <vail/study/run.hpp>
 
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
 
-namespace vale::study {
+namespace vail::study {
 
 using protection::RelayGroup;
 using shortcircuit::FaultType;
 
-Ref branch_of(const RelayGroup& rg) { return {rg.is_transformer ? Kind::Transformer2W : Kind::Line, rg.branch_id}; }
+Ref branch_of(const RelayGroup& rg) { return rg.branch; }
+
+std::set<int> buses_of(const protection::Terminal& at) {
+    std::set<int> out(at.looks_at.begin(), at.looks_at.end());
+    out.insert(at.bus);
+    return out;
+}
 
 bool same_outage(std::vector<Ref> a, std::vector<Ref> b) {
     std::sort(a.begin(), a.end());
@@ -103,13 +109,22 @@ std::string network_text(const NetworkModel& net) {
     plain(n.ibrs_mut());
     plain(n.loads_mut());
     plain(n.shunts_mut());
+    plain(n.grounding_banks_mut());
     return io::JsonModelIO::to_json_string(n, {}, {});
 }
 
 std::string relays_text(const edit::Study& study, const std::vector<int>& ids) {
     auto relays = protection::with_remotes(study.relay_groups, ids);
-    for (auto& rg : relays) rg.name.clear();
+    for (auto& rg : relays) {
+        rg.name.clear();
+        for (auto& d : rg.devices) { // what is only for the records changes no result
+            protection::RelayDevice plain;
+            plain.id = d.id;
+            plain.in_service = d.in_service;
+            d = std::move(plain);
+        }
+    }
     return io::JsonModelIO::to_json_string(NetworkModel(study.network.base_mva(), 60.0), relays, {});
 }
 
-} // namespace vale::study
+} // namespace vail::study

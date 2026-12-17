@@ -25,7 +25,7 @@
 
 #include <algorithm>
 
-namespace vale::app {
+namespace vail::app {
 
 namespace {
 
@@ -156,7 +156,7 @@ bool AssistHost::start() {
     connect(process_, &QProcess::errorOccurred, this, [lost](QProcess::ProcessError e) {
         if (e == QProcess::FailedToStart) lost();
     });
-    process_->start(python, {"-X", "utf8", "-c", "import sys; sys.path[0] = sys.argv.pop(1); from vale._assist import main; main()",
+    process_->start(python, {"-X", "utf8", "-c", "import sys; sys.path[0] = sys.argv.pop(1); from vail._assist import main; main()",
                              QDir::toNativeSeparators(package.path()), QDir::toNativeSeparators(libraries), QDir::toNativeSeparators(cache)});
     return true;
 }
@@ -176,7 +176,7 @@ void AssistHost::ask(const QString& what, QJsonObject request, Done done) {
 }
 
 void AssistHost::warm_up() {
-    const QString code = "import vale\nvale.study.";
+    const QString code = "import vail\nvail.study.";
     ask("complete", {{"code", code}, {"line", 2}, {"column", 11}, {"path", QJsonValue()}}, {});
 }
 
@@ -610,4 +610,4 @@ bool ScriptAssist::eventFilter(QObject* watched, QEvent* event) {
     return QObject::eventFilter(watched, event);
 }
 
-} // namespace vale::app
+} // namespace vail::app

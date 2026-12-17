@@ -12,14 +12,14 @@
 
 class QGraphicsPathItem;
 
-namespace vale::app {
+namespace vail::app {
 
 /// The one-line diagram: shows the document, and turns mouse actions into document changes.
 class OneLineScene : public QGraphicsScene {
     Q_OBJECT
 
 public:
-    enum class Tool { Select, Bus, Line, Transformer2W, Transformer3W, Generator, Inverter, Load, Shunt, Fault };
+    enum class Tool { Select, Bus, Line, Transformer2W, Transformer3W, Generator, Inverter, Load, Shunt, GroundingBank, Fault };
     Q_ENUM(Tool)
 
     /// Lets the user edit one piece of equipment inside a draft study. Returns false if they cancel.
@@ -40,13 +40,18 @@ public:
     void delete_selected();
     void copy_selected() const;
     void paste();
-    void rotate_selected();
+    /// Turn what is about to be placed, or otherwise what is selected: a bus by 90 degrees, and what hangs from a bus to its
+    /// other side.
+    void rotate();
+    [[nodiscard]] bool can_rotate() const;
     void remove_bends();
 
     /// Show which equipment is out in a contingency, or the base model with null.
     void set_contingency(const study::Case* contingency);
     /// Power flow and fault results replace each other. A result for a single case shows what is out in that case.
     void set_results(std::optional<powerflow::PowerFlowResult> results, const study::Case* conditions = nullptr);
+    /// Whether the case on screen, rather than the base model, decides if this is in service.
+    [[nodiscard]] bool switched_by_case(Ref ref) const { return ctx_.outages.contains(ref) || ctx_.restored.contains(ref); }
     void set_fault(std::optional<shortcircuit::FaultResult> fault, const study::Case* conditions = nullptr);
     [[nodiscard]] const powerflow::PowerFlowResult* results() const { return ctx_.results; }
     [[nodiscard]] const shortcircuit::FaultResult* fault() const { return ctx_.fault; }
@@ -76,10 +81,10 @@ public:
     [[nodiscard]] bool grid_visible() const { return grid_visible_; }
 
 signals:
-    void tool_changed(vale::app::OneLineScene::Tool tool);
+    void tool_changed(vail::app::OneLineScene::Tool tool);
     void hint(const QString& text);
     /// The fault tool was used on a bus, or on a line at a percentage from its first bus.
-    void fault_requested(vale::edit::Ref at, double percent);
+    void fault_requested(vail::edit::Ref at, double percent);
     /// A relay's mark was clicked, or double-clicked to open it.
     void relay_chosen(int relay_id, bool open);
     void picked_changed();
@@ -134,6 +139,7 @@ private:
     void finish_branch(const Bus& to, QPointF pos);
     void update_preview(QPointF pos);
     void cancel_placement();
+    void rotate_selected();
     void show_tool_hint();
 
     /// Add equipment to a draft, let the user fill it in, and commit it if they accept.
@@ -164,6 +170,8 @@ private:
     Real start_offset_{0.0};
     std::vector<DiagramPoint> drawn_bends_;
     QPointF press_pos_;
+    QPointF pointer_;    // where the preview is
+    bool turned_{false}; // what is placed next is rotated
 
     bool grid_visible_{true};
 };
@@ -194,4 +202,4 @@ private:
     QPoint pan_from_;
 };
 
-} // namespace vale::app
+} // namespace vail::app

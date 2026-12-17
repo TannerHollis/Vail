@@ -6,13 +6,19 @@
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
-    QApplication::setOrganizationName("Vale");
-    QApplication::setApplicationName("Vale");
+    QApplication::setOrganizationName("Vail");
+    QApplication::setApplicationName("Vail");
 
-    vale::app::ThemeManager::instance().apply(QSettings().value("theme").toString());
-    QApplication::setWindowIcon(QIcon(":/icons/vale.svg"));
+    // Settings from when the name was misspelled.
+    if (QSettings now; now.allKeys().isEmpty()) {
+        const QSettings old("Vale", "Vale");
+        for (const QString& key : old.allKeys()) now.setValue(key, old.value(key));
+    }
 
-    vale::app::MainWindow window;
+    vail::app::ThemeManager::instance().apply(QSettings().value("theme").toString());
+    QApplication::setWindowIcon(QIcon(":/icons/vail.svg"));
+
+    vail::app::MainWindow window;
     window.show();
     window.restore_scripts();
     const QStringList args = QApplication::arguments();

@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 290" width="680" font-family="Segoe UI, sans-serif">
+<text x="165" y="16.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">Reactive current of PV_BESS_1</text>
+<text x="527" y="16.2" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">Fault current after each pass</text>
+<rect x="58" y="28" width="230" height="200" fill="#fff" stroke="#dadce0"/>
+<path d="M58 28 L58 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="58" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">0</text>
+<path d="M104 28 L104 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="104" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">0.2</text>
+<path d="M150 28 L150 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="150" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">0.4</text>
+<path d="M196 28 L196 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="196" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">0.6</text>
+<path d="M242 28 L242 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="242" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">0.8</text>
+<path d="M288 28 L288 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="288" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">1</text>
+<path d="M58 228 L288 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="52" y="231.5" font-size="10" fill="#5f6368" text-anchor="end">0</text>
+<path d="M58 170.86 L288 170.86" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="52" y="174.36" font-size="10" fill="#5f6368" text-anchor="end">0.4</text>
+<path d="M58 113.71 L288 113.71" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="52" y="117.21" font-size="10" fill="#5f6368" text-anchor="end">0.8</text>
+<path d="M58 56.57 L288 56.57" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="52" y="60.07" font-size="10" fill="#5f6368" text-anchor="end">1.2</text>
+<text x="173" y="259.85" font-size="11" fill="#5f6368" text-anchor="middle">voltage in that sequence, per unit</text>
+<text x="22" y="131.85" font-size="11" fill="#5f6368" text-anchor="middle" transform="rotate(-90 22 128)">current, per unit of its rating</text>
+<path d="M58 56.57 L127 56.57 L265 228 L288 228" fill="none" stroke="#1a73e8" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M58 228 L127 142.29 L288 142.29" fill="none" stroke="#e37400" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="200.6" y="96.14" font-size="11" fill="#1a73e8" text-anchor="start">I<tspan dy="0.25em" font-size="75%">1</tspan><tspan dy="-0.19em">, from V</tspan><tspan dy="0.25em" font-size="75%">1</tspan></text>
+<text x="214.4" y="133.28" font-size="11" fill="#e37400" text-anchor="start">I<tspan dy="0.25em" font-size="75%">2</tspan><tspan dy="-0.19em">, from V</tspan><tspan dy="0.25em" font-size="75%">2</tspan></text>
+<rect x="412" y="28" width="240" height="200" fill="#fff" stroke="#dadce0"/>
+<path d="M412 28 L412 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="412" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">1</text>
+<path d="M467.38 28 L467.38 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="467.38" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">10</text>
+<path d="M528.92 28 L528.92 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="528.92" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">20</text>
+<path d="M590.46 28 L590.46 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="590.46" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">30</text>
+<path d="M652 28 L652 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="652" y="242.5" font-size="10" fill="#5f6368" text-anchor="middle">40</text>
+<path d="M412 228 L652 228" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="406" y="231.5" font-size="10" fill="#5f6368" text-anchor="end">3200</text>
+<path d="M412 178 L652 178" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="406" y="181.5" font-size="10" fill="#5f6368" text-anchor="end">3600</text>
+<path d="M412 128 L652 128" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="406" y="131.5" font-size="10" fill="#5f6368" text-anchor="end">4000</text>
+<path d="M412 78 L652 78" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="406" y="81.5" font-size="10" fill="#5f6368" text-anchor="end">4400</text>
+<path d="M412 28 L652 28" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="406" y="31.5" font-size="10" fill="#5f6368" text-anchor="end">4800</text>
+<text x="532" y="259.85" font-size="11" fill="#5f6368" text-anchor="middle">pass</text>
+<text x="376" y="131.85" font-size="11" fill="#5f6368" text-anchor="middle" transform="rotate(-90 376 128)">amps</text>
+<path d="M412 160.19 L418.15 113.39" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M424.31 114.5 L430.46 116.44" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M436.62 119.2 L442.77 122.72" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M448.92 126.95 L455.08 131.83" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M461.23 137.27 L467.38 143.17" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M473.54 149.45 L479.69 155.98" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M485.85 162.63 L492 169.29" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M498.15 175.81 L504.31 182.04" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M510.46 187.86 L516.62 193.13" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M522.77 197.71 L528.92 201.5" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M535.08 204.38 L541.23 206.3" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M547.38 207.19 L553.54 207.03" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M559.69 205.83 L565.85 203.61" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M572 200.44 L578.15 196.4" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M584.31 191.6 L590.46 186.16" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M596.62 180.2 L602.77 173.86" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M608.92 167.29 L615.08 160.61" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M621.23 153.98 L627.38 147.52" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M633.54 141.34 L639.69 135.57" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M645.85 130.29 L652 125.6" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M412 102.29 L418.15 51.68 L424.31 53.83 L430.46 53.49 L436.62 53.54 L442.77 53.54 L448.92 53.54 L455.08 53.54 L461.23 53.54 L467.38 53.54 L473.54 53.54 L479.69 53.54 L485.85 53.54 L492 53.54 L498.15 53.54 L504.31 53.54 L510.46 53.54 L516.62 53.54 L522.77 53.54 L528.92 53.54 L535.08 53.54 L541.23 53.54 L547.38 53.54 L553.54 53.54 L559.69 53.54 L565.85 53.54 L572 53.54 L578.15 53.54 L584.31 53.54 L590.46 53.54 L596.62 53.54 L602.77 53.54 L608.92 53.54 L615.08 53.54 L621.23 53.54 L627.38 53.54 L633.54 53.54 L639.69 53.54 L645.85 53.54 L652 53.54" fill="none" stroke="#d93025" stroke-width="2" stroke-linejoin="round"/>
+<path d="M412 160.19 L418.15 113.17 L424.31 113.17 L430.46 113.17 L436.62 113.17 L442.77 113.17 L448.92 113.17 L455.08 113.17 L461.23 113.17 L467.38 113.17 L473.54 113.17 L479.69 113.17 L485.85 113.17 L492 113.17 L498.15 113.17 L504.31 113.17 L510.46 113.17 L516.62 113.17 L522.77 113.17 L528.92 113.17 L535.08 113.17 L541.23 113.17 L547.38 113.17 L553.54 113.17 L559.69 113.17 L565.85 113.17 L572 113.17 L578.15 113.17 L584.31 113.17 L590.46 113.17 L596.62 113.17 L602.77 113.17 L608.92 113.17 L615.08 113.17 L621.23 113.17 L627.38 113.17 L633.54 113.17 L639.69 113.17 L645.85 113.17 L652 113.17" fill="none" stroke="#1a73e8" stroke-width="2" stroke-linejoin="round"/>
+<text x="590.46" y="47.02" font-size="11.5" fill="#d93025" text-anchor="middle" font-weight="600">1LG</text>
+<text x="572" y="107.03" font-size="11.5" fill="#1a73e8" text-anchor="middle" font-weight="600">3LG, angle held</text>
+<text x="535.08" y="222.93" font-size="10.5" fill="#5f6368" text-anchor="middle">3LG without a held angle</text>
+</svg>

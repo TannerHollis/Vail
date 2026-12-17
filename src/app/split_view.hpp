@@ -8,7 +8,7 @@
 
 class QSplitter;
 
-namespace vale::app {
+namespace vail::app {
 
 /// One or two views of the same diagram. A second view is pulled out of a handle at the end of either scroll bar.
 class SplitView : public QWidget {
@@ -32,7 +32,7 @@ public:
     void release();
 
 signals:
-    void context_menu_requested(vale::app::OneLineView* view, const QPoint& at);
+    void context_menu_requested(vail::app::OneLineView* view, const QPoint& at);
     void pointer_moved(const QPointF& scene_position);
     void split_changed();
 
@@ -51,4 +51,4 @@ private:
     std::vector<QWidget*> handles_;
 };
 
-} // namespace vale::app
+} // namespace vail::app

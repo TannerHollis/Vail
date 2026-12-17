@@ -13,7 +13,7 @@
 #include <cmath>
 #include <limits>
 
-namespace vale::app {
+namespace vail::app {
 
 namespace {
 
@@ -591,4 +591,4 @@ void CurvePlot::draw_readout(QPainter& p, const QRectF& a, const PlotColors& col
     box.draw(p, {std::max(at.x(), 2.0), std::max(at.y(), 2.0)}, colors);
 }
 
-} // namespace vale::app
+} // namespace vail::app

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 300" width="660" font-family="Segoe UI, sans-serif">
+<rect x="60" y="14" width="570" height="240" fill="#fff" stroke="#dadce0"/>
+<path d="M60 14 L60 254" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="60" y="268.5" font-size="10" fill="#5f6368" text-anchor="middle">0</text>
+<path d="M155 14 L155 254" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="155" y="268.5" font-size="10" fill="#5f6368" text-anchor="middle">0.2</text>
+<path d="M250 14 L250 254" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="250" y="268.5" font-size="10" fill="#5f6368" text-anchor="middle">0.4</text>
+<path d="M345 14 L345 254" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="345" y="268.5" font-size="10" fill="#5f6368" text-anchor="middle">0.6</text>
+<path d="M440 14 L440 254" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="440" y="268.5" font-size="10" fill="#5f6368" text-anchor="middle">0.8</text>
+<path d="M535 14 L535 254" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="535" y="268.5" font-size="10" fill="#5f6368" text-anchor="middle">1</text>
+<path d="M630 14 L630 254" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="630" y="268.5" font-size="10" fill="#5f6368" text-anchor="middle">1.2</text>
+<path d="M60 254 L630 254" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="257.5" font-size="10" fill="#5f6368" text-anchor="end">0</text>
+<path d="M60 208.29 L630 208.29" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="211.79" font-size="10" fill="#5f6368" text-anchor="end">2</text>
+<path d="M60 162.57 L630 162.57" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="166.07" font-size="10" fill="#5f6368" text-anchor="end">4</text>
+<path d="M60 116.86 L630 116.86" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="120.36" font-size="10" fill="#5f6368" text-anchor="end">6</text>
+<path d="M60 71.14 L630 71.14" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="74.64" font-size="10" fill="#5f6368" text-anchor="end">8</text>
+<path d="M60 25.43 L630 25.43" fill="none" stroke="#eceff1" stroke-width="1" stroke-linejoin="round"/>
+<text x="54" y="28.93" font-size="10" fill="#5f6368" text-anchor="end">10</text>
+<text x="345" y="285.85" font-size="11" fill="#5f6368" text-anchor="middle">Angle, radians</text>
+<text x="24" y="137.85" font-size="11" fill="#5f6368" text-anchor="middle" transform="rotate(-90 24 134)">Power, per unit</text>
+<path d="M60 254 L64.75 251.71 L69.5 249.43 L74.25 247.14 L79 244.86 L83.75 242.58 L88.5 240.29 L93.25 238.01 L98 235.73 L102.75 233.46 L107.5 231.18 L112.25 228.91 L117 226.64 L121.75 224.37 L126.5 222.1 L131.25 219.84 L136 217.58 L140.75 215.33 L145.5 213.08 L150.25 210.83 L155 208.59 L159.75 206.35 L164.5 204.12 L169.25 201.89 L174 199.67 L178.75 197.45 L183.5 195.24 L188.25 193.03 L193 190.83 L197.75 188.64 L202.5 186.45 L207.25 184.27 L212 182.1 L216.75 179.93 L221.5 177.77 L226.25 175.62 L231 173.48 L235.75 171.35 L240.5 169.22 L245.25 167.1 L250 164.99 L254.75 162.89 L259.5 160.8 L264.25 158.72 L269 156.64 L273.75 154.58 L278.5 152.53 L283.25 150.48 L288 148.45 L292.75 146.43 L297.5 144.42 L302.25 142.42 L307 140.43 L311.75 138.45 L316.5 136.48 L321.25 134.53 L326 132.59 L330.75 130.66 L335.5 128.74 L340.25 126.83 L345 124.94 L349.75 123.06 L354.5 121.19 L359.25 119.34 L364 117.5 L368.75 115.67 L373.5 113.86 L378.25 112.06 L383 110.28 L387.75 108.51 L392.5 106.75 L397.25 105.01 L402 103.28 L406.75 101.57 L411.5 99.88 L416.25 98.2 L421 96.53 L425.75 94.88 L430.5 93.25 L435.25 91.63 L440 90.03 L444.75 88.45 L449.5 86.88 L454.25 85.33 L459 83.8 L463.75 82.28 L468.5 80.78 L473.25 79.3 L478 77.83 L482.75 76.38 L487.5 74.95 L492.25 73.54 L497 72.15 L501.75 70.77 L506.5 69.42 L511.25 68.08 L516 66.76 L520.75 65.45 L525.5 64.17 L530.25 62.91 L535 61.66 L539.75 60.44 L544.5 59.23 L549.25 58.05 L554 56.88 L558.75 55.73 L563.5 54.6 L568.25 53.5 L573 52.41 L577.75 51.34 L582.5 50.3 L587.25 49.27 L592 48.26 L596.75 47.28 L601.5 46.31 L606.25 45.37 L611 44.45 L615.75 43.54 L620.5 42.66 L625.25 41.8 L630 40.96" fill="none" stroke="#1a73e8" stroke-width="2.4" stroke-linejoin="round"/>
+<path d="M60 71.14 L630 71.14" fill="none" stroke="#188038" stroke-width="1.8" stroke-linejoin="round"/>
+<text x="79" y="64.99" font-size="11" fill="#188038" text-anchor="start" font-weight="600">wanted: 8</text>
+<path d="M60 254 L440 71.14" fill="none" stroke="#d93025" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M440 71.14 L440 90.03" fill="none" stroke="#5f6368" stroke-width="1.2" stroke-linejoin="round" stroke-dasharray="3 3"/>
+<circle cx="60" cy="254" r="4" fill="#d93025"/>
+<path d="M440 90.03 L496.34 71.14" fill="none" stroke="#e37400" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M496.34 71.14 L496.34 72.34" fill="none" stroke="#5f6368" stroke-width="1.2" stroke-linejoin="round" stroke-dasharray="3 3"/>
+<circle cx="440" cy="90.03" r="4" fill="#e37400"/>
+<circle cx="496.34" cy="72.34" r="4" fill="#188038"/>
+<text x="223" y="157.28" font-size="11" fill="#d93025" text-anchor="end" font-weight="600">first step</text>
+<text x="452.75" y="107.56" font-size="11" fill="#e37400" text-anchor="start" font-weight="600">start of the second step</text>
+<text x="321.75" y="158.42" font-size="11" fill="#1a73e8" text-anchor="start" font-weight="600">real curve</text>
+</svg>

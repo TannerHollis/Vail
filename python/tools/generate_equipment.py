@@ -1,8 +1,8 @@
-"""Writes vale/equipment.py: one typed class per kind of equipment, from the C++ field lists.
+"""Writes vail/equipment.py: one typed class per kind of equipment, from the C++ field lists.
 
 Run after changing a field list in src/io/study_fields.hpp and building, with the folder the module was built in:
 
-    python python/tools/generate_equipment.py build/Release/python/vale
+    python python/tools/generate_equipment.py build/Release/python/vail
 
 The Python tests fail when equipment.py is out of date or a field has no description here.
 """
@@ -16,8 +16,8 @@ from pathlib import Path
 from typing import Any
 
 # Fields that are handled by hand, or only matter inside the file.
-HIDDEN = {"id", "has_pos", "where", "line_id", "percent", "branch_id", "is_transformer", "at_from_terminal", "pilot_scheme",
-          "oc_elements", "distance_zones", "diff_elements", "settings", "accepted", "pair_id", "custom", "fixed", "check_primary", "check_backup"}
+HIDDEN = {"id", "has_pos", "where", "line_id", "percent", "pilot_scheme",
+          "oc_elements", "distance_zones", "diff_elements", "devices", "settings", "accepted", "pair_id", "custom", "fixed", "check_primary", "check_backup"}
 
 # Fields that hold another item's number. Python shows the item itself: {field: (Python name, kind, may be nothing)}
 LINKS = {
@@ -45,7 +45,7 @@ BY_HAND = {
     "terminals": "Iterable[Equipment | Terminal | tuple[Equipment, str]]",
     "at": "Bus | LinePoint | int | str",
     "type": "FaultType",
-    "branch": "Line | Transformer | str",
+    "branch": "Line | Transformer | Transformer3 | GroundingBank | str",
     "end": "End",
 }
 
@@ -73,7 +73,7 @@ KINDS = {
         "v_max_pu": "Highest acceptable voltage, per unit.",
         "pos_x": "Horizontal position on the diagram. See also move_to().",
         "pos_y": "Vertical position on the diagram, increasing downwards. See also move_to().",
-        "bar_length": "Length of the bus bar on the diagram. 0 lets Vale choose.",
+        "bar_length": "Length of the bus bar on the diagram. 0 lets Vail choose.",
         "bar_vertical": "True draws the bus bar upright.",
     }),
     "line": ("Line", "Lines", "A transmission line.", ["bus_from", "bus_to"], {
@@ -101,7 +101,7 @@ KINDS = {
         "conductors_per_phase": "Number of conductors in each phase.",
         "conductor_start_c": "Temperature of the conductor before a fault, degrees Celsius.",
         "conductor_limit_c": "Highest temperature allowed during a fault, degrees Celsius.",
-        "breaker_from_closed": "Breaker poles A, B and C at the start: True is closed.",
+        "breaker_from_closed": "Breaker poles A, B and C at the start: True is closed. All three have to be the same.",
         "breaker_to_closed": "Breaker poles A, B and C at the end: True is closed.",
     }),
     "transformer": ("Transformer", "Transformers", "A two-winding transformer.", ["bus_primary", "bus_secondary"], {
@@ -115,7 +115,7 @@ KINDS = {
         "b_mag_pu": f"Magnetizing susceptance, {PU}.",
         "conn_primary": "Primary winding connection.",
         "conn_secondary": "Secondary winding connection.",
-        "rg_primary_pu": f"Primary neutral grounding resistance, {PU}.",
+        "rg_primary_pu": f"Primary neutral grounding resistance, {PU}. For an autotransformer, that of the one neutral.",
         "xg_primary_pu": f"Primary neutral grounding reactance, {PU}.",
         "rg_secondary_pu": f"Secondary neutral grounding resistance, {PU}.",
         "xg_secondary_pu": f"Secondary neutral grounding reactance, {PU}.",
@@ -124,7 +124,7 @@ KINDS = {
         "x0_tertiary_pu": f"Zero-sequence reactance of the buried tertiary, {PU}.",
         "tap_primary_pu": "Primary tap, per unit of nominal.",
         "tap_secondary_pu": "Secondary tap, per unit of nominal.",
-        "phase_shift_deg": "Angle by which the primary voltage leads the secondary, degrees.",
+        "phase_shift_deg": "Angle by which the primary voltage leads the secondary, degrees, on top of the shift that the winding connections cause.",
         "ultc_enabled": "True when it changes taps under load to hold a voltage.",
         "controlled_bus": "Bus whose voltage the tap changer holds, or None.",
         "v_target_pu": "Voltage the tap changer aims for, per unit.",
@@ -151,7 +151,7 @@ KINDS = {
         "conn_primary": "Primary winding connection.",
         "conn_secondary": "Secondary winding connection.",
         "conn_tertiary": "Tertiary winding connection.",
-        "zg_primary_pu": f"Primary neutral grounding impedance, {PU}.",
+        "zg_primary_pu": f"Primary neutral grounding impedance, {PU}. For an autotransformer, that of the one neutral.",
         "zg_secondary_pu": f"Secondary neutral grounding impedance, {PU}.",
         "zg_tertiary_pu": f"Tertiary neutral grounding impedance, {PU}.",
         "tap_primary_pu": "Primary tap, per unit of nominal.",
@@ -203,6 +203,13 @@ KINDS = {
         "g_mw": "Real power at nominal voltage, MW.",
         "b_mvar": "Reactive power supplied at nominal voltage, Mvar. Positive is a capacitor, negative a reactor.",
         "grounded_wye": "True when it is connected in grounded wye.",
+    }),
+    "grounding_bank": ("GroundingBank", "GroundingBanks", "A grounding bank: a zigzag or other transformer that only gives ground current a way back.",
+                       ["bus_id", "x0_pu"], {
+        "r0_pu": f"Zero-sequence resistance, {PU}.",
+        "x0_pu": f"Zero-sequence reactance, {PU}.",
+        "rn_pu": f"Resistance between its neutral and ground, {PU}.",
+        "xn_pu": f"Reactance between its neutral and ground, {PU}.",
     }),
     "mutual": ("MutualCoupling", "MutualCouplings", "Zero-sequence mutual coupling between two lines.", ["line1_id", "line2_id"], {
         "line1_id": "First line.",
@@ -284,7 +291,7 @@ KINDS = {
         "inverters": "False leaves out inverter-based sources.",
         "notes": "Notes.",
     }),
-    "relay": ("Relay", "Relays", "The relay group at one breaker: the protection at one end of a line or transformer.", ["branch", "end"], {
+    "relay": ("Relay", "Relays", "The relay group at one breaker or neutral: the protection at one end of a line or transformer.", ["branch", "end"], {
         "name": "Name of the relay.",
         "branch": "",
         "end": "",
@@ -311,6 +318,16 @@ PARTS = {
         "breaker_failure_enabled": "True when breaker failure protection is in use. Stored only: fault results do not include it.",
         "breaker_failure_delay_sec": "Breaker failure delay, seconds.",
         "custom_trip_equation": "A trip equation of your own, such as 'Z1P OR (Z2G AND RX_PERM)'.",
+    }),
+    "devices": ("RelayDevice", "RelayDevices", "One of the relays at a breaker: what it is, for the records, and whether it is in service.", {
+        "role": "What it is for, such as 'Primary' or 'Backup'. Any text.",
+        "manufacturer": "Manufacturer.",
+        "model": "Model.",
+        "serial_number": "Serial number.",
+        "firmware": "Firmware version.",
+        "settings_date": "When its settings were issued. Any text.",
+        "notes": "Notes.",
+        "in_service": "False takes this relay out of service, and leaves the others at the breaker in.",
     }),
     "oc_elements": ("OvercurrentElement", "OvercurrentElements", "An overcurrent element: a curve, an instantaneous setting, or both.", {
         **RATIOS,
@@ -370,7 +387,7 @@ PARTS = {
         "remote_relay_group_id": "Relay at the other end, or None.",
         "pickup_diff_sec_amps": "Pickup, secondary amps. 0 means it has not been entered yet.",
         "alpha_restraint_ratio": "Largest ratio of the two currents that restrains.",
-        "alpha_restraint_angle_deg": "Angle of the operating sector of the alpha plane, degrees. The rest of the circle restrains.",
+        "alpha_restraint_angle_deg": "Width of the sector around 180 degrees that restrains in the alpha plane, degrees.",
         "slope1_pct": "First slope, percent.",
         "slope2_pct": "Second slope, percent.",
         "slope_breakpoint_sec_amps": "Restraint current where the second slope starts, secondary amps.",
@@ -385,7 +402,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Iterable, Literal
 
-from ._base import (BranchBase, BusBase, CaseStudyBase, Changes, Collection, ContingencyBase, DifferentialBase,
+from ._base import (BranchBase, BusBase, CaseStudyBase, Changes, Collection, ContingencyBase, DeviceBase, DifferentialBase,
                     DistanceZoneBase, Elements, End, Equipment, FaultCaseBase, FaultType, LineBase, LinePoint, Method, OvercurrentBase,
                     PairCaseBase, PowerFlowCaseBase, RelayBase, RelayPart)
 
@@ -412,7 +429,7 @@ ENUMS[frozenset(("newton", "fast decoupled", "dc"))] = "Method"
 BASES = {"bus": "BusBase", "line": "LineBase", "transformer": "BranchBase", "power_flow_case": "PowerFlowCaseBase", "fault_case": "FaultCaseBase",
          "case_study": "CaseStudyBase", "contingency": "ContingencyBase", "pair_case": "PairCaseBase",
          "relay": "RelayBase", "pilot_scheme": "RelayPart", "oc_elements": "OvercurrentBase", "distance_zones": "DistanceZoneBase",
-         "diff_elements": "DifferentialBase"}
+         "diff_elements": "DifferentialBase", "devices": "DeviceBase"}
 
 
 def hint(field: str, kind: str, allowed: list[str], setting: bool, by_hand: dict[str, str] = {}) -> str:
@@ -473,7 +490,7 @@ def generate_parts(schema: dict[str, Any]) -> list[str]:
         out.append(f'''
 
 class {collection}(Elements[{cls}]):
-    """The {about.split(":")[0].split(" ", 1)[1].rstrip(".")}s of a relay, by name."""
+    """The {"relays at a breaker" if cls == "RelayDevice" else about.split(":")[0].split(" ", 1)[1].rstrip(".") + "s of a relay"}, by name."""
 
     __slots__ = ()
     _type = {cls}
@@ -538,7 +555,7 @@ def generate(schema: dict[str, Any]) -> str:
         out.append(f'''
 
 class {collection}(Collection[{cls}]):
-    """Every {what[0].lower() + what[1:] if what[0:2] not in ("A ", "An") else what.split(" ", 1)[1]} in a study."""
+    """Every {what[0].lower() + what[1:] if what[0:2] not in ("A ", "An", "Th") else what.split(" ", 1)[1]} in a study."""
 
     __slots__ = ()
     _type = {cls}
@@ -551,14 +568,14 @@ class {collection}(Collection[{cls}]):
     return "".join(out)
 
 
-TARGET = Path(__file__).parents[1] / "vale" / "equipment.py"
+TARGET = Path(__file__).parents[1] / "vail" / "equipment.py"
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         raise SystemExit(__doc__)
     # Loaded by path: the package itself cannot be imported while equipment.py is missing or out of date.
     built = next(Path(sys.argv[1]).glob("_core.*[dos]"))
-    spec = importlib.util.spec_from_file_location("vale._core", built)
+    spec = importlib.util.spec_from_file_location("vail._core", built)
     assert spec and spec.loader
     core = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(core)

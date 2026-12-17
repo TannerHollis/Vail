@@ -2,7 +2,7 @@
 
 #include "document.hpp"
 
-#include <vale/study/results.hpp>
+#include <vail/study/results.hpp>
 
 #include <QWidget>
 
@@ -17,7 +17,7 @@ class QToolButton;
 class QTreeWidget;
 class QTreeWidgetItem;
 
-namespace vale::app {
+namespace vail::app {
 
 /// Names something in the study list.
 struct CaseRef {
@@ -90,10 +90,10 @@ public:
 
 signals:
     void selection_changed();
-    void run_requested(vale::app::CaseRef ref);
-    void edit_requested(vale::app::CaseRef ref);
-    void duplicate_requested(vale::app::CaseRef ref);
-    void delete_requested(vale::app::CaseRef ref);
+    void run_requested(vail::app::CaseRef ref);
+    void edit_requested(vail::app::CaseRef ref);
+    void duplicate_requested(vail::app::CaseRef ref);
+    void delete_requested(vail::app::CaseRef ref);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -121,4 +121,4 @@ private:
     bool shown_changed_{false};
 };
 
-} // namespace vale::app
+} // namespace vail::app

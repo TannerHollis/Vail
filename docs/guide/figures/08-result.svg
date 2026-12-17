@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 670 270" width="670" font-family="Segoe UI, sans-serif">
+<path d="M40 55 L40 135" fill="none" stroke="#188038" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="40" y="33.85" font-size="11" fill="#202124" text-anchor="middle">1.0200</text>
+<text x="40" y="48.37" font-size="11" fill="#202124" text-anchor="middle">0.00°</text>
+<text x="40" y="13.85" font-size="11" fill="#202124" text-anchor="middle" font-weight="600">Bus 1</text>
+<path d="M170 55 L170 135" fill="none" stroke="#1a73e8" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="170" y="33.85" font-size="11" fill="#202124" text-anchor="middle">1.0040</text>
+<text x="170" y="48.37" font-size="11" fill="#202124" text-anchor="middle">-4.00°</text>
+<text x="170" y="13.85" font-size="11" fill="#202124" text-anchor="middle" font-weight="600">Bus 2</text>
+<path d="M370 55 L370 135" fill="none" stroke="#1a73e8" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="370" y="33.85" font-size="11" fill="#202124" text-anchor="middle">0.9905</text>
+<text x="370" y="48.37" font-size="11" fill="#202124" text-anchor="middle">-6.48°</text>
+<text x="370" y="13.85" font-size="11" fill="#202124" text-anchor="middle" font-weight="600">Bus 3</text>
+<path d="M500 55 L500 135" fill="none" stroke="#e37400" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="500" y="33.85" font-size="11" fill="#202124" text-anchor="middle">0.9881</text>
+<text x="500" y="48.37" font-size="11" fill="#202124" text-anchor="middle">-6.78°</text>
+<text x="500" y="13.85" font-size="11" fill="#202124" text-anchor="middle" font-weight="600">Bus 4</text>
+<path d="M630 55 L630 135" fill="none" stroke="#e37400" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="630" y="33.85" font-size="11" fill="#202124" text-anchor="middle">1.0100</text>
+<text x="630" y="48.37" font-size="11" fill="#202124" text-anchor="middle">-4.16°</text>
+<text x="630" y="13.85" font-size="11" fill="#202124" text-anchor="middle" font-weight="600">Bus 5</text>
+<path d="M40 95 L86 95" fill="none" stroke="#188038" stroke-width="1.5" stroke-linejoin="round"/>
+<circle cx="96.85" cy="95" r="11" fill="none" fill-opacity="1" stroke="#202124" stroke-width="1.5"/>
+<circle cx="111.15" cy="95" r="11" fill="none" fill-opacity="1" stroke="#202124" stroke-width="1.5"/>
+<path d="M122 95 L170 95" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M170 75 L370 75" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M170 115 L370 115" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M370 95 L417 95" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<circle cx="427.85" cy="95" r="11" fill="none" fill-opacity="1" stroke="#202124" stroke-width="1.5"/>
+<circle cx="442.15" cy="95" r="11" fill="none" fill-opacity="1" stroke="#202124" stroke-width="1.5"/>
+<path d="M453 95 L500 95" fill="none" stroke="#e37400" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M500 95 L630 95" fill="none" stroke="#e37400" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M370 125 L350 125 L350 215" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M315 215 L385 215" fill="none" stroke="#1a73e8" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="300" y="209.85" font-size="11" fill="#202124" text-anchor="end" font-weight="600">Bus 6</text>
+<text x="300" y="224.85" font-size="11" fill="#202124" text-anchor="end">1.0000, -5.32°</text>
+<text x="104" y="125.67" font-size="10.5" fill="#202124" text-anchor="middle">110.7 MW →</text>
+<text x="270" y="67.67" font-size="10.5" fill="#202124" text-anchor="middle">55.2 MW →</text>
+<text x="270" y="129.68" font-size="10.5" fill="#202124" text-anchor="middle">55.2 MW →</text>
+<text x="435" y="125.67" font-size="10.5" fill="#202124" text-anchor="middle">10.6 MW →</text>
+<text x="565" y="87.67" font-size="10.5" fill="#202124" text-anchor="middle">← 80.0 MW</text>
+<text x="342" y="173.68" font-size="10.5" fill="#202124" text-anchor="end">60.0 MW ↑</text>
+<path d="M370 132 L405 132 L405 155" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M405 160 L401.74 152.7 L408.26 152.7 Z" fill="#1a73e8"/>
+<text x="405" y="175.68" font-size="10.5" fill="#1a73e8" text-anchor="middle">158.9 + j54.6</text>
+<path d="M500 125 L520 125 L520 155" fill="none" stroke="#e37400" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M520 160 L516.74 152.7 L523.26 152.7 Z" fill="#e37400"/>
+<text x="520" y="175.68" font-size="10.5" fill="#e37400" text-anchor="middle">90.0 + j30.0</text>
+<path d="M630 125 L610 125 L610 155" fill="none" stroke="#e37400" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M610 160 L606.74 152.7 L613.26 152.7 Z" fill="#e37400"/>
+<text x="610" y="175.68" font-size="10.5" fill="#e37400" text-anchor="middle">70.0 + j20.0</text>
+<circle cx="40" cy="160" r="13" fill="#fff" fill-opacity="1" stroke="#202124" stroke-width="1.5"/>
+<path d="M32.85 160 q3.58 -7.15 7.15 0 q3.58 7.15 7.15 0" fill="none" stroke="#202124" stroke-width="1.4" stroke-linejoin="round"/>
+<path d="M40 135 L40 147" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="40" y="189.68" font-size="10.5" fill="#188038" text-anchor="middle">110.7 + j25.6</text>
+<circle cx="650" cy="222" r="13" fill="#fff" fill-opacity="1" stroke="#202124" stroke-width="1.5"/>
+<path d="M642.85 222 q3.58 -7.15 7.15 0 q3.58 7.15 7.15 0" fill="none" stroke="#202124" stroke-width="1.4" stroke-linejoin="round"/>
+<path d="M630 135 L650 135 L650 209" fill="none" stroke="#e37400" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="630" y="225.68" font-size="10.5" fill="#e37400" text-anchor="end">150.0 + j45.8</text>
+<circle cx="350" cy="244" r="11" fill="#fff" fill-opacity="1" stroke="#202124" stroke-width="1.5"/>
+<path d="M343.95 244 q3.03 -6.05 6.05 0 q3.03 6.05 6.05 0" fill="none" stroke="#202124" stroke-width="1.4" stroke-linejoin="round"/>
+<path d="M350 217 L350 233" fill="none" stroke="#202124" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="370" y="249.68" font-size="10.5" fill="#1a73e8" text-anchor="start">60.0 + j18.7</text>
+</svg>

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 262" width="680" font-family="Segoe UI, sans-serif">
+<rect x="8" y="6" width="212" height="248" rx="6" fill="#f8f9fa" stroke="#dadce0"/>
+<text x="114" y="28.38" font-size="12.5" fill="#d93025" text-anchor="middle" font-weight="600">Lane 0: cost 200</text>
+<path d="M30 126.1 L30 214.5" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<path d="M198 55.9 L198 126.1" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="24" y="114" font-size="10" fill="#5f6368" text-anchor="start">2 SUBA_138</text>
+<text x="190" y="143.9" font-size="10" fill="#5f6368" text-anchor="middle">3 SUBB_138</text>
+<path d="M30 149.5 L104 149.5 L104 71.5 L198 71.5" fill="none" stroke="#1a73e8" stroke-width="2" stroke-linejoin="round"/>
+<path d="M30 175.5 L104 175.5 L104 97.5 L198 97.5" fill="none" stroke="#d93025" stroke-width="2" stroke-linejoin="round" stroke-dasharray="6 3"/>
+<text x="38" y="145" font-size="10" fill="#1a73e8" text-anchor="start">CKT1</text>
+<text x="38" y="189" font-size="10" fill="#d93025" text-anchor="start">CKT2</text>
+<text x="114" y="245.68" font-size="10.5" fill="#5f6368" text-anchor="middle">on top of each other</text>
+<rect x="234" y="6" width="212" height="248" rx="6" fill="#f8f9fa" stroke="#dadce0"/>
+<text x="340" y="28.38" font-size="12.5" fill="#e37400" text-anchor="middle" font-weight="600">Lane 1: cost 21</text>
+<path d="M256 126.1 L256 214.5" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<path d="M424 55.9 L424 126.1" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="250" y="114" font-size="10" fill="#5f6368" text-anchor="start">2 SUBA_138</text>
+<text x="416" y="143.9" font-size="10" fill="#5f6368" text-anchor="middle">3 SUBB_138</text>
+<path d="M256 149.5 L330 149.5 L330 71.5 L424 71.5" fill="none" stroke="#1a73e8" stroke-width="2" stroke-linejoin="round"/>
+<path d="M256 175.5 L350 175.5 L350 97.5 L424 97.5" fill="none" stroke="#e37400" stroke-width="2" stroke-linejoin="round" stroke-dasharray="6 3"/>
+<text x="264" y="145" font-size="10" fill="#1a73e8" text-anchor="start">CKT1</text>
+<text x="264" y="189" font-size="10" fill="#e37400" text-anchor="start">CKT2</text>
+<text x="340" y="245.68" font-size="10.5" fill="#5f6368" text-anchor="middle">only 10 units apart</text>
+<rect x="460" y="6" width="212" height="248" rx="6" fill="#f8f9fa" stroke="#dadce0"/>
+<text x="566" y="28.38" font-size="12.5" fill="#188038" text-anchor="middle" font-weight="600">Lane 2: cost 2</text>
+<path d="M482 126.1 L482 214.5" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<path d="M650 55.9 L650 126.1" fill="none" stroke="#202124" stroke-width="4.5" stroke-linejoin="round"/>
+<text x="476" y="114" font-size="10" fill="#5f6368" text-anchor="start">2 SUBA_138</text>
+<text x="642" y="143.9" font-size="10" fill="#5f6368" text-anchor="middle">3 SUBB_138</text>
+<path d="M482 149.5 L556 149.5 L556 71.5 L650 71.5" fill="none" stroke="#1a73e8" stroke-width="2" stroke-linejoin="round"/>
+<path d="M482 175.5 L596 175.5 L596 97.5 L650 97.5" fill="none" stroke="#188038" stroke-width="2" stroke-linejoin="round"/>
+<text x="490" y="145" font-size="10" fill="#1a73e8" text-anchor="start">CKT1</text>
+<text x="490" y="189" font-size="10" fill="#188038" text-anchor="start">CKT2</text>
+<text x="566" y="245.68" font-size="10.5" fill="#5f6368" text-anchor="middle">20 units apart</text>
+</svg>

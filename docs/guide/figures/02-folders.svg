@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 300" width="660" font-family="Segoe UI, sans-serif">
+<rect x="15" y="125" width="105" height="50" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-width="1.3"/>
+<text x="67.5" y="147.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Vale/</text>
+<text x="67.5" y="161.83" font-size="10.3" fill="#5f6368" text-anchor="middle">the repository</text>
+<path d="M120 150 L150 150 L150 24 L175 24" fill="none" stroke="#5f6368" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="175" y="8" width="120" height="32" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="235" y="28.02" font-size="11.5" fill="#202124" text-anchor="middle" font-weight="600" style="font-family:Consolas,monospace">include/vail/</text>
+<text x="310" y="28.02" font-size="11.5" fill="#5f6368" text-anchor="start">declarations of the core: what each part offers</text>
+<path d="M120 150 L150 150 L150 65 L175 65" fill="none" stroke="#5f6368" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="175" y="49" width="120" height="32" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="235" y="69.03" font-size="11.5" fill="#202124" text-anchor="middle" font-weight="600" style="font-family:Consolas,monospace">src/</text>
+<text x="310" y="69.03" font-size="11.5" fill="#5f6368" text-anchor="start">the core, the app, the Python module, and tools</text>
+<path d="M120 150 L150 150 L150 106 L175 106" fill="none" stroke="#5f6368" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="175" y="90" width="120" height="32" rx="6" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/>
+<text x="235" y="110.03" font-size="11.5" fill="#202124" text-anchor="middle" font-weight="600" style="font-family:Consolas,monospace">python/</text>
+<text x="310" y="110.03" font-size="11.5" fill="#5f6368" text-anchor="start">the vail package, its tests, and older bindings</text>
+<path d="M120 150 L150 150 L150 147 L175 147" fill="none" stroke="#5f6368" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="175" y="131" width="120" height="32" rx="6" fill="#f3e8fd" stroke="#7627bb" stroke-width="1.3"/>
+<text x="235" y="151.03" font-size="11.5" fill="#202124" text-anchor="middle" font-weight="600" style="font-family:Consolas,monospace">tests/</text>
+<text x="310" y="151.03" font-size="11.5" fill="#5f6368" text-anchor="start">checks of the solvers and of the window</text>
+<path d="M120 150 L150 150 L150 188 L175 188" fill="none" stroke="#5f6368" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="175" y="172" width="120" height="32" rx="6" fill="#fef3e0" stroke="#e37400" stroke-width="1.3"/>
+<text x="235" y="192.03" font-size="11.5" fill="#202124" text-anchor="middle" font-weight="600" style="font-family:Consolas,monospace">docs/</text>
+<text x="310" y="192.03" font-size="11.5" fill="#5f6368" text-anchor="start">design notes, and this guide</text>
+<path d="M120 150 L150 150 L150 229 L175 229" fill="none" stroke="#5f6368" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="175" y="213" width="120" height="32" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-width="1.3"/>
+<text x="235" y="233.03" font-size="11.5" fill="#202124" text-anchor="middle" font-weight="600" style="font-family:Consolas,monospace">third_party/</text>
+<text x="310" y="233.03" font-size="11.5" fill="#5f6368" text-anchor="start">libraries for completion in the script editor</text>
+<path d="M120 150 L150 150 L150 270 L175 270" fill="none" stroke="#5f6368" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="175" y="254" width="120" height="32" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-width="1.3"/>
+<text x="235" y="274.02" font-size="11.5" fill="#202124" text-anchor="middle" font-weight="600" style="font-family:Consolas,monospace">build/</text>
+<text x="310" y="274.02" font-size="11.5" fill="#5f6368" text-anchor="start">what the compiler makes; not part of the source</text>
+</svg>

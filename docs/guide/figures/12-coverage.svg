@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 215" width="660" font-family="Segoe UI, sans-serif">
+<text x="237.5" y="18.02" font-size="11.5" fill="#202124" text-anchor="middle" font-weight="600">Circuit 1, its own line: the least</text>
+<text x="472.5" y="18.02" font-size="11.5" fill="#202124" text-anchor="middle" font-weight="600">Circuit 2, the line beyond: the most</text>
+<text x="108" y="50.2" font-size="12" fill="#202124" text-anchor="end" font-weight="600">Z1P</text>
+<path d="M120 34h235v24h-235z" fill="#f3f5f8" stroke="#dadce0" stroke-width="1" stroke-linejoin="round"/>
+<path d="M355 34h235v24h-235z" fill="#f3f5f8" stroke="#dadce0" stroke-width="1" stroke-linejoin="round"/>
+<path d="M120 34h188.5v24h-188.5z" fill="#188038" fill-opacity="0.75" stroke="#188038" stroke-width="1" stroke-linejoin="round"/>
+<text x="128" y="49.85" font-size="11" fill="#ffffff" text-anchor="start" font-weight="600">80.2%</text>
+<text x="582" y="49.85" font-size="11" fill="#202124" text-anchor="end">0%</text>
+<text x="108" y="90.2" font-size="12" fill="#202124" text-anchor="end" font-weight="600">Z2P</text>
+<path d="M120 74h235v24h-235z" fill="#f3f5f8" stroke="#dadce0" stroke-width="1" stroke-linejoin="round"/>
+<path d="M355 74h235v24h-235z" fill="#f3f5f8" stroke="#dadce0" stroke-width="1" stroke-linejoin="round"/>
+<path d="M120 74h215.3v24h-215.3z" fill="#d93025" fill-opacity="0.75" stroke="#d93025" stroke-width="1" stroke-linejoin="round"/>
+<path d="M355 74h45.1v24h-45.1z" fill="#00796b" fill-opacity="0.55" stroke="#00796b" stroke-width="1" stroke-linejoin="round"/>
+<text x="128" y="89.85" font-size="11" fill="#ffffff" text-anchor="start" font-weight="600">91.6%</text>
+<text x="582" y="89.85" font-size="11" fill="#202124" text-anchor="end">19.2%</text>
+<text x="108" y="130.2" font-size="12" fill="#202124" text-anchor="end" font-weight="600">Z2G</text>
+<path d="M120 114h235v24h-235z" fill="#f3f5f8" stroke="#dadce0" stroke-width="1" stroke-linejoin="round"/>
+<path d="M355 114h235v24h-235z" fill="#f3f5f8" stroke="#dadce0" stroke-width="1" stroke-linejoin="round"/>
+<path d="M120 114h219.3v24h-219.3z" fill="#d93025" fill-opacity="0.75" stroke="#d93025" stroke-width="1" stroke-linejoin="round"/>
+<path d="M355 114h5.9v24h-5.9z" fill="#00796b" fill-opacity="0.55" stroke="#00796b" stroke-width="1" stroke-linejoin="round"/>
+<text x="128" y="129.85" font-size="11" fill="#ffffff" text-anchor="start" font-weight="600">93.3%</text>
+<text x="582" y="129.85" font-size="11" fill="#202124" text-anchor="end">2.5%</text>
+<text x="108" y="170.2" font-size="12" fill="#202124" text-anchor="end" font-weight="600">67N</text>
+<path d="M120 154h235v24h-235z" fill="#f3f5f8" stroke="#dadce0" stroke-width="1" stroke-linejoin="round"/>
+<path d="M355 154h235v24h-235z" fill="#f3f5f8" stroke="#dadce0" stroke-width="1" stroke-linejoin="round"/>
+<path d="M120 154h186.6v24h-186.6z" fill="#e37400" fill-opacity="0.75" stroke="#e37400" stroke-width="1" stroke-linejoin="round"/>
+<path d="M355 154h201.6v24h-201.6z" fill="#00796b" fill-opacity="0.55" stroke="#00796b" stroke-width="1" stroke-linejoin="round"/>
+<text x="128" y="169.85" font-size="11" fill="#ffffff" text-anchor="start" font-weight="600">79.4%</text>
+<text x="548.63" y="169.85" font-size="11" fill="#202124" text-anchor="end">85.8%</text>
+<path d="M120 26 L120 190" fill="none" stroke="#202124" stroke-width="3" stroke-linejoin="round"/>
+<path d="M355 26 L355 190" fill="none" stroke="#202124" stroke-width="3" stroke-linejoin="round"/>
+<path d="M590 26 L590 190" fill="none" stroke="#202124" stroke-width="3" stroke-linejoin="round"/>
+<text x="120" y="206.85" font-size="11" fill="#202124" text-anchor="middle">SUBA_138</text>
+<text x="355" y="206.85" font-size="11" fill="#202124" text-anchor="middle">SUBB_138</text>
+<text x="590" y="206.85" font-size="11" fill="#202124" text-anchor="middle">SUBA_138</text>
+</svg>
