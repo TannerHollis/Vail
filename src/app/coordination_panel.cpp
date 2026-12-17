@@ -39,6 +39,14 @@ namespace {
 constexpr int kMostAtFirst = 8; // curves shown when a study opens
 constexpr const char* kBetween = " &nbsp;&middot;&nbsp; ";
 enum Page { kCurves, kReach, kTimes, kFault };
+/// Somewhere along a line: open conductors are in series with it, any other fault is not.
+shortcircuit::FaultLocationKind place_along(shortcircuit::FaultType type) {
+    return shortcircuit::is_open_phase(type) ? shortcircuit::FaultLocationKind::SeriesLine : shortcircuit::FaultLocationKind::SlidingLine;
+}
+bool along_line(shortcircuit::FaultLocationKind where) {
+    return where == shortcircuit::FaultLocationKind::SlidingLine || where == shortcircuit::FaultLocationKind::SeriesLine;
+}
+
 constexpr std::size_t kMostTimed = 8; // relays on the time page
 
 QString seconds(Real s) { return QString("%1 s").arg(s, 0, 'f', 3); }
@@ -715,7 +723,7 @@ void CoordinationPanel::slide_fault() {
     study::FaultCase along = *fault_; // the same wherever on the line it is
     along.id = 0;
     along.name.clear();
-    along.where = shortcircuit::FaultLocationKind::SlidingLine;
+    along.where = place_along(along.type);
     along.percent = 50.0;
     if (slid_ != along) {
         steps_ = study::slide_fault(study_->network, study_->relay_groups, along);
@@ -811,7 +819,7 @@ void CoordinationPanel::update_reach() {
         if (start) {
             note << tr("Dots: the fault every 10% of %1, from %2 %3").arg(equipment_name(net(), {Kind::Line, line->id}).toHtmlEscaped()).arg(start->id)
                         .arg(QString::fromStdString(start->name).toHtmlEscaped()) +
-                        (fault_->where == shortcircuit::FaultLocationKind::SlidingLine ? QString() : tr(", with the breakers at both ends closed"));
+                        (along_line(fault_->where) ? QString() : tr(", with the breakers at both ends closed"));
         }
     }
     reach_note_->setText(note.join(kBetween));
@@ -829,7 +837,7 @@ study::TimesRequest CoordinationPanel::times_request(const NetworkModel*& base) 
     if (fault_) r.fault = *fault_;
     r.fault.id = 0;
     r.fault.name.clear();
-    r.fault.where = shortcircuit::FaultLocationKind::SlidingLine;
+    r.fault.where = place_along(r.fault.type);
     r.fault.bus_id = r.fault.line_id = 0;
     r.fault.percent = 50.0;
 
@@ -987,7 +995,7 @@ void CoordinationPanel::update_times() {
                   : solved            ? tr("None of these trip for a %1 on this line.").arg(type)
                                       : tr("This fault cannot be solved here. The line may be out of service, or data may be missing.");
     }
-    if (fault_ && fault_->where == shortcircuit::FaultLocationKind::SlidingLine) {
+    if (fault_ && along_line(fault_->where)) {
         for (std::size_t l = 0; l < wanted.path.size(); ++l) {
             if (wanted.path[l].line_id == fault_->line_id) c.fault = TimePlot::At{static_cast<int>(l), wanted.path[l].from_first ? fault_->percent : 100.0 - fault_->percent};
         }

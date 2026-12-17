@@ -70,6 +70,7 @@ struct Tester {
     std::vector<protection::FaultPlace> places;
     std::vector<RelayGroup> involved;
     bool one_voltage{false}; // both relays, so that their currents compare
+    bool from_power_flow{false};
 
     [[nodiscard]] bool uses(std::size_t type) const {
         return std::any_of(types.begin(), types.end(), [type](const auto& t) { return t[type]; });
@@ -93,13 +94,15 @@ Tester tester_for(const edit::Study& study, const PairSettings& pair) {
         const auto at = protection::terminal_of(study.network, *find_id(study.relay_groups, relay));
         return at ? study.network.bus_by_id(at->bus).base_kv : 0.0;
     };
+    t.from_power_flow = study.cases.coordination.from_power_flow;
     t.one_voltage = kv(t.key.primary_id) == kv(t.key.backup_id);
     return t;
 }
 
-FaultSetup fault_at(const protection::FaultPlace& place, Real percent, FaultType type) {
+FaultSetup fault_at(const protection::FaultPlace& place, Real percent, FaultType type, bool from_power_flow) {
     FaultSetup f;
     f.type = type;
+    f.from_power_flow = from_power_flow;
     if (place.at.kind == Kind::Bus) {
         f.bus_id = place.at.id;
     } else {
@@ -158,7 +161,7 @@ struct Worst {
 /// two places with the same answer have no end of a zone between them. `near_pct` is how far along the line it is, if that
 /// should count for the reach of zones.
 std::string test(const Testers& testers, const NetworkModel& net, const FaultSetup& fault, std::size_t type, std::optional<Real> near_pct, Worst& worst) {
-    const auto solved = shortcircuit::ShortCircuitSolver::simulate_fault(net, spec_of(fault));
+    const auto solved = solve_in(net, fault);
     std::string state;
     if (!solved.success) return state;
     for (std::size_t i = 0; i < testers.size(); ++i) {
@@ -210,7 +213,7 @@ std::string test(const Testers& testers, const NetworkModel& net, const FaultSet
 /// Faults along a line, closer together wherever something changes: margins jump where a zone ends.
 void walk(const Testers& testers, const NetworkModel& net, const protection::FaultPlace& place, std::size_t type, Real r_ohm, Worst& worst) {
     const auto at = [&](Real percent) {
-        FaultSetup f = fault_at(place, percent, kPairFaults[type]);
+        FaultSetup f = fault_at(place, percent, kPairFaults[type], testers.front()->from_power_flow);
         f.r_ohm = r_ohm;
         return test(testers, net, f, type, r_ohm == 0.0 ? std::optional(percent) : std::nullopt, worst);
     };
@@ -237,7 +240,7 @@ Worst worst_places(const Testers& testers, const NetworkModel& net, std::size_t 
     for (const auto& place : testers.front()->places) {
         if (!in_service(net, place.at)) continue;
         if (place.at.kind == Kind::Bus) {
-            FaultSetup f = fault_at(place, 0.0, kPairFaults[type]);
+            FaultSetup f = fault_at(place, 0.0, kPairFaults[type], testers.front()->from_power_flow);
             test(testers, net, f, type, std::nullopt, worst);
             f.r_ohm = r_ohm;
             if (r_ohm > 0.0) test(testers, net, f, type, std::nullopt, worst);
@@ -246,7 +249,7 @@ Worst worst_places(const Testers& testers, const NetworkModel& net, std::size_t 
         walk(testers, net, place, type, 0.0, worst);
         if (r_ohm > 0.0) walk(testers, net, place, type, r_ohm, worst);
         if (setup.far_end_open && testers.front()->key.kind == PairKind::Time) {
-            FaultSetup f = fault_at(place, 100.0, kPairFaults[type]);
+            FaultSetup f = fault_at(place, 100.0, kPairFaults[type], testers.front()->from_power_flow);
             f.where = place.from_near ? FaultLocationKind::LineEndTo : FaultLocationKind::LineEndFrom;
             test(testers, net, f, type, std::nullopt, worst);
         }
@@ -318,7 +321,7 @@ Prepared prepare(const edit::Study& study, const std::vector<Pair>& pairs) {
 std::string signature_with(const edit::Study& study, const PairSettings& pair, const std::string& network) {
     const auto& setup = study.cases.coordination;
     std::string text = network + std::to_string(margin_of(study.cases, pair)) + kSearchVersion;
-    text += std::to_string(setup.buses_out) + (setup.two_out ? "two" : "one") + (setup.far_end_open ? "open" : "closed") + std::to_string(setup.ground_r_ohm);
+    text += std::to_string(setup.buses_out) + (setup.two_out ? "two" : "one") + (setup.far_end_open ? "open" : "closed") + (setup.from_power_flow ? "flow" : "flat") + std::to_string(setup.ground_r_ohm);
     for (const auto& cell : matrix_of(study, pair)) text += cell.primary + "/" + cell.backup + ";";
     return hash_of(text + relays_text(study, {pair.primary_id, pair.backup_id}));
 }
@@ -674,6 +677,7 @@ std::vector<PairOutcome> evaluate_pairs(const edit::Study& study, const std::vec
         out[i].problem = ready.problems[i];
         const auto& s = pairs[i].settings;
         out[i].searched = !s.searched.empty();
+        out[i].unsolved = out[i].searched ? s.unsolved : 0;
         bool missing = false;
         for (std::size_t type = 0; type < kPairFaults.size(); ++type) missing |= study.cases.coordination.fault_types[type] && !s.searched_types[type];
         out[i].search_again = out[i].searched && (missing || s.searched != signature_with(study, s, network));
@@ -762,6 +766,7 @@ std::vector<PairSearch> find_worst(const edit::Study& study, const std::vector<P
     struct Job {
         std::vector<std::size_t> members;
         std::vector<Ref> outages;
+        bool solved{false};
     };
     std::vector<Job> jobs;
     for (const auto& members : grouped(ready.testers)) {
@@ -770,7 +775,7 @@ std::vector<PairSearch> find_worst(const edit::Study& study, const std::vector<P
         for (const std::size_t i : members) {
             for (auto& set : outage_sets(outages_near(study, out[i].key, study.cases.coordination.buses_out), study.cases.coordination.two_out)) sets[std::move(set)].push_back(i);
         }
-        for (auto& [set, who] : sets) jobs.push_back({std::move(who), set});
+        for (auto& [set, who] : sets) jobs.push_back({std::move(who), set, false});
     }
     p.done = 0;
     p.total = static_cast<int>(jobs.size());
@@ -782,17 +787,29 @@ std::vector<PairSearch> find_worst(const edit::Study& study, const std::vector<P
     std::vector<std::vector<Worst>> found(jobs.size()); // by job and type
     in_parallel(jobs.size(), [&](std::size_t j) {
         if (p.stop) return;
-        const Job& job = jobs[j];
-        const NetworkModel net = with_outages(study.network, job.outages);
+        Job& job = jobs[j];
+        const auto net = with_outages(study.network, job.outages, study.cases.coordination.from_power_flow);
+        job.solved = net.has_value();
+        if (!net) {
+            ++p.done;
+            return;
+        }
         Testers testers;
         for (const std::size_t i : job.members) testers.push_back(&*ready.testers[i]);
         for (std::size_t type = 0; type < kPairFaults.size() && !p.stop; ++type) {
-            found[j].push_back(ready.solvable[type] ? worst_places(testers, net, type, study.cases.coordination) : Worst(testers));
+            found[j].push_back(ready.solvable[type] ? worst_places(testers, *net, type, study.cases.coordination) : Worst(testers));
         }
         ++p.done;
     });
     if (p.stop) return {};
     for (std::size_t j = 0; j < jobs.size(); ++j) {
+        if (!jobs[j].solved) {
+            for (const std::size_t i : jobs[j].members) {
+                if (jobs[j].outages.empty()) out[i].problem = kNoPowerFlow;
+                else out[i].unsolved.push_back(jobs[j].outages);
+            }
+            continue;
+        }
         for (std::size_t type = 0; type < kPairFaults.size(); ++type) {
             for (std::size_t k = 0; k < jobs[j].members.size(); ++k) {
                 auto& checks = found[j][type].of[k];
@@ -826,7 +843,7 @@ std::vector<PairSearch> find_worst(const edit::Study& study, const std::vector<P
         for (auto& t : all) {
             if (p.stop || refined == kRefined) break;
             if (ruled_out(pairs[i].settings, t.outages)) continue;
-            refine(*ready.testers[i], c, with_outages(study.network, t.outages), type, t);
+            refine(*ready.testers[i], c, *with_outages(study.network, t.outages, t.fault.from_power_flow), type, t);
             ++refined;
         }
         rank(out[i].checks[c].check, all);
@@ -856,6 +873,7 @@ void store_worst(edit::Study& study, const PairSearch& search) {
         pair.searched_types[type] = search.types[type] || (pair.searched_types[type] && pair.searched == search.signature);
     }
     pair.searched = search.signature;
+    pair.unsolved = static_cast<int>(std::count_if(search.unsolved.begin(), search.unsolved.end(), [&pair](const auto& o) { return !ruled_out(pair, o); }));
     auto& cases = study.cases.pair_cases;
     std::erase_if(cases, [&](const PairCase& c) { return c.pair_id == pair.id && !c.custom && !c.fixed && !search.of(c.check); }); // not ticked any more
     for (const auto& [check, tried] : search.checks) {

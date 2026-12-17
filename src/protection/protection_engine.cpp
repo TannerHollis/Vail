@@ -370,6 +370,7 @@ constexpr Real kNever = 1e9;
 struct TimedRelay {
     std::map<std::string, Real> progress; // by element: the part of its time that has passed
     std::optional<Real> opens;            // when its breaker opens, once it has tripped
+    std::string tripped_by;
     bool open{false};
 };
 
@@ -378,20 +379,49 @@ struct NextTrip {
     std::string element;
 };
 
-enum class Looks { Forward, Reverse, Both };
-
-/// Where an element of a relay looks. Elements of a pilot scheme have their role by name, but never against their direction.
-Looks looks(const RelayGroup& rg, const std::string& id) {
-    const auto of = [](DirectionMode d) { return d == DirectionMode::Forward ? Looks::Forward : d == DirectionMode::Reverse ? Looks::Reverse : Looks::Both; };
-    for (const auto& e : rg.oc_elements) if (e.id == id) return of(e.direction);
-    for (const auto& z : rg.distance_zones) if (z.id == id) return of(z.direction);
-    return Looks::Both;
+PilotRole role_of(const RelayGroup& rg, const std::string& id) {
+    for (const auto& e : rg.oc_elements) if (e.id == id) return role_in_scheme(e);
+    for (const auto& z : rg.distance_zones) if (z.id == id) return role_in_scheme(z);
+    return PilotRole::None;
 }
 
-/// Check directional supervision for an OvercurrentElement
+/// Open the breakers that a relay trips. One at the side of a transformer opens its own side, but a differential element, or a
+/// relay in the neutral, opens them all.
+void open_breakers(NetworkModel& net, const RelayGroup& rg, const std::string& element) {
+    const bool all = is_neutral(rg.end) || std::any_of(rg.diff_elements.begin(), rg.diff_elements.end(), [&element](const auto& d) { return d.id == element; });
+    const auto trips = [&](End side) { return all || rg.end == side; };
+    switch (rg.branch.kind) {
+        case Kind::Line:
+            for (auto& line : net.lines_mut()) {
+                if (line.id == rg.branch.id) (rg.end == End::First ? line.breaker_from_closed : line.breaker_to_closed) = {false, false, false};
+            }
+            break;
+        case Kind::Transformer2W:
+            for (auto& x : net.transformers_2w_mut()) {
+                if (x.id != rg.branch.id) continue;
+                if (trips(End::First)) x.breaker_primary_closed = false;
+                if (trips(End::Second)) x.breaker_secondary_closed = false;
+            }
+            break;
+        case Kind::Transformer3W:
+            for (auto& x : net.transformers_3w_mut()) {
+                if (x.id != rg.branch.id) continue;
+                if (trips(End::First)) x.breaker_primary_closed = false;
+                if (trips(End::Second)) x.breaker_secondary_closed = false;
+                if (trips(End::Third)) x.breaker_tertiary_closed = false;
+            }
+            break;
+        case Kind::GroundingBank:
+            for (auto& g : net.grounding_banks_mut()) if (g.id == rg.branch.id) g.in_service = false;
+            break;
+        default: break;
+    }
+}
+
 /// The least current in a neutral that gives a direction, as a part of the current that it is compared with.
 constexpr Real kEnoughNeutral = 0.05;
 
+/// Check directional supervision for an OvercurrentElement
 bool check_oc_direction(
     const OvercurrentElement& oc,
     const PhaseABC& v_sec_abc,
@@ -757,31 +787,16 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
 
         apply_enabling(rg, ev.element_ops);
 
-        // Determine pilot transmit assertions (Permissive TX from Zone 2 / Forward 67N, Blocking TX from Reverse Z3/67R)
+        // What the relay sends to the other end
         for (const auto& op : ev.element_ops) {
             if (!op.picked_up) continue;
-            const std::string called = rg.short_name(op.element_id);
-            const Looks way = looks(rg, op.element_id);
-            if (way == Looks::Reverse && rg.pilot_scheme.scheme_type != PilotSchemeType::DCB) continue;
-            if (way == Looks::Forward && rg.pilot_scheme.scheme_type == PilotSchemeType::DCB) continue;
-            if (rg.pilot_scheme.scheme_type == PilotSchemeType::PUTT) {
-                if (called.find("Z1") != std::string::npos) {
-                    ev.asserts_permissive_tx = true;
-                }
-            } else if (rg.pilot_scheme.scheme_type == PilotSchemeType::POTT ||
-                       rg.pilot_scheme.scheme_type == PilotSchemeType::DCUB) {
-                if (called.find("Z2") != std::string::npos ||
-                    called.find("67") != std::string::npos ||
-                    called.find("Z1") != std::string::npos) {
-                    ev.asserts_permissive_tx = true;
-                }
-            } else if (rg.pilot_scheme.scheme_type == PilotSchemeType::DCB) {
-                // Reverse elements send blocking carrier
-                if (way == Looks::Reverse || called.find("R") != std::string::npos ||
-                    called.find("Z3") != std::string::npos ||
-                    called.find("Z4") != std::string::npos) {
-                    ev.asserts_blocking_tx = true;
-                }
+            const PilotRole role = role_of(rg, op.element_id);
+            switch (rg.pilot_scheme.scheme_type) {
+                case PilotSchemeType::StepDistanceAndOC: break;
+                case PilotSchemeType::PUTT: ev.asserts_permissive_tx |= role == PilotRole::Underreaching; break;
+                case PilotSchemeType::POTT:
+                case PilotSchemeType::DCUB: ev.asserts_permissive_tx |= role == PilotRole::Underreaching || role == PilotRole::Overreaching; break;
+                case PilotSchemeType::DCB: ev.asserts_blocking_tx |= role == PilotRole::Blocking; break;
             }
         }
     }
@@ -922,19 +937,14 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
         }
 
         if (ps.scheme_type != PilotSchemeType::StepDistanceAndOC) {
-            bool local_z2_or_67_picked_up = false;
-            for (const auto& op : ev.element_ops) {
-                const std::string called = rg.short_name(op.element_id);
-                if (op.picked_up && looks(rg, op.element_id) != Looks::Reverse && (called.find("Z2") != std::string::npos || called.find("67") != std::string::npos)) {
-                    local_z2_or_67_picked_up = true;
-                    break;
-                }
-            }
+            const bool overreaching_picked_up = std::any_of(ev.element_ops.begin(), ev.element_ops.end(), [&rg](const auto& op) {
+                return op.picked_up && role_of(rg, op.element_id) == PilotRole::Overreaching;
+            });
 
             if ((ps.scheme_type == PilotSchemeType::PUTT ||
                  ps.scheme_type == PilotSchemeType::POTT ||
                  ps.scheme_type == PilotSchemeType::DCUB) &&
-                local_z2_or_67_picked_up && rx_permissive) {
+                overreaching_picked_up && rx_permissive) {
                 ElementOperation scheme_op{};
                 scheme_op.element_id = (ps.scheme_type == PilotSchemeType::PUTT) ? "PUTT_TRIP" : "POTT_TRIP";
                 scheme_op.element_type = "SCHEME";
@@ -942,7 +952,7 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
                 scheme_op.relay_operate_time_sec = ps.channel_delay_sec;
                 scheme_op.breaker_clear_time_sec = ps.channel_delay_sec + rg.breaker_interrupt_time_sec;
                 ev.element_ops.push_back(std::move(scheme_op));
-            } else if (ps.scheme_type == PilotSchemeType::DCB && local_z2_or_67_picked_up && !rx_blocking) {
+            } else if (ps.scheme_type == PilotSchemeType::DCB && overreaching_picked_up && !rx_blocking) {
                 ElementOperation scheme_op{};
                 scheme_op.element_id = "DCB_UNBLOCKED_TRIP";
                 scheme_op.element_type = "SCHEME";
@@ -1059,6 +1069,7 @@ SteppedEventReport ProtectionEngine::run_stepped_event(
             auto& state = states[i];
             if (state.open || state.opens || next[i].trips > earliest_open) continue;
             state.opens = next[i].trips + relay_groups[i].breaker_interrupt_time_sec;
+            state.tripped_by = next[i].element;
             record(step + 1, next[i].trips, SteppedEventType::RelayTripCommand, evals[i], next[i].element, fault_res.max_phase_fault_amps,
                    evals[i].relay_group_name + " element " + next[i].element + " asserted TRIP");
         }
@@ -1068,18 +1079,10 @@ SteppedEventReport ProtectionEngine::run_stepped_event(
             if (state.open || !state.opens || *state.opens > earliest_open + kTogether) continue;
             state.open = true;
             step_end = std::max(step_end, *state.opens);
-            record(step + 1, *state.opens, SteppedEventType::BreakerOpened, evals[i], next[i].element, fault_res.max_phase_fault_amps,
+            record(step + 1, *state.opens, SteppedEventType::BreakerOpened, evals[i], state.tripped_by, fault_res.max_phase_fault_amps,
                    "Breaker opened at " + evals[i].relay_group_name);
 
-            // The model has no breakers at the sides of a transformer, so it goes out as a whole.
-            const Ref opened = relay_groups[i].branch;
-            for (auto& x : work_net.transformers_2w_mut()) if (opened == Ref{Kind::Transformer2W, x.id}) x.in_service = false;
-            for (auto& x : work_net.transformers_3w_mut()) if (opened == Ref{Kind::Transformer3W, x.id}) x.in_service = false;
-            for (auto& g : work_net.grounding_banks_mut()) if (opened == Ref{Kind::GroundingBank, g.id}) g.in_service = false;
-            for (auto& line : work_net.lines_mut()) {
-                if (opened != Ref{Kind::Line, line.id}) continue;
-                (relay_groups[i].end == End::First ? line.breaker_from_closed : line.breaker_to_closed) = {false, false, false};
-            }
+            open_breakers(work_net, relay_groups[i], state.tripped_by);
         }
         if (fault_spec.location_kind != shortcircuit::FaultLocationKind::Bus) {
             const auto* line = find_id(work_net.lines(), fault_spec.target_line_id);

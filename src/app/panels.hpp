@@ -10,7 +10,6 @@
 #include <optional>
 #include <vector>
 
-class QButtonGroup;
 class QComboBox;
 class QDoubleSpinBox;
 class QFormLayout;
@@ -18,6 +17,7 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QTableWidget;
+class QToolButton;
 class QTreeWidget;
 class QTreeWidgetItem;
 
@@ -112,16 +112,16 @@ public:
 
 signals:
     void changed();
-    void summary_requested();
     void clear_requested();
     void save_requested();
 
 private:
-    enum class Shape { ThreePhase, TwoPhaseGround, OnePhaseGround, TwoPhase };
+    enum class Shape { ThreePhase, TwoPhaseGround, OnePhaseGround, TwoPhase, OneOpen, TwoOpen };
     void show_type(shortcircuit::FaultType type);
     void update_case();
     void update_phases();
-    void show_line_fields(bool line);
+    void update_fields();
+    [[nodiscard]] bool open_phase() const;
     void touched();
 
     std::optional<Ref> location_;
@@ -132,17 +132,20 @@ private:
     QFormLayout* form_;
     QLabel* location_label_;
     QLabel* case_label_;
-    QPushButton* save_;
+    QToolButton* save_;
     QComboBox* where_;
     ExactBox percent_;
-    QButtonGroup* shapes_;
+    QComboBox* types_; // in the order of Shape
     QComboBox* phases_;
     ExactBox resistance_;
     ExactBox reactance_;
+    QWidget* impedance_; // both of them
     QComboBox* pre_fault_;
+    QLabel* result_title_;
     QLabel* headline_;
-    QLabel* detail_;
     QTableWidget* table_;
+    QLabel* note_;
+    int pre_fault_before_{0}; // open conductors set it to the power flow
     bool quiet_{false};
 };
 

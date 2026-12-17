@@ -83,16 +83,18 @@ void EquipmentSketch::paintEvent(QPaintEvent*) {
         return;
     }
 
+    const auto breaker = [&](const EquipmentSketch::End& end, qreal x, qreal at) {
+        const QColor color = theme.diagram.voltage_color(end.kv);
+        p.setPen(QPen(color, 2.0));
+        p.setBrush(end.breaker_open ? theme.diagram.canvas : color); // filled is closed, as on the diagram
+        p.drawRect(QRectF(x - 6.0, at - 6.0, 12.0, 12.0));
+    };
     p.setBrush(Qt::NoBrush);
     if (contents_.kind == Kind::Line) {
         p.setPen(wire(ends[0].kv));
         p.drawLine(QPointF(x0, y), QPointF(x1, y));
-        for (const auto& [x, open] : {std::pair{x0 + 22.0, ends[0].breaker_open}, std::pair{x1 - 22.0, ends[1].breaker_open}}) {
-            const QColor color = theme.diagram.voltage_color(ends[0].kv);
-            p.setPen(QPen(color, 2.0));
-            p.setBrush(open ? theme.diagram.canvas : color); // filled is closed, as on the diagram
-            p.drawRect(QRectF(x - 6.0, y - 6.0, 12.0, 12.0));
-        }
+        breaker(ends[0], x0 + 22.0, y);
+        breaker(ends[1], x1 - 22.0, y);
         name_y = y - 14.0 - line;
     } else if (contents_.kind == Kind::Transformer2W || contents_.kind == Kind::Transformer3W) {
         const bool three = ends.size() > 2;
@@ -110,6 +112,9 @@ void EquipmentSketch::paintEvent(QPaintEvent*) {
             const qreal from = mid + apart + r;
             p.drawPolyline(QPolygonF{QPointF(from, cy), QPointF(from + 24.0, cy), QPointF(from + 24.0, y + dy), QPointF(x1, y + dy)});
         }
+        breaker(ends[0], x0 + 22.0, y);
+        for (std::size_t i = 1; i < ends.size(); ++i) breaker(ends[i], x1 - 22.0, !three ? y : y + (i == 1 ? -up : up));
+        p.setBrush(Qt::NoBrush);
         if (three) {
             bus(ends[1], x1, y - up, 25.0, false);
             bus(ends[2], x1, y + up, 25.0, false);

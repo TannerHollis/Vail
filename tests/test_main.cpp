@@ -32,6 +32,8 @@ int main() {
         vail::tests::run_study_tests();
         vail::tests::run_pair_tests();
         vail::tests::run_transformer_tests();
+        std::cout << "Running open conductor tests...\n";
+        vail::tests::run_open_conductor_tests();
 
         std::cout << "All tests passed.\n";
         return 0;

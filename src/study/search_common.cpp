@@ -72,10 +72,18 @@ std::vector<std::vector<Ref>> outage_sets(const std::vector<Ref>& near, bool two
 
 std::size_t count_sets(std::size_t near, bool two_out) { return 1 + near + (two_out && near > 0 ? near * (near - 1) / 2 : 0); }
 
-NetworkModel with_outages(const NetworkModel& net, const std::vector<Ref>& outages) {
+std::optional<NetworkModel> with_outages(const NetworkModel& net, const std::vector<Ref>& outages, bool from_power_flow) {
     Case c;
     c.outages = outages;
-    return with_conditions(net, c);
+    NetworkModel out = with_conditions(net, c);
+    return from_power_flow ? with_power_flow(std::move(out)) : std::optional(std::move(out));
+}
+
+shortcircuit::FaultResult solve_in(const NetworkModel& net, const FaultSetup& fault) {
+    shortcircuit::ShortCircuitOptions options;
+    options.include_ibr_contributions = fault.inverters;
+    if (fault.from_power_flow) options.pre_fault = shortcircuit::PreFaultCondition::PowerFlow;
+    return shortcircuit::ShortCircuitSolver::simulate_fault(net, spec_of(fault), options);
 }
 
 std::string hash_of(const std::string& text) { // FNV-1a

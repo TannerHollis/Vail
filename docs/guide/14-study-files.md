@@ -21,7 +21,7 @@ following sample is the start of the file for the 6-bus study. Long records are 
 ```json six-bus.json
 {
   "format": "vail-study",
-  "version": 4,
+  "version": 5,
   "base_mva": 100,
   "frequency_hz": 60,
   "substations": [
@@ -84,7 +84,7 @@ the following table, and it accepts them in any order.
 
 | Part | Holds | How others name a record |
 |---|---|---|
-| `format`, `version` | `"vail-study"` and 4 | |
+| `format`, `version` | `"vail-study"` and 5 | |
 | `base_mva`, `frequency_hz` | The base for every per-unit value, and the system frequency | |
 | `substations` | Name and coordinates | `substation_id` in a bus |
 | `buses` | Voltage level, type, voltage, limits, and place in the diagram | `bus_from`, `bus_id`, and similar keys, or kind 0 |
@@ -277,7 +277,7 @@ The output is as follows:
 
 <!-- output: ch14_follow_line.py -->
 ```output
-26,637 characters, 63 lines, version 4
+27,513 characters, 63 lines, version 5
 
 Line 1, LINE_2_3_CKT1: bus 2 to bus 3, 25 miles
 Bus 2, SUBA_138: 138 kV, so 1 pu is 190.44 ohm
@@ -480,17 +480,18 @@ unknown key. Each message after that says what is wrong and where, so you can fi
 
 ## Files from earlier versions
 
-The `version` says which parts a file can have. Vail opens versions 1 to 4, and always saves version 4. The following table lists what
+The `version` says which parts a file can have. Vail opens versions 1 to 5, and always saves version 5. The following table lists what
 each version brought and what Vail converts.
 
 | Version | What a file holds | What Vail does when it opens one |
 |---|---|---|
 | 1 | Only buses, lines, transformers, and generators, with no negative-sequence data for lines | Copies `r1_pu`, `x1_pu`, and `b1_pu` of each line to the negative sequence, skips the relays, and shows a warning that lists what such files didn't store |
-| 2 | Everything in the model, with relays | Reads it, with the two conversions that follow |
+| 2 | Everything in the model, with relays | Reads it, with the conversions that follow |
 | 3 | Also power flow and fault cases | Reads it, with the same conversions |
-| 4 | Also studies, contingencies, pairs, and coverage | Reads it as it is |
+| 4 | Also studies, contingencies, pairs, and coverage | Sets the role of each element in a pilot scheme from its name, as earlier versions of Vail did. Versions 2 and 3 get the same. |
+| 5 | Also roles in pilot schemes, breakers of transformers, and what an inverter does at low voltage | Reads it as it is |
 
-Two conversions don't depend on the version, but on the keys that are there:
+Two more conversions don't depend on the version, but on the keys that are there:
 
 - **Ratios of a relay.** Older files keep one `transformers` object with the CT and VT ratios for a whole relay. The reader copies it
   into every element.
@@ -515,9 +516,9 @@ The last line of the output in the previous section is a version 2 relay after b
 and both elements got the CT of 1200 to 5.
 
 A file can also have the format name `vale-study`, an older spelling, which opens the same way. A file without a `format` opens if it
-has `buses`. A file with a version above 4 is refused, because this version can't know what its fields mean.
+has `buses`. A file with a version above 5 is refused, because this version can't know what its fields mean.
 
-> **Important:** Opening an old file doesn't change it. Saving does: the file becomes version 4, and an earlier version of Vail can't
+> **Important:** Opening an old file doesn't change it. Saving does: the file becomes version 5, and an earlier version of Vail can't
 > open it any more. Use **File > Save As** if you need both.
 
 ## How saving protects your work

@@ -4,13 +4,11 @@ What is known to be missing or wrong, and not fixed yet. The [guide](guide/19-li
 
 ## Solvers and relays
 
-- The angle of an inverter's current during a close fault is a model choice. Below 10% of the voltage before the fault, it moves toward the angle from before the fault. Real controls differ.
-- In a stepped event, a transformer goes out as a whole, because the model has no breakers at its sides.
-- Elements get their role in a pilot scheme from their names. Their direction can only rule a role out.
-- The search for worst cases always uses a flat voltage profile.
 - `run_fault_sweep` leaves out inverters. The application and the Python module do not use it.
+- The breaker of a line opens all three poles. One open pole can be studied as an open conductor, but not in the power flow.
+- An open conductor and a ground fault at the same place can't be solved together.
+- With a start from the power flow, an outage that splits the network has no solution, because only one part has a swing bus.
 - The arc-flash function has the name of IEEE 1584 and does not follow it.
-- The open-phase faults of the C++ core give the current in the line, and no voltages elsewhere.
 - The sparse solver has no tests of its own.
 
 ## Import, export, and the C interface

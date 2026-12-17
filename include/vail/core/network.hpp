@@ -211,6 +211,8 @@ struct Transformer2W {
     Real tap_step_pu{0.00625}; // 5/8% standard step
 
     Real rate_a_mva{100.0};
+    bool breaker_primary_closed{true}; // an open side is cut off from its bus
+    bool breaker_secondary_closed{true};
     bool in_service{true};
 
     // For its damage curve. Zero means not entered.
@@ -219,6 +221,14 @@ struct Transformer2W {
 
     Real mva_base{100.0}; // Nameplate base used for data entry; impedances above stay on the system base
     BranchGraphic graphic;
+
+    /// The buses that it joins to each other as it is now.
+    [[nodiscard]] std::vector<int> joined_buses() const {
+        std::vector<int> out;
+        if (in_service && breaker_primary_closed) out.push_back(bus_primary);
+        if (in_service && breaker_secondary_closed) out.push_back(bus_secondary);
+        return out;
+    }
 };
 
 struct Transformer3W {
@@ -249,9 +259,20 @@ struct Transformer3W {
     Real tap_primary_pu{1.0};
     Real tap_secondary_pu{1.0};
     Real tap_tertiary_pu{1.0};
+    bool breaker_primary_closed{true};
+    bool breaker_secondary_closed{true};
+    bool breaker_tertiary_closed{true};
     bool in_service{true};
 
     Xfmr3Graphic graphic;
+
+    [[nodiscard]] std::vector<int> joined_buses() const {
+        std::vector<int> out;
+        if (in_service && breaker_primary_closed) out.push_back(bus_primary);
+        if (in_service && breaker_secondary_closed) out.push_back(bus_secondary);
+        if (in_service && breaker_tertiary_closed) out.push_back(bus_tertiary);
+        return out;
+    }
 };
 
 struct Generator {
@@ -292,6 +313,13 @@ struct Generator {
     }
 };
 
+/// What an inverter does when a fault takes away the voltage that its controls follow. The numbers are stored in study files.
+enum class LowVoltageMode : std::uint8_t {
+    HoldAngle = 0,     // keeps the angle from before the fault
+    FollowVoltage = 1, // follows what is left, although that may be only what its own current makes
+    Cease = 2          // supplies nothing below a set voltage (momentary cessation)
+};
+
 /// IEEE 2800 Inverter-Based Resource (Type 3 / Type 4 Wind, Solar PV, BESS)
 /// Modeled as a voltage-dependent current source during short-circuit studies.
 struct InverterBasedResource {
@@ -312,6 +340,8 @@ struct InverterBasedResource {
     Real k_v2{2.0};                  // Negative-sequence current factor: Iq2 = k_v2 * V2
     bool inject_negative_sequence{true};
     bool reactive_priority{true};    // True = Q-priority, False = P-priority
+    LowVoltageMode low_voltage_mode{LowVoltageMode::HoldAngle};
+    Real cease_below_pu{0.50};       // for Cease: of the positive-sequence voltage that the grid leaves
     bool in_service{true};
 
     EquipmentGraphic graphic;

@@ -38,4 +38,5 @@ void run_case_tests();
 void run_study_tests();
 void run_pair_tests();
 void run_transformer_tests();
+void run_open_conductor_tests();
 } // namespace vail::tests

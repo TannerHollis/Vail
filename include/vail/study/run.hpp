@@ -32,8 +32,9 @@ void set_in_service(NetworkModel& net, Ref ref, bool in);
 [[nodiscard]] powerflow::PowerFlowOptions options_of(const FlowSetup& c);
 [[nodiscard]] shortcircuit::FaultSpec spec_of(const FaultSetup& c);
 
-/// Whether a fault type involves the ground, and so needs zero-sequence data.
+/// Whether a fault type involves the ground.
 [[nodiscard]] bool to_ground(shortcircuit::FaultType type);
+[[nodiscard]] bool needs_zero_sequence(shortcircuit::FaultType type); // the same, or open conductors
 
 /// Result of running a case. Without a result, `problem` says why in one sentence and `issues` has any details.
 /// `issues` can also hold warnings about a case that was solved.
@@ -54,6 +55,8 @@ struct Outcome {
 /// A warning when the sources at the swing bus would have to give more or less Mvar than their limits allow. The solver has nothing else
 /// that can hold the reference voltage, so it does not enforce these limits.
 [[nodiscard]] std::optional<edit::Issue> swing_issue(const NetworkModel& net, const powerflow::PowerFlowResult& result);
+/// The network with the voltages of its power flow, for faults that start from it. Nothing if that has no solution.
+[[nodiscard]] std::optional<NetworkModel> with_power_flow(NetworkModel net);
 [[nodiscard]] Outcome<shortcircuit::FaultResult> solve(const NetworkModel& net, const FaultSetup& setup);
 
 /// The same fault at each of these percents of its line, with the breakers at both ends closed.

@@ -1,10 +1,10 @@
 #include "panels.hpp"
 
 #include "cases.hpp"
+#include "form_kit.hpp"
 #include "theme.hpp"
 
 #include <QApplication>
-#include <QButtonGroup>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
@@ -12,8 +12,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
-#include <QScrollArea>
 #include <QSignalBlocker>
+#include <QStandardItemModel>
 #include <QTableWidget>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -63,6 +63,7 @@ using Rows = std::vector<std::pair<QString, QString>>;
 Rows describe(const NetworkModel& net, Ref ref) {
     Rows rows;
     const auto add = [&rows](const QString& name, const QString& value) { rows.emplace_back(name, value); };
+    const auto open_at = [&](int bus, bool open) { if (open) add(QObject::tr("Open breaker"), bus_text(net, bus)); };
     const auto status = [&](bool in_service) { add(QObject::tr("Status"), in_service ? QObject::tr("In service") : QObject::tr("Out of service")); };
     switch (ref.kind) {
         case Kind::Bus: {
@@ -85,6 +86,8 @@ Rows describe(const NetworkModel& net, Ref ref) {
             add(QObject::tr("Length"), number(l.length_miles) + " mi");
             add(QObject::tr("Rating"), number(l.rate_a_mva) + " MVA");
             if (l.max_load_mva > 0.0) add(QObject::tr("Maximum load"), number(l.max_load_mva) + " MVA");
+            open_at(l.bus_from, !l.breaker_from_closed[0] && !l.breaker_from_closed[1] && !l.breaker_from_closed[2]);
+            open_at(l.bus_to, !l.breaker_to_closed[0] && !l.breaker_to_closed[1] && !l.breaker_to_closed[2]);
             status(l.in_service);
             break;
         }
@@ -98,6 +101,8 @@ Rows describe(const NetworkModel& net, Ref ref) {
             add(QObject::tr("Z0 (pu)"), complex_text({x.r0_pu, x.x0_pu}));
             add(QObject::tr("Taps"), QString("%1 : %2").arg(number(x.tap_primary_pu), number(x.tap_secondary_pu)));
             add(QObject::tr("Rating"), number(x.rate_a_mva) + " MVA");
+            open_at(x.bus_primary, !x.breaker_primary_closed);
+            open_at(x.bus_secondary, !x.breaker_secondary_closed);
             status(x.in_service);
             break;
         }
@@ -109,6 +114,9 @@ Rows describe(const NetworkModel& net, Ref ref) {
             add(QObject::tr("Primary winding"), connection_text(x.conn_primary));
             add(QObject::tr("Secondary winding"), connection_text(x.conn_secondary));
             add(QObject::tr("Tertiary winding"), connection_text(x.conn_tertiary));
+            open_at(x.bus_primary, !x.breaker_primary_closed);
+            open_at(x.bus_secondary, !x.breaker_secondary_closed);
+            open_at(x.bus_tertiary, !x.breaker_tertiary_closed);
             status(x.in_service);
             break;
         }
@@ -129,6 +137,9 @@ Rows describe(const NetworkModel& net, Ref ref) {
             add(QObject::tr("Output"), number(i.p_mw) + " MW");
             add(QObject::tr("Rating"), number(i.mva_rating) + " MVA");
             add(QObject::tr("Current limit"), number(i.i_max_pu) + " pu");
+            add(QObject::tr("At low voltage"), i.low_voltage_mode == LowVoltageMode::Cease           ? QObject::tr("Stops below %1 pu").arg(number(i.cease_below_pu))
+                                               : i.low_voltage_mode == LowVoltageMode::FollowVoltage ? QObject::tr("Follows the voltage")
+                                                                                                     : QObject::tr("Keeps its angle"));
             status(i.in_service);
             break;
         }
@@ -407,106 +418,125 @@ void ExactBox::set(Real value) {
 Real ExactBox::value() const { return box->value() == shown ? exact : box->value(); }
 
 FaultPanel::FaultPanel(QWidget* parent)
-    : QWidget(parent), form_(new QFormLayout), location_label_(label({}, "big")), case_label_(label({}, "muted")),
-      save_(new QPushButton), where_(new QComboBox), percent_{new QDoubleSpinBox},
-      shapes_(new QButtonGroup(this)), phases_(new QComboBox), resistance_{new QDoubleSpinBox}, reactance_{new QDoubleSpinBox},
-      pre_fault_(new QComboBox), headline_(label({}, "big")), detail_(label({}, "muted")),
-      table_(plain_table({QString(), tr("Current"), tr("Voltage")})) {
+    : QWidget(parent), form_(new QFormLayout), location_label_(titled({})), case_label_(muted()), save_(new QToolButton),
+      where_(new QComboBox), percent_{new QDoubleSpinBox}, types_(new QComboBox), phases_(new QComboBox), resistance_{new QDoubleSpinBox},
+      reactance_{new QDoubleSpinBox}, impedance_(new QWidget), pre_fault_(new QComboBox), result_title_(titled({})), headline_(titled({})),
+      table_(plain_table({QString(), tr("Current, A"), tr("Voltage, pu")})), note_(strip()) {
     const auto plain = [](QDoubleSpinBox* box, Real low, Real high, int decimals, const QString& suffix) {
         box->setButtonSymbols(QAbstractSpinBox::NoButtons);
         box->setRange(low, high);
         box->setDecimals(decimals);
         box->setSuffix(suffix);
         box->setKeyboardTracking(false);
+        box->setMinimumWidth(60);
     };
     plain(percent_.box, 0.1, 99.9, 1, " %");
     percent_.set(50.0);
-    plain(resistance_.box, 0.0, 1e5, 3, tr(" ohm"));
-    plain(reactance_.box, -1e5, 1e5, 3, tr(" ohm"));
-    pre_fault_->addItems({tr("1.0 pu everywhere"), tr("From power flow")});
+    plain(resistance_.box, 0.0, 1e5, 3, tr(" Ω"));
+    plain(reactance_.box, -1e5, 1e5, 3, tr(" Ω"));
+    resistance_.box->setPrefix("R  ");
+    reactance_.box->setPrefix("X  ");
+    pre_fault_->addItems({tr("1.0 pu everywhere"), tr("The power flow")});
+    types_->setObjectName("fault_type");
+    types_->addItems({tr("Three-phase (3LG)"), tr("Two phases to ground (2LG)"), tr("One phase to ground (1LG)"), tr("Phase to phase (LL)"),
+                      tr("One conductor open"), tr("Two conductors open")});
+    for (auto* box : {types_, phases_, where_, pre_fault_}) {
+        box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        box->setMinimumContentsLength(4);
+    }
 
-    auto* body = new QWidget;
-    auto* layout = new QVBoxLayout(body);
-    layout->setContentsMargins(12, 12, 12, 12);
-    layout->setSpacing(8);
-    layout->addWidget(location_label_);
+    auto* clear = new QToolButton;
+    clear->setIcon(themed_icon("clear"));
+    clear->setToolTip(tr("Clear the fault"));
+    save_->setIcon(themed_icon("save"));
+    for (auto* b : {save_, clear}) b->setProperty("tool", true);
+    connect(&ThemeManager::instance(), &ThemeManager::changed, this, [this, clear] {
+        save_->setIcon(themed_icon("save"));
+        clear->setIcon(themed_icon("clear"));
+    });
+    location_label_->setMinimumWidth(40);
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    QHBoxLayout* row = nullptr;
+    layout->addWidget(bar(row));
+    row->addWidget(location_label_, 1);
+    row->addWidget(save_);
+    row->addWidget(clear);
+    case_label_->setContentsMargins(12, 8, 12, 0);
     layout->addWidget(case_label_);
 
-    auto* type_row = new QHBoxLayout;
-    type_row->setSpacing(4);
-    const std::pair<QString, QString> shapes[] = {{tr("3LG"), tr("Three-phase")}, {tr("2LG"), tr("Two-phase to ground")},
-                                                  {tr("1LG"), tr("One phase to ground")}, {tr("LL"), tr("Phase to phase")}};
-    int id = 0;
-    for (const auto& [text, tip] : shapes) {
-        auto* b = new QToolButton;
-        b->setText(text);
-        b->setToolTip(tip);
-        b->setCheckable(true);
-        b->setProperty("segment", true);
-        b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        shapes_->addButton(b, id++);
-        type_row->addWidget(b);
-    }
-    shapes_->button(0)->setChecked(true);
-    layout->addLayout(type_row);
-
+    auto* both = new QHBoxLayout(impedance_);
+    both->setContentsMargins(0, 0, 0, 0);
+    both->setSpacing(6);
+    both->addWidget(resistance_.box, 1);
+    both->addWidget(reactance_.box, 1);
     auto* form = form_;
+    form->setContentsMargins(12, 10, 12, 12);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    form->setHorizontalSpacing(14);
-    form->addRow(tr("Phases"), phases_);
-    form->addRow(tr("On the line"), where_);
-    form->addRow(tr("Distance"), percent_.box);
-    form->addRow(tr("Fault R"), resistance_.box);
-    form->addRow(tr("Fault X"), reactance_.box);
-    form->addRow(tr("Pre-fault"), pre_fault_);
+    form->setHorizontalSpacing(8);
+    form->setVerticalSpacing(6);
+    const auto add = [form](const QString& name, QWidget* field) { form->addRow(form_label(name, 72), field); };
+    add(tr("Type"), types_);
+    add(tr("Phases"), phases_);
+    add(tr("Place"), where_);
+    add(tr("Distance"), percent_.box);
+    add(tr("Impedance"), impedance_);
+    add(tr("Starts from"), pre_fault_);
     layout->addLayout(form);
 
-    layout->addSpacing(6);
-    layout->addWidget(headline_);
-    layout->addWidget(detail_);
+    QHBoxLayout* result = nullptr;
+    layout->addWidget(bar(result));
+    result->addWidget(result_title_, 1);
+    result->addWidget(headline_);
+    result->addSpacing(4);
     table_->setSelectionMode(QAbstractItemView::NoSelection);
     table_->setFocusPolicy(Qt::NoFocus);
+    table_->verticalHeader()->setDefaultSectionSize(24);
+    table_->setObjectName("roomy");
+    for (const int column : {1, 2}) table_->horizontalHeaderItem(column)->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
     table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-    table_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    layout->addWidget(table_);
-    auto* buttons = new QHBoxLayout;
-    auto* summary = new QPushButton(tr("All Buses"));
-    summary->setToolTip(tr("Calculate the fault level at every bus"));
-    auto* clear = new QPushButton(tr("Clear"));
-    buttons->addWidget(summary);
-    buttons->addStretch();
-    buttons->addWidget(save_);
-    buttons->addWidget(clear);
-    layout->addLayout(buttons);
-    layout->addStretch();
+    layout->addWidget(table_, 1);
+    layout->addWidget(note_);
 
-    auto* scroll = new QScrollArea;
-    scroll->setWidgetResizable(true);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    scroll->setWidget(body);
-    auto* outer = new QVBoxLayout(this);
-    outer->setContentsMargins(0, 0, 0, 0);
-    outer->addWidget(scroll);
-
-    connect(shapes_, &QButtonGroup::idClicked, this, [this] { update_phases(); touched(); });
+    connect(types_, &QComboBox::activated, this, [this] { update_phases(); update_fields(); touched(); });
     connect(phases_, &QComboBox::currentIndexChanged, this, &FaultPanel::touched);
     connect(where_, &QComboBox::currentIndexChanged, this, [this] {
-        percent_.box->setEnabled(where_->currentIndex() == 0);
+        update_fields();
         touched();
     });
     for (auto* box : {percent_.box, resistance_.box, reactance_.box}) connect(box, &QDoubleSpinBox::valueChanged, this, &FaultPanel::touched);
     connect(pre_fault_, &QComboBox::currentIndexChanged, this, &FaultPanel::touched);
-    connect(summary, &QPushButton::clicked, this, &FaultPanel::summary_requested);
-    connect(clear, &QPushButton::clicked, this, &FaultPanel::clear_requested);
-    connect(save_, &QPushButton::clicked, this, &FaultPanel::save_requested);
+    connect(clear, &QToolButton::clicked, this, &FaultPanel::clear_requested);
+    connect(save_, &QToolButton::clicked, this, &FaultPanel::save_requested);
     update_phases();
     clear_location();
 }
 
-void FaultPanel::show_line_fields(bool line) {
-    form_->setRowVisible(where_, line);
+bool FaultPanel::open_phase() const { return types_->currentIndex() >= static_cast<int>(Shape::OneOpen); }
+
+/// Open conductors need a place along a line, have no fault impedance, and always start from the power flow.
+void FaultPanel::update_fields() {
+    const bool line = location_ && location_->kind == Kind::Line;
+    auto* choices = qobject_cast<QStandardItemModel*>(types_->model());
+    for (const Shape s : {Shape::OneOpen, Shape::TwoOpen}) {
+        auto* item = choices->item(static_cast<int>(s));
+        item->setEnabled(!location_ || line);
+        item->setToolTip(item->isEnabled() ? QString() : tr("Only along a line"));
+    }
+    const bool open = open_phase();
+    form_->setRowVisible(where_, line && !open);
     form_->setRowVisible(percent_.box, line);
+    form_->setRowVisible(impedance_, !open);
+    percent_.box->setEnabled(open || where_->currentIndex() == 0);
+    const QSignalBlocker quiet(pre_fault_);
+    if (open == pre_fault_->isEnabled()) {
+        if (open) pre_fault_before_ = pre_fault_->currentIndex();
+        pre_fault_->setCurrentIndex(open ? 1 : pre_fault_before_);
+        pre_fault_->setEnabled(!open);
+        pre_fault_->setToolTip(open ? tr("Without a current before the fault, an open conductor changes nothing") : QString());
+    }
 }
 
 void FaultPanel::touched() {
@@ -519,8 +549,9 @@ void FaultPanel::update_phases() {
     const QSignalBlocker quiet(phases_);
     const int keep = std::max(0, phases_->currentIndex());
     phases_->clear();
-    switch (static_cast<Shape>(shapes_->checkedId())) {
+    switch (static_cast<Shape>(types_->currentIndex())) {
         case Shape::ThreePhase: phases_->addItem("A-B-C"); break;
+        case Shape::OneOpen:
         case Shape::OnePhaseGround: phases_->addItems({"A", "B", "C"}); break;
         default: phases_->addItems({"B-C", "C-A", "A-B"}); break;
     }
@@ -533,6 +564,7 @@ void FaultPanel::set_bolted(FaultType type) {
     base_ = blank_;
     conditions_.clear();
     show_type(type);
+    update_fields();
     resistance_.set(0.0);
     reactance_.set(0.0);
     pre_fault_->setCurrentIndex(0);
@@ -554,15 +586,16 @@ void FaultPanel::load(const NetworkModel& net, const study::FaultCase& saved) {
     base_ = saved;
     quiet_ = true;
     show_type(saved.type);
+    update_fields();
     resistance_.set(saved.r_ohm);
     reactance_.set(saved.x_ohm);
-    pre_fault_->setCurrentIndex(saved.from_power_flow ? 1 : 0);
+    if (!open_phase()) pre_fault_->setCurrentIndex(saved.from_power_flow ? 1 : 0);
     set_location(net, saved.at(), saved.percent);
     quiet_ = true;
     if (saved.where == FaultLocationKind::LineEndFrom) where_->setCurrentIndex(1);
     else if (saved.where == FaultLocationKind::LineEndTo) where_->setCurrentIndex(2);
-    else if (saved.where == FaultLocationKind::SlidingLine) where_->setCurrentIndex(0);
-    percent_.box->setEnabled(where_->currentIndex() == 0);
+    else if (saved.where == FaultLocationKind::SlidingLine || saved.where == FaultLocationKind::SeriesLine) where_->setCurrentIndex(0);
+    update_fields();
     quiet_ = false;
     update_case();
 }
@@ -582,10 +615,9 @@ void FaultPanel::update_case() {
     if (!conditions_.isEmpty()) text += (text.isEmpty() ? "" : "\n") + conditions_;
     case_label_->setText(text);
     case_label_->setVisible(!text.isEmpty());
-    save_->setText(saved ? tr("Update Case") : pair_.isEmpty() ? tr("Save Case...") : tr("Add to Pair"));
-    save_->setToolTip(saved             ? tr("Store these settings in the case")
-                      : pair_.isEmpty() ? tr("Keep this fault so you can run it again")
-                                        : tr("Keep this fault, with the equipment now out, as a case of the pair"));
+    save_->setToolTip(saved             ? tr("Update the case with these settings")
+                      : pair_.isEmpty() ? tr("Save this fault as a case")
+                                        : tr("Add this fault to the pair, with the equipment that is out now"));
     save_->setEnabled(location_ && (!saved || changed));
 }
 
@@ -596,7 +628,9 @@ void FaultPanel::show_type(FaultType type) {
     if (type >= FaultType::LG_A && type <= FaultType::LG_C) { shape = Shape::OnePhaseGround; phase = code - static_cast<int>(FaultType::LG_A); }
     else if (type >= FaultType::LL_BC && type <= FaultType::LL_AB) { shape = Shape::TwoPhase; phase = code - static_cast<int>(FaultType::LL_BC); }
     else if (type >= FaultType::LLG_BC && type <= FaultType::LLG_AB) { shape = Shape::TwoPhaseGround; phase = code - static_cast<int>(FaultType::LLG_BC); }
-    shapes_->button(static_cast<int>(shape))->setChecked(true);
+    else if (type >= FaultType::Open2Phase_BC) { shape = Shape::TwoOpen; phase = code - static_cast<int>(FaultType::Open2Phase_BC); }
+    else if (type >= FaultType::Open1Phase_A) { shape = Shape::OneOpen; phase = code - static_cast<int>(FaultType::Open1Phase_A); }
+    types_->setCurrentIndex(static_cast<int>(shape));
     update_phases();
     phases_->setCurrentIndex(phase);
 }
@@ -607,6 +641,7 @@ void FaultPanel::set_location(const NetworkModel& net, Ref ref, Real percent) {
     const bool same = location_ && *location_ == ref;
     location_ = ref;
     location_label_->setText(equipment_name(net, ref));
+    location_label_->setToolTip(equipment_name(net, ref));
     if (line) {
         const auto& l = *find_id(net.lines(), ref.id);
         const int keep = same ? std::max(0, where_->currentIndex()) : 0;
@@ -619,9 +654,9 @@ void FaultPanel::set_location(const NetworkModel& net, Ref ref, Real percent) {
         percent_.set(percent);
     } else {
         where_->clear();
+        if (open_phase()) show_type(FaultType::LLLG);
     }
-    show_line_fields(line);
-    percent_.box->setEnabled(where_->currentIndex() == 0);
+    update_fields();
     quiet_ = false;
     conditions_ = conditions_text(net, fault());
     update_case();
@@ -632,9 +667,10 @@ void FaultPanel::clear_location() {
     base_ = blank_;
     conditions_.clear();
     location_label_->setText(tr("No fault placed"));
+    location_label_->setToolTip({});
     quiet_ = true;
     where_->clear();
-    show_line_fields(false);
+    update_fields();
     quiet_ = false;
     update_case();
     show_result({}, nullptr);
@@ -642,12 +678,12 @@ void FaultPanel::clear_location() {
 
 study::FaultCase FaultPanel::fault() const {
     study::FaultCase c = base_;
-    const FaultType first[] = {FaultType::LLLG, FaultType::LLG_BC, FaultType::LG_A, FaultType::LL_BC};
-    const int shape = shapes_->checkedId();
+    const FaultType first[] = {FaultType::LLLG, FaultType::LLG_BC, FaultType::LG_A, FaultType::LL_BC, FaultType::Open1Phase_A, FaultType::Open2Phase_BC};
+    const int shape = types_->currentIndex();
     if (shape != 0) c.type = static_cast<FaultType>(static_cast<int>(first[shape]) + std::max(0, phases_->currentIndex()));
     else if (c.type != FaultType::LLL) c.type = FaultType::LLLG; // the panel does not tell these two apart
-    c.r_ohm = resistance_.value();
-    c.x_ohm = reactance_.value();
+    c.r_ohm = open_phase() ? 0.0 : resistance_.value();
+    c.x_ohm = open_phase() ? 0.0 : reactance_.value();
     c.from_power_flow = pre_fault_->currentIndex() == 1;
     if (!location_) return c;
     if (location_->kind == Kind::Bus) {
@@ -658,48 +694,60 @@ study::FaultCase FaultPanel::fault() const {
     const FaultLocationKind kinds[] = {FaultLocationKind::SlidingLine, FaultLocationKind::LineEndFrom, FaultLocationKind::LineEndTo};
     c.where = kinds[std::clamp(where_->currentIndex(), 0, 2)];
     c.line_id = location_->id;
+    if (open_phase()) {
+        c.where = FaultLocationKind::SeriesLine;
+        c.percent = percent_.value();
+        return c;
+    }
     if (c.where == FaultLocationKind::SlidingLine) c.percent = percent_.value();
     else if (c.where != base_.where) c.percent = c.where == FaultLocationKind::LineEndFrom ? 0.0 : 100.0;
     return c;
 }
 
 void FaultPanel::show_result(const NetworkModel& net, const shortcircuit::FaultResult* r, const QString& problem) {
-    table_->setVisible(r != nullptr);
-    headline_->setVisible(r != nullptr);
-    if (!r) {
-        detail_->setText(!problem.isEmpty() ? problem : tr("Pick the fault tool, then click a bus or anywhere along a line."));
-        return;
-    }
-    const Seq012& i = r->i_fault_012_pu;
-    const Real base = units::base_current_amps(net.base_mva(), r->fault_base_kv);
-    headline_->setText(tr("%1 A").arg(QLocale().toString(r->max_phase_fault_amps, 'f', 0)));
+    QStringList notes;
+    if (!problem.isEmpty()) notes << problem;
+    else if (!r) notes << tr("Select the fault tool, then click a bus or a line.");
+    const bool open = r && shortcircuit::is_open_phase(r->spec.fault_type);
+    if (open) notes << tr("Voltages are on the side of the first bus. Z1, Z2, and Z0 are across the opening.");
+    if (r && !r->inverters_settled) notes << tr("The inverters did not settle, so the currents are only approximate.");
+    note_->setText(notes.join("<br>"));
+    note_->setVisible(!notes.isEmpty());
+    result_title_->setText(open ? tr("Still through the line") : tr("Fault current"));
+    headline_->setText(r ? tr("%1 A").arg(QLocale().toString(r->max_phase_fault_amps, 'f', 0)) : QString("-"));
     headline_->setToolTip(tr("Largest phase current"));
-    const auto ohms = [](Complex z) { return std::abs(z) > 1e5 ? QObject::tr("open") : complex_text(z); };
-    detail_->setText(tr("Z1 %1 pu\nZ2 %2 pu\nZ0 %3 pu\nX/R %4")
-                         .arg(ohms(r->z1_thevenin_pu), ohms(r->z2_thevenin_pu), ohms(r->z0_thevenin_pu),
-                              r->xr_ratio > 900.0 ? tr("no resistance") : number(r->xr_ratio, 3)) +
-                     (r->inverters_settled ? QString() : tr("\nThe inverters did not settle, so the currents are only approximate.")));
 
-    const Seq012& v = r->v_fault_012_pu;
-    const struct { QString name; Complex current, voltage; } rows[] = {
-        {tr("Phase A"), r->i_fault_abc_pu.a, r->v_fault_abc_pu.a}, {tr("Phase B"), r->i_fault_abc_pu.b, r->v_fault_abc_pu.b},
-        {tr("Phase C"), r->i_fault_abc_pu.c, r->v_fault_abc_pu.c}, {tr("Positive"), i.v1, v.v1},
-        {tr("Negative"), i.v2, v.v2}, {tr("3 x Zero"), 3.0 * i.v0, 3.0 * v.v0},
-    };
+    // The rows are there without a fault too, so that nothing moves when one is placed.
     table_->setRowCount(0);
-    const auto polar = [](Complex c, Real scale, int decimals, const QString& unit) {
-        const Real m = std::abs(c) * scale;
-        const QString text = QString("%1 %2").arg(m, 0, 'f', decimals).arg(unit);
-        return m * std::pow(10.0, decimals) < 0.5 ? text : text + QString(" ∠%1°").arg(angle_deg(c), 0, 'f', 0);
-    };
-    for (const auto& row : rows) {
+    table_->clearSpans();
+    const auto add = [this](const QString& name, const QString& left, const std::optional<QString>& right) {
         const int n = table_->rowCount();
         table_->insertRow(n);
-        table_->setItem(n, 0, cell(row.name));
-        table_->setItem(n, 1, cell(polar(row.current, base, 0, "A"), true));
-        table_->setItem(n, 2, cell(polar(row.voltage, 1.0, 3, "pu"), true));
-    }
-    table_->setFixedHeight(table_->horizontalHeader()->sizeHint().height() + 6 * 27 + 2);
+        table_->setItem(n, 0, cell(name));
+        table_->setItem(n, 1, cell(left, true));
+        if (right) table_->setItem(n, 2, cell(*right, true));
+        else table_->setSpan(n, 1, 1, 2);
+    };
+    const auto polar = [](Complex c, Real scale, int decimals) {
+        const Real m = std::abs(c) * scale;
+        const QString text = QString::number(m, 'f', decimals);
+        return m * std::pow(10.0, decimals) < 0.5 ? text : text + QString(" ∠%1°").arg(angle_deg(c), 0, 'f', 0);
+    };
+    const shortcircuit::FaultResult none{};
+    const auto& f = r ? *r : none;
+    const Real base = r ? units::base_current_amps(net.base_mva(), f.fault_base_kv) : 0.0;
+    const Seq012 &i = f.i_fault_012_pu, &v = f.v_fault_012_pu;
+    const struct { QString name; Complex current, voltage; } rows[] = {
+        {tr("Phase A"), f.i_fault_abc_pu.a, f.v_fault_abc_pu.a}, {tr("Phase B"), f.i_fault_abc_pu.b, f.v_fault_abc_pu.b},
+        {tr("Phase C"), f.i_fault_abc_pu.c, f.v_fault_abc_pu.c}, {tr("Positive"), i.v1, v.v1},
+        {tr("Negative"), i.v2, v.v2}, {tr("3 x Zero"), 3.0 * i.v0, 3.0 * v.v0},
+    };
+    for (const auto& row : rows) add(row.name, r ? polar(row.current, base, 0) : "-", r ? polar(row.voltage, 1.0, 3) : "-");
+    const auto ohms = [r](Complex z) { return !r ? QString("-") : std::abs(z) > 1e5 ? tr("open") : complex_text(z) + " pu"; };
+    add("Z1", ohms(f.z1_thevenin_pu), {});
+    add("Z2", ohms(f.z2_thevenin_pu), {});
+    add("Z0", ohms(f.z0_thevenin_pu), {});
+    if (!open) add("X/R", !r ? "-" : f.xr_ratio > 900.0 ? tr("no resistance") : number(f.xr_ratio, 3), {});
 }
 
 // ---------------------------------------------------------------------------

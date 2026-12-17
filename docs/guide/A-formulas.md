@@ -52,6 +52,8 @@ $$\begin{bmatrix} \mathbf{H} & \mathbf{N} \\ \mathbf{M} & \mathbf{L} \end{bmatri
 | 1LG | $I_0 = I_1 = I_2 = E/(Z_0 + Z_1 + Z_2 + 3Z_f)$, and $I_a = 3I_0$ | (9.6) |
 | LL | $I_1 = -I_2 = E/(Z_1 + Z_2 + Z_f)$ | (9.7) |
 | 2LG | $I_1 = E/(Z_1 + Z_2 Z_g/(Z_2 + Z_g))$ | (9.8) |
+| One conductor open | $I_0 = -Z_1 Z_2 I_L/(Z_0 Z_1 + Z_1 Z_2 + Z_2 Z_0)$, with the load current $I_L$ | (9.15) |
+| Two conductors open | $I_0 = I_1 = I_2 = Z_1 I_L/(Z_0 + Z_1 + Z_2)$ | (9.16) |
 
 The impedance at a place $m$ along a line between buses $i$ and $j$ is as follows:
 

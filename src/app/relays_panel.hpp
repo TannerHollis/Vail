@@ -92,8 +92,9 @@ private:
     void zone_form(QFormLayout* form);
     void update_note();
     UnitEdit* number(QFormLayout* form, const QString& label, const QString& unit, const Number& value, Real lowest, const QString& tip = {});
-    void choice(QFormLayout* form, const QString& label, const std::vector<std::pair<QString, int>>& options,
+    QComboBox* choice(QFormLayout* form, const QString& label, const std::vector<std::pair<QString, int>>& options,
                 const std::function<int()>& get, const std::function<void(int)>& set, const QString& tip = {});
+    void pilot(QFormLayout* form, const std::function<protection::PilotRole&()>& role, const std::function<protection::PilotRole()>& comes_to);
     void check(QFormLayout* form, const QString& label, const std::function<bool&()>& value, const QString& tip = {});
     void name(QFormLayout* form, const std::function<std::string&()>& value);
     /// Hand over the draft as one change.

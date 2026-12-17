@@ -331,15 +331,15 @@ std::vector<Issue> check(const NetworkModel& net) {
     for (const auto& x : net.transformers_2w()) {
         if (!x.in_service) continue;
         zero({x.r1_pu, x.x1_pu}, "Transformer", x.name, {Kind::Transformer2W, x.id});
-        link(x.bus_primary, x.bus_secondary);
+        if (const auto buses = x.joined_buses(); buses.size() == 2) link(buses[0], buses[1]);
     }
     for (const auto& x : net.transformers_3w()) {
         if (!x.in_service) continue;
         if (std::abs(x.z1_p_pu + x.z1_s_pu) < 1e-9 || std::abs(x.z1_s_pu + x.z1_t_pu) < 1e-9 || std::abs(x.z1_t_pu + x.z1_p_pu) < 1e-9) {
             issues.push_back({true, "Transformer " + x.name + " has no positive-sequence impedance.", {{Kind::Transformer3W, x.id}}});
         }
-        link(x.bus_primary, x.bus_secondary);
-        link(x.bus_primary, x.bus_tertiary);
+        const auto buses = x.joined_buses();
+        for (std::size_t i = 1; i < buses.size(); ++i) link(buses[0], buses[i]);
     }
 
     if (!slacks.empty()) {

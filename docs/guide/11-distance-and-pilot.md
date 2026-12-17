@@ -426,35 +426,47 @@ sometimes for a fault outside the line. The following figure follows the POTT sc
 
 ![Both relays of line 2 send permission to each other. One trips by the scheme after 16 ms, and the other by Zone 1 at once.](figures/11-pott.svg "POTT for a 1LG fault at 85% of line 2")
 
-### Names decide the role
+### The role of an element {#pilot-role}
 
-The scheme recognizes elements by their names, and checks that their direction fits the role. The following excerpt decides who sends.
+Each element has a role in the scheme. In the settings of an element, it is the row **In the scheme**, which appears when the breaker has a scheme. In a
+script, it is `pilot_role`. The following table shows what each role does.
 
-```cpp src/protection/protection_engine.cpp
-            const Looks way = looks(rg, op.element_id);
-            if (way == Looks::Reverse && rg.pilot_scheme.scheme_type != PilotSchemeType::DCB) continue;
-            if (way == Looks::Forward && rg.pilot_scheme.scheme_type == PilotSchemeType::DCB) continue;
-            // ...
-            } else if (rg.pilot_scheme.scheme_type == PilotSchemeType::POTT ||
-                       rg.pilot_scheme.scheme_type == PilotSchemeType::DCUB) {
-                if (called.find("Z2") != std::string::npos ||
-                    called.find("67") != std::string::npos ||
-                    called.find("Z1") != std::string::npos) {
-                    ev.asserts_permissive_tx = true;
-                }
-            } else if (rg.pilot_scheme.scheme_type == PilotSchemeType::DCB) {
-                // Reverse elements send blocking carrier
-                if (way == Looks::Reverse || called.find("R") != std::string::npos ||
-                    called.find("Z3") != std::string::npos ||
-                    called.find("Z4") != std::string::npos) {
-                    ev.asserts_blocking_tx = true;
-                }
-            }
+| Role | Sees | Sends | Trips with the scheme |
+|---|---|---|---|
+| **Underreaching** | Only this line | Permission in PUTT, POTT, and DCUB | No, because it trips by itself |
+| **Overreaching** | Past the far end | Permission in POTT and DCUB | Yes |
+| **Blocking** | Faults behind the relay | A block in DCB | No |
+| **Nothing** | Anything | Nothing | No |
+
+At first, the role is **Automatic**, and the row shows what that comes to. The following code decides it for a zone:
+
+```cpp include/vail/protection/relay_models.hpp
+[[nodiscard]] inline PilotRole role_in_scheme(const DistanceZone& z) noexcept {
+    if (z.pilot_role != PilotRole::Automatic) return z.pilot_role;
+    if (z.direction == DirectionMode::Reverse) return PilotRole::Blocking;
+    return z.zone_number == 1 ? PilotRole::Underreaching
+         : z.zone_number == 2 ? PilotRole::Overreaching : PilotRole::None;
+}
 ```
 
-> **Important:** Choose the names of elements in a scheme with care. An overreaching zone needs `Z2` in its name, and a directional
-> overcurrent element needs `67`. An element that looks back, such as `67R`, never sends permission. In a DCB scheme, every element that looks
-> back sends a block. An element without a direction sends one if its name has a capital R, `Z3`, or `Z4`.
+An overcurrent element that looks in reverse blocks. Any other has no role, because how far it sees depends on the system. The engine then needs only a few
+lines to find out what a relay sends:
+
+```cpp src/protection/protection_engine.cpp
+const PilotRole role = role_of(rg, op.element_id);
+switch (rg.pilot_scheme.scheme_type) {
+    case PilotSchemeType::StepDistanceAndOC: break;
+    case PilotSchemeType::PUTT: ev.asserts_permissive_tx |= role == PilotRole::Underreaching; break;
+    case PilotSchemeType::POTT:
+    case PilotSchemeType::DCUB:
+        ev.asserts_permissive_tx |= role == PilotRole::Underreaching || role == PilotRole::Overreaching;
+        break;
+    case PilotSchemeType::DCB: ev.asserts_blocking_tx |= role == PilotRole::Blocking; break;
+}
+```
+
+> **Important:** To use a directional overcurrent element such as 67N in a scheme, set its role to **Overreaching**. Vail doesn't do that by itself.
+> Earlier versions read the role from the name of the element. When Vail opens an older file, it keeps the roles that the names gave.
 
 ### Times
 
@@ -566,8 +578,8 @@ times:
 1. Solve the fault in the present state of the network.
 2. Evaluate all relays, and find the earliest time at which a breaker is open. An element that was already timing needs only the rest of its
    time. One that has dropped out starts again.
-3. Open this breaker, and every other one that opens within 2 ms. A relay that has tripped by then stays tripped, even if the fault changes. A
-   transformer goes out of service as a whole.
+3. Open this breaker, and every other one that opens within 2 ms. A relay that has tripped by then stays tripped, even if the fault changes. At a
+   transformer, only the breaker of the relay's own side opens, but a differential element opens all sides.
 4. Stop if both ends of the faulted line are open, if the fault current is below 1 A, or if no relay trips.
 
 The following excerpt finds the next trip of one relay. The map `progress` holds the share of its time that each element has behind it. The
@@ -679,7 +691,7 @@ The following table lists the files for this chapter.
 - A phase loop divides the difference of two voltages by that of two currents. A ground loop adds $3 k_0 I_0$ to the phase current.
 - Zone 1 stays short of the far bus and trips at once. Zone 2 goes past it and waits.
 - Fault resistance moves the impedance to the right, and infeed moves it farther away. Both make a zone see less.
-- Pilot schemes recognize elements by name. Use `Z1`, `Z2`, and `67` for what those names usually mean.
+- Every element has a role in a pilot scheme. Zones 1 and 2 get theirs automatically, and an overcurrent element needs one from you.
 - A stepped event solves the network again after each breaker opens.
 
 Next, [Coordination](12-coordination.md) puts relays in pairs and checks that the right one trips first.

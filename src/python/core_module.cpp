@@ -125,10 +125,11 @@ template <> struct Names<powerflow::PowerFlowMethod> {
     static constexpr const char* list[] = {"newton", "fast decoupled", "dc"};
 };
 template <> struct Names<shortcircuit::FaultLocationKind> {
-    static constexpr const char* list[] = {"bus", "line", "from end open", "to end open"};
+    static constexpr const char* list[] = {"bus", "line", "from end open", "to end open", "line"}; // the type of fault tells the two apart
 };
 template <> struct Names<shortcircuit::FaultType> {
-    static constexpr const char* list[] = {"3LG", "3L", "1LG-A", "1LG-B", "1LG-C", "LL-BC", "LL-CA", "LL-AB", "2LG-BC", "2LG-CA", "2LG-AB"};
+    static constexpr const char* list[] = {"3LG", "3L", "1LG-A", "1LG-B", "1LG-C", "LL-BC", "LL-CA", "LL-AB", "2LG-BC", "2LG-CA", "2LG-AB",
+                                           "1OPEN-A", "1OPEN-B", "1OPEN-C", "2OPEN-BC", "2OPEN-CA", "2OPEN-AB"};
 };
 template <> struct Names<protection::TCCCurveType> { // by number, as they are stored
     static constexpr const char* list[] = {
@@ -155,6 +156,12 @@ template <> struct Names<protection::DistanceZoneShape> {
 };
 template <> struct Names<protection::PilotSchemeType> {
     static constexpr const char* list[] = {"none", "PUTT", "POTT", "DCB", "DCUB"};
+};
+template <> struct Names<protection::PilotRole> {
+    static constexpr const char* list[] = {"automatic", "none", "underreaching", "overreaching", "blocking"};
+};
+template <> struct Names<LowVoltageMode> {
+    static constexpr const char* list[] = {"hold angle", "follow voltage", "cease"};
 };
 template <> struct Names<protection::PairKind> {
     static constexpr const char* list[] = {"time", "blocking"};
@@ -770,6 +777,17 @@ PyObject* study_column(PyObject* self, PyObject* args) {
     });
 }
 
+/// Open conductors are in series with a line and start from the power flow. Every other fault on a line connects to it.
+void settle(study::FaultSetup& fault) {
+    using Where = shortcircuit::FaultLocationKind;
+    const bool open = shortcircuit::is_open_phase(fault.type);
+    if (open && (fault.where == Where::LineEndFrom || fault.where == Where::LineEndTo || fault.where == Where::Bus)) {
+        throw StudyError("Open conductors need a point on a line, such as line.point(50).");
+    }
+    if (fault.where == Where::SlidingLine || fault.where == Where::SeriesLine) fault.where = open ? Where::SeriesLine : Where::SlidingLine;
+    if (open) fault.from_power_flow = true;
+}
+
 PyObject* study_set(PyObject* self, PyObject* args) {
     return guarded([&] {
         const char* kind = nullptr;
@@ -804,6 +822,7 @@ PyObject* study_set(PyObject* self, PyObject* args) {
             if constexpr (std::is_same_v<T, study::CaseStudy>) {
                 if (draft.type != item.type) throw StudyError("The type of a study cannot be changed. Add another study instead.");
             }
+            if constexpr (std::is_base_of_v<study::FaultSetup, T>) settle(draft);
             check_links(model(self), draft);
             check_name(all, draft);
             item = std::move(draft);
@@ -841,6 +860,7 @@ PyObject* study_add(PyObject* self, PyObject* args) {
                 for (const T& o : all) item.id = std::max(item.id, o.id);
                 ++item.id;
             }
+            if constexpr (std::is_base_of_v<study::FaultSetup, T>) settle(item);
             check_links(m, item);
 
             if constexpr (std::is_same_v<T, TransmissionLine>) {
@@ -1337,6 +1357,7 @@ PyObject* study_trip_times(PyObject* self, PyObject* args) {
               &from_flow, &inverters, &wanted, &on);
         static_cast<study::Case&>(fault) = read_conditions(conditions);
         fault.type = static_cast<shortcircuit::FaultType>(type);
+        if (shortcircuit::is_open_phase(fault.type)) fault.where = shortcircuit::FaultLocationKind::SeriesLine;
         fault.from_power_flow = from_flow != 0;
         fault.inverters = inverters != 0;
         for (const auto& item : items_of(wanted, "elements")) {
@@ -1402,7 +1423,7 @@ PyObject* study_faults(PyObject* self, PyObject* args) {
             } else if (const auto& line = need(work, 1, net.lines_mut(), s.target_line_id); !line.in_service) {
                 throw StudyError("Line " + line.name + " is out of service, so it cannot be faulted.");
             }
-            ground = ground || study::to_ground(s.fault_type);
+            ground = ground || study::needs_zero_sequence(s.fault_type);
             specs.push_back(s);
         }
         refuse_if_blocked(edit::check_fault_data(net, ground));
@@ -1516,7 +1537,7 @@ std::vector<study::Pair> read_pairs(const Study& study, PyObject* keys) {
 }
 Owned refs_of(const std::vector<Ref>& refs) { return list_of(refs, [](const Ref& r) { return to_py(r); }); }
 
-/// Every pair: (key, found by Vail, on, own margin or None, notes, searched, [(outages ruled out, note)], [numbers of its cases]).
+/// Every pair: (key, found by Vail, on, own margin or None, notes, searched, [(outages ruled out, note)], [numbers of its cases], outages without a solution).
 PyObject* study_pairs(PyObject* self, PyObject*) {
     return guarded([&] {
         const Study& s = model(self).study;
@@ -1527,7 +1548,7 @@ PyObject* study_pairs(PyObject* self, PyObject*) {
             }
             return tuple(to_py(p.key()), bool{p.found}, p.on(), p.settings.min_margin_sec, p.settings.notes, !p.settings.searched.empty(),
                          list_of(p.settings.ruled_out, [](const study::RuledOut& r) { return tuple(refs_of(r.outages), r.note); }),
-                         list_of(cases, [](int id) { return to_py(id); }));
+                         list_of(cases, [](int id) { return to_py(id); }), int{p.settings.unsolved});
         });
     });
 }
@@ -1636,7 +1657,7 @@ Owned pair_row(int case_id, const std::string& problem, const study::ElementPair
     return tuple(int{case_id}, problem, to_py(check), refs_of(t.outages), Names<shortcircuit::FaultLocationKind>::list[static_cast<int>(f.where)], int{f.at().id}, Real{f.percent}, Real{f.r_ohm},
                  Names<shortcircuit::FaultType>::list[static_cast<int>(f.type)], r ? to_py(Names<protection::PairVerdict>::list[static_cast<int>(has.verdict)]) : none(),
                  has.primary_element, has.primary_sec, has.backup_element, has.backup_sec, has.margin, t.primary_reach, t.backup_reach, t.share,
-                 list_of(changes, [](const std::string& w) { return to_py(w); }));
+                 list_of(changes, [](const std::string& w) { return to_py(w); }), bool{f.from_power_flow});
 }
 
 /// [(key, problem, has to be searched, rows)], with a row for each case.
@@ -1688,7 +1709,7 @@ PyObject* study_find_worst(PyObject* self, PyObject* args) {
                     }
                 }
             }
-            return tuple(to_py(s.key), s.problem, std::move(rows));
+            return tuple(to_py(s.key), s.problem, std::move(rows), list_of(s.unsolved, [](const auto& o) { return refs_of(o); }));
         });
     });
 }
@@ -1778,7 +1799,7 @@ std::vector<int> read_relays(const Study& study, PyObject* items) {
 Owned coverage_row(study::CoverageRow row, const study::Reach& reach) {
     row.worst = reach;
     return tuple(row.element, bool{row.high_set}, int{row.line.line.id}, bool{row.line.own}, Real{reach.percent}, Names<study::CoverageVerdict>::list[static_cast<int>(reach.verdict)], bool{row.good()},
-                 Names<shortcircuit::FaultType>::list[static_cast<int>(reach.fault.type)], Real{reach.fault.percent}, refs_of(reach.outages));
+                 Names<shortcircuit::FaultType>::list[static_cast<int>(reach.fault.type)], Real{reach.fault.percent}, refs_of(reach.outages), bool{reach.fault.from_power_flow});
 }
 
 /// [(relay, problem, has to be searched, the worst row of each element and line, [(element, percent of the maximum load, its amperes, good)])].
@@ -1822,7 +1843,7 @@ PyObject* study_find_coverage(PyObject* self, PyObject* args) {
                     if (PyList_Append(rows.get(), coverage_row(row, reach).get()) < 0) throw PythonError{};
                 }
             }
-            return tuple(int{s.relay_id}, s.problem, std::move(rows));
+            return tuple(int{s.relay_id}, s.problem, std::move(rows), list_of(s.unsolved, [](const auto& o) { return refs_of(o); }));
         });
     });
 }

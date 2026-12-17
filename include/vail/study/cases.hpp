@@ -152,6 +152,7 @@ struct PairSettings {
     std::vector<RuledOut> ruled_out;
     std::string searched; // what the worst cases were found for; empty if never
     ByFault<bool> searched_types{true, true, true, true}; // the types of fault in that search
+    int unsolved{0}; // outages that the search passed over, because their power flow has no solution
     std::string notes;
     bool operator==(const PairSettings&) const = default;
     [[nodiscard]] protection::PairKey key() const { return {primary_id, backup_id, kind}; }
@@ -182,6 +183,7 @@ struct CoverageSettings {
     int relay_id{0};
     std::vector<RuledOut> ruled_out;
     std::string searched; // what the worst ones were found for; empty if never
+    int unsolved{0};      // as for pairs
     std::vector<CoverageCase> worst;
     bool operator==(const CoverageSettings&) const = default;
 };
@@ -191,6 +193,7 @@ struct CoordinationSetup {
     Real min_margin_sec{0.3};
     int buses_out{1};    // how far from a pair the search takes equipment out
     bool two_out{false}; // also two at a time
+    bool from_power_flow{false}; // solve the power flow with each outage, and start the faults from its voltages
     bool far_end_open{true}; // also with the line's far breaker already open
     Real ground_r_ohm{0.0};  // also with this much resistance in faults to ground
     bool check_load{true};   // whether elements stay clear of the maximum load, for lines that have one

@@ -74,6 +74,7 @@ struct CoverageOutcome {
     std::vector<CoverageRow> rows;
     std::vector<LoadRow> load; // empty if the line has no maximum load, or if this is not checked
     bool searched{false};
+    int unsolved{0}; // outages that the search passed over
     bool search_again{false};
 };
 [[nodiscard]] std::vector<CoverageOutcome> evaluate_coverage(
@@ -89,6 +90,7 @@ struct CoverageSearch {
     std::string problem;
     std::string signature;
     std::vector<Row> rows;
+    std::vector<std::vector<Ref>> unsolved; // as for pairs
 };
 /// Uses the same settings as find_worst(). Outages that leave no source behind the relay are passed over: it has nothing to
 /// clear then. Empty once progress->stop is set.

@@ -79,6 +79,7 @@ template <class V> void fields(V& v, Transformer2W& o) {
     v("v_target_pu", o.v_target_pu); v("v_deadband_pu", o.v_deadband_pu);
     v("tap_min_pu", o.tap_min_pu); v("tap_max_pu", o.tap_max_pu); v("tap_step_pu", o.tap_step_pu);
     v("rate_a_mva", o.rate_a_mva); v("self_cooled_mva", o.self_cooled_mva); v("frequent_faults", o.frequent_faults);
+    v("breaker_primary_closed", o.breaker_primary_closed); v("breaker_secondary_closed", o.breaker_secondary_closed);
     v("mva_base", o.mva_base); v("in_service", o.in_service);
     v("graphic", o.graphic);
 }
@@ -95,6 +96,8 @@ template <class V> void fields(V& v, Transformer3W& o) {
     v("zg_tertiary_pu", o.zg_tertiary_pu);
     v("tap_primary_pu", o.tap_primary_pu); v("tap_secondary_pu", o.tap_secondary_pu);
     v("tap_tertiary_pu", o.tap_tertiary_pu);
+    v("breaker_primary_closed", o.breaker_primary_closed); v("breaker_secondary_closed", o.breaker_secondary_closed);
+    v("breaker_tertiary_closed", o.breaker_tertiary_closed);
     v("in_service", o.in_service); v("graphic", o.graphic);
 }
 
@@ -114,6 +117,7 @@ template <class V> void fields(V& v, InverterBasedResource& o) {
     v("q_min_mvar", o.q_min_mvar); v("q_max_mvar", o.q_max_mvar); v("mva_rating", o.mva_rating);
     v("i_max_pu", o.i_max_pu); v("k_v1", o.k_v1); v("k_v2", o.k_v2);
     v("inject_negative_sequence", o.inject_negative_sequence); v("reactive_priority", o.reactive_priority);
+    v("low_voltage_mode", o.low_voltage_mode, LowVoltageMode::Cease); v("cease_below_pu", o.cease_below_pu);
     v("in_service", o.in_service); v("graphic", o.graphic);
 }
 
@@ -154,6 +158,7 @@ template <class V> void fields(V& v, protection::OvercurrentElement& o) {
     v("custom_a", o.custom_a); v("custom_b", o.custom_b); v("custom_p", o.custom_p); v("custom_c", o.custom_c);
     v("tabular_points", o.tabular_points); v("enabled", o.enabled);
     v("enabled_by", o.enabled_by); v("trips", o.trips);
+    v("pilot_role", o.pilot_role, protection::PilotRole::Blocking);
 }
 
 template <class V> void fields(V& v, protection::DistanceZone& o) {
@@ -174,6 +179,7 @@ template <class V> void fields(V& v, protection::DistanceZone& o) {
     v("blinder_right_ohms", o.blinder_right_ohms); v("blinder_left_ohms", o.blinder_left_ohms); v("blinder_angle_deg", o.blinder_angle_deg);
     v("min_load_impedance_ohms", o.min_load_impedance_ohms); v("max_load_angle_deg", o.max_load_angle_deg);
     v("enabled", o.enabled); v("enabled_by", o.enabled_by); v("trips", o.trips);
+    v("pilot_role", o.pilot_role, protection::PilotRole::Blocking);
 }
 
 template <class V> void fields(V& v, protection::DifferentialElement& o) {
@@ -225,8 +231,8 @@ template <class V> void fields(V& v, study::FlowSetup& o) {
 }
 
 template <class V> void fields(V& v, study::FaultSetup& o) {
-    v("where", o.where, shortcircuit::FaultLocationKind::LineEndTo); v("bus_id", o.bus_id); v("line_id", o.line_id);
-    v("percent", o.percent); v("type", o.type, shortcircuit::FaultType::LLG_AB); v("r_ohm", o.r_ohm); v("x_ohm", o.x_ohm);
+    v("where", o.where, shortcircuit::FaultLocationKind::SeriesLine); v("bus_id", o.bus_id); v("line_id", o.line_id);
+    v("percent", o.percent); v("type", o.type, shortcircuit::FaultType::Open2Phase_AB); v("r_ohm", o.r_ohm); v("x_ohm", o.x_ohm);
     v("from_power_flow", o.from_power_flow); v("inverters", o.inverters);
 }
 
@@ -268,7 +274,7 @@ template <class V> void fields(V& v, study::RuledOut& o) { v("outages", o.outage
 template <class V> void fields(V& v, study::PairSettings& o) {
     v("id", o.id); v("primary_id", o.primary_id); v("backup_id", o.backup_id); v("kind", o.kind, protection::PairKind::Blocking);
     v("added", o.added); v("off", o.off); v("min_margin_sec", o.min_margin_sec); v("matrix", o.matrix);
-    v("ruled_out", o.ruled_out); v("searched", o.searched); v("searched_types", o.searched_types); v("notes", o.notes);
+    v("ruled_out", o.ruled_out); v("searched", o.searched); v("searched_types", o.searched_types); v("unsolved", o.unsolved); v("notes", o.notes);
 }
 
 template <class V> void fields(V& v, protection::PairResult& o) {
@@ -288,12 +294,13 @@ template <class V> void fields(V& v, study::CoverageCase& o) {
 }
 
 template <class V> void fields(V& v, study::CoverageSettings& o) {
-    v("relay_id", o.relay_id); v("ruled_out", o.ruled_out); v("searched", o.searched); v("worst", o.worst);
+    v("relay_id", o.relay_id); v("ruled_out", o.ruled_out); v("searched", o.searched); v("unsolved", o.unsolved); v("worst", o.worst);
 }
 
 template <class V> void fields(V& v, study::CoordinationSetup& o) {
     v("min_margin_sec", o.min_margin_sec); v("buses_out", o.buses_out); v("two_out", o.two_out);
     v("far_end_open", o.far_end_open); v("ground_r_ohm", o.ground_r_ohm); v("check_load", o.check_load); v("fault_types", o.fault_types);
+    v("from_power_flow", o.from_power_flow);
 }
 
 } // namespace vail::io

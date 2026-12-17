@@ -19,11 +19,16 @@ from .table import Table
 
 # The numbers are the C++ enum values.
 _FAULT_TYPES = {"3LG": 0, "3L": 1, "1LG-A": 2, "1LG-B": 3, "1LG-C": 4, "LL-BC": 5, "LL-CA": 6, "LL-AB": 7,
-                "2LG-BC": 8, "2LG-CA": 9, "2LG-AB": 10}
+                "2LG-BC": 8, "2LG-CA": 9, "2LG-AB": 10,
+                "1OPEN-A": 11, "1OPEN-B": 12, "1OPEN-C": 13, "2OPEN-BC": 14, "2OPEN-CA": 15, "2OPEN-AB": 16}
 _FAULT_TYPES.update({short: _FAULT_TYPES[full] for short, full in USUAL_PHASES.items()})
 _METHODS = {"newton": 0, "fast decoupled": 1, "dc": 2}
 _BRANCH_ENDS = {"line": ("bus_from", "bus_to"), "transformer": ("bus_primary", "bus_secondary"),
                 "transformer3": ("bus_primary", "bus_secondary", "bus_tertiary")}
+
+
+def _is_open(type: str) -> bool:
+    return "OPEN" in type
 
 
 @dataclass(frozen=True)
@@ -268,10 +273,14 @@ class Study:
             raise StudyError(f"There is no fault type {type!r}. Use one of {', '.join(_FAULT_TYPES)}.")
         if isinstance(at, LinePoint):
             line = self._number("line", at.line)
-            where = 1 if not at.open_end else 2 if at.percent == 0.0 else 3
+            where = (4 if _is_open(type) else 1) if not at.open_end else 2 if at.percent == 0.0 else 3
+            if _is_open(type) and where != 4:
+                raise StudyError("Open conductors need a point on a line, such as line.point(50).")
             return where, _FAULT_TYPES[type], 0, line, at.percent, r_ohm, x_ohm
         if isinstance(at, Equipment) and at.kind == "line":
             raise StudyError(f"Say where on {at}: use line.point(50) for the middle.")
+        if _is_open(type):
+            raise StudyError("Open conductors need a point on a line, such as line.point(50).")
         return 0, _FAULT_TYPES[type], self._number("bus", at), 0, 50.0, r_ohm, x_ohm
 
     def _place(self, at: Any) -> Equipment | LinePoint:
@@ -283,12 +292,16 @@ class Study:
         """Solve one fault, with the voltages and currents it causes everywhere. The study itself is not changed.
 
         at is a bus, or a point on a line from line.point(50) or line.open_end("from").
-        type is "3LG", "2LG", "1LG" or "LL", optionally with the phases, as in "1LG-B" or "LL-CA".
+        type is "3LG", "2LG", "1LG" or "LL", optionally with the phases, as in "1LG-B" or "LL-CA". On a line it can also be "1OPEN"
+        or "2OPEN": one or two conductors open. These always start from the power flow, because they change the current that the
+        line carries, and have no fault impedance. The currents of the fault are then those that still flow through the line at
+        the opening.
         r_ohm and x_ohm are the fault impedance.
         outages, restored and changes are as in power_flow().
         from_power_flow starts from solved voltages instead of 1.0 per unit everywhere. The scales only matter then.
         inverters set to False leaves out inverter-based sources.
         """
+        from_power_flow = from_power_flow or _is_open(type)
         outages = [outages] if isinstance(outages, Equipment) else list(outages)
         conditions = self._conditions(load_scale, generation_scale, outages, restored=restored, changes=changes)
         request = self._fault_request(at, type, r_ohm, x_ohm)
@@ -327,10 +340,13 @@ class Study:
         outages lists equipment to take out one at a time. Include None for everything in service:
             study.sweep(study.buses, ["3LG", "1LG"], outages=[None, *study.lines])
         A line is not faulted while it is itself the outage; that combination is left out.
+        For "1OPEN" and "2OPEN" set from_power_flow to True.
         relays set to True also works out what every relay does for every fault, for Sweep.relay_table().
         """
         places = [at] if isinstance(at, (Equipment, LinePoint, int, str)) else list(at)
         wanted_types = [types] if isinstance(types, str) else list(types)
+        if not from_power_flow and any(map(_is_open, wanted_types)):
+            raise StudyError("Open conductors change the current that a line carries. Set from_power_flow=True, which then counts for every type.")
         points: list[FaultPoint] = []
         for outage in [outages] if isinstance(outages, Equipment) else outages:
             wanted = [(p, t) for p in places for t in wanted_types if not (isinstance(p, LinePoint) and p.line == outage)]

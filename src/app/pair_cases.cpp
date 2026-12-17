@@ -133,7 +133,7 @@ void SearchRunner::stop() { progress_.stop = true; }
 // ---------------------------------------------------------------------------
 
 PairCasesPanel::PairCasesPanel(QWidget* parent)
-    : QWidget(parent), title_(titled({})), relays_(new QPushButton(tr("Relays..."))), summary_(muted()), buses_(new QSpinBox), two_(new QCheckBox(tr("Two at a time"))), far_(new QCheckBox(tr("Far breaker open"))), ohms_(new QDoubleSpinBox), load_(new QCheckBox(tr("Check maximum load"))),
+    : QWidget(parent), title_(titled({})), relays_(new QPushButton(tr("Relays..."))), summary_(muted()), buses_(new QSpinBox), two_(new QCheckBox(tr("Two at a time"))), far_(new QCheckBox(tr("Far breaker open"))), flow_(new QCheckBox(tr("Start from the power flow"))), ohms_(new QDoubleSpinBox), load_(new QCheckBox(tr("Check maximum load"))),
       find_(new QPushButton(tr("Find Worst Cases"))), progress_(new QProgressBar), accept_(new QPushButton(tr("Accept All"))), tree_(new QTreeWidget),
       details_(strip()), side_(new QWidget), side_title_(titled({})), table_(plain_list({tr("Out of service"), tr("Result")})),
       rule_out_(new QPushButton(tr("Rule Out..."))), bring_back_(new QPushButton(tr("Bring Back"))), use_(new QPushButton),  accept_worst_(new QPushButton(tr("Accept"))) {
@@ -161,6 +161,8 @@ PairCasesPanel::PairCasesPanel(QWidget* parent)
     progress_->setFixedHeight(4);
     progress_->hide();
     far_->setToolTip(tr("Also fault the far end of the line after its breaker there has opened"));
+    flow_->setObjectName("search_from_power_flow");
+    flow_->setToolTip(tr("Solve the power flow with each outage and start the faults from its voltages, instead of from 1.0 pu everywhere"));
     ohms_->setRange(0.0, 1000.0);
     ohms_->setDecimals(1);
     ohms_->setButtonSymbols(QAbstractSpinBox::NoButtons);
@@ -187,7 +189,8 @@ PairCasesPanel::PairCasesPanel(QWidget* parent)
     setup->addLayout(types, 2, 0, 1, 2);
     load_->setObjectName("check_load");
     load_->setToolTip(tr("Show at how much load the zones and phase overcurrent elements pick up, for lines that have a maximum load"));
-    setup->addWidget(load_, 3, 0, 1, 2);
+    setup->addWidget(flow_, 3, 0, 1, 2);
+    setup->addWidget(load_, 4, 0, 1, 2);
     setup->setColumnStretch(0, 1);
     setup->setColumnStretch(1, 1);
     tl->addLayout(setup);
@@ -286,6 +289,7 @@ PairCasesPanel::PairCasesPanel(QWidget* parent)
         s.buses_out = buses_->value();
         s.two_out = two_->isChecked();
         s.far_end_open = far_->isChecked();
+        s.from_power_flow = flow_->isChecked();
         s.ground_r_ohm = ohms_->value();
         s.check_load = load_->isChecked();
         for (std::size_t i = 0; i < types_.size(); ++i) s.fault_types[i] = types_[i]->isChecked();
@@ -295,6 +299,7 @@ PairCasesPanel::PairCasesPanel(QWidget* parent)
     connect(ohms_, &QDoubleSpinBox::valueChanged, this, changed);
     connect(two_, &QCheckBox::toggled, this, changed);
     connect(far_, &QCheckBox::toggled, this, changed);
+    connect(flow_, &QCheckBox::toggled, this, changed);
     connect(load_, &QCheckBox::toggled, this, changed);
     for (auto* box : types_) connect(box, &QCheckBox::toggled, this, changed);
     connect(relays_, &QPushButton::clicked, this, [this] { emit relays_requested(study_id_); });
@@ -503,6 +508,7 @@ void PairCasesPanel::fill() {
         buses_->setSuffix(buses_->value() == 1 ? tr(" bus") : tr(" buses"));
         two_->setChecked(study_->cases.coordination.two_out);
         far_->setChecked(study_->cases.coordination.far_end_open);
+        flow_->setChecked(study_->cases.coordination.from_power_flow);
         ohms_->setValue(study_->cases.coordination.ground_r_ohm);
         load_->setChecked(study_->cases.coordination.check_load);
         for (std::size_t i = 0; i < types_.size(); ++i) types_[i]->setChecked(study_->cases.coordination.fault_types[i]);
@@ -822,7 +828,7 @@ void PairCasesPanel::show_menu(const QPoint& global) {
     if (const auto* c = r->what == What::Custom ? find_id(study_->cases.pair_cases, r->id) : nullptr) {
         const std::size_t type = type_of(c->type);
         auto* use = add(tr("Use as the %1 Worst Case").arg(fault_name(type)), [this, row = Row{What::Worst, r->key, r->check, type, 0}, c = study::PairCase(*c)] { emit worst_chosen(row, c); });
-        use->setEnabled(study::faults_of(*study_, r->key, r->check)[type]);
+        use->setEnabled(!shortcircuit::is_open_phase(c->type) && study::faults_of(*study_, r->key, r->check)[type]);
         add(tr("Edit Case..."), [this, r] { emit edit_requested(r->id); });
         add(tr("Delete Case"), [this, r] { emit delete_requested(r->id); });
         menu.addSeparator();
@@ -884,6 +890,7 @@ void PairCasesPanel::fill_outages() {
         if (kept && *kept == out) table_->selectRow(at);
     };
     if (const auto* all = tried(*r)) {
+        add_unsolved(*r, searches_.pairs.at(r->key).unsolved, kept);
         for (const auto& t : *all) {
             if (table_->rowCount() == kMostOutages) break;
             const auto there = std::all_of(t.outages.begin(), t.outages.end(), [this](Ref ref) { return edit::exists(study_->network, ref); });
@@ -893,6 +900,28 @@ void PairCasesPanel::fill_outages() {
     } else {
         for (const auto& out : stored ? stored->ruled_out : std::vector<study::RuledOut>()) add(out.outages, nullptr);
         side_title_->setText(outages_.empty() ? tr("%1: find the worst cases to see every outage").arg(fault_name(r->type)) : tr("Ruled out earlier"));
+    }
+}
+
+/// Outages that a search from the power flow could not try. They can still be ruled out.
+void PairCasesPanel::add_unsolved(const Row& row, const std::vector<std::vector<Ref>>& unsolved, const std::optional<std::vector<Ref>>& kept) {
+    const Theme& theme = ThemeManager::instance().current();
+    for (const auto& out : unsolved) {
+        if (table_->rowCount() == kMostOutages) break;
+        if (!std::all_of(out.begin(), out.end(), [this](Ref ref) { return edit::exists(study_->network, ref); })) continue;
+        const bool gone = ruled_out(row, out) != nullptr;
+        QStringList names;
+        for (const Ref& ref : out) names << equipment_name(study_->network, ref);
+        const int at = table_->rowCount();
+        table_->insertRow(at);
+        for (const auto& [column, text] : {std::pair{0, names.join(tr(" and "))}, {1, gone ? tr("Ruled out") : tr("No solution")}}) {
+            auto* cell = new QTableWidgetItem(text);
+            cell->setToolTip(names.join(tr(" and ")) + "\n" + tr("The power flow has no solution with this outage, so no faults were tried"));
+            cell->setForeground(gone ? theme.muted : column == 1 ? theme.accent : theme.text);
+            table_->setItem(at, column, cell);
+        }
+        outages_.push_back(out);
+        if (kept && *kept == out) table_->selectRow(at);
     }
 }
 
@@ -927,6 +956,7 @@ void PairCasesPanel::fill_reaches(const Row& row, const std::optional<std::vecto
         if (kept && *kept == out) table_->selectRow(at);
     };
     if (const auto* all = reaches(row)) {
+        add_unsolved(row, searches_.coverage.at(row.key.primary_id).unsolved, kept);
         for (const auto& reach : *all) {
             if (table_->rowCount() == kMostOutages) break;
             if (std::all_of(reach.outages.begin(), reach.outages.end(), [this](Ref ref) { return edit::exists(study_->network, ref); })) add(reach.outages, &reach);
@@ -979,11 +1009,12 @@ void PairCasesPanel::update_buttons() {
     use_->setText(release ? tr("Use the Found") : tr("Use as Worst"));
     use_->setToolTip(release ? tr("You chose this worst case. Go back to the one that the search finds")
                              : tr("Keep this outage as the worst case, also when a later search finds a worse one"));
-    use_->setEnabled(release || (chosen && !gone && tried(*r)));
+    const auto* all = chosen && !gone ? tried(*r) : nullptr;
+    use_->setEnabled(release || (all && std::any_of(all->begin(), all->end(), [&](const auto& t) { return t.outages == outages_[static_cast<std::size_t>(at)]; })));
     accept_worst_->setEnabled(!waiting_ && c && std::find(unaccepted_.begin(), unaccepted_.end(), c->id) != unaccepted_.end());
     accept_->setEnabled(!waiting_ && !unaccepted_.empty());
     find_->setEnabled(searching_ || !keys_.empty() || !covered_.empty());
-    for (QWidget* w : std::initializer_list<QWidget*>{buses_, two_, far_, ohms_, load_}) w->setEnabled(!searching_ && study_);
+    for (QWidget* w : std::initializer_list<QWidget*>{buses_, two_, far_, flow_, ohms_, load_}) w->setEnabled(!searching_ && study_);
     const auto on = std::count_if(types_.begin(), types_.end(), [](const auto* box) { return box->isChecked(); });
     for (auto* box : types_) box->setEnabled(!searching_ && study_ && (on > 1 || !box->isChecked())); // one has to stay
 }

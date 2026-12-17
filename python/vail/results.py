@@ -636,6 +636,8 @@ class PairResult:
     """Fault resistance, ohms."""
     changes: tuple[str, ...]
     """What is different from the accepted result, in words."""
+    from_power_flow: bool = False
+    """True if the fault starts from solved voltages instead of 1.0 per unit everywhere."""
 
     @property
     def margin_sec(self) -> float | None:
@@ -657,7 +659,7 @@ class PairResult:
         """Solve this fault, to look at it or show it on the diagram."""
         if self.case is not None:
             return self.case.run()
-        return self.pair.study.fault(self.at, self.type, r_ohm=self.r_ohm, outages=self.outages)  # type: ignore[arg-type]
+        return self.pair.study.fault(self.at, self.type, r_ohm=self.r_ohm, outages=self.outages, from_power_flow=self.from_power_flow)  # type: ignore[arg-type]
 
     def __repr__(self) -> str:
         margin = f", margin {self.margin_sec:.3f} s" if self.margin_sec is not None else ""
@@ -669,12 +671,15 @@ class PairResult:
 class Coordination:
     """How coordination pairs do: a result for each pair and fault."""
 
-    def __init__(self, results: list[PairResult], search_again: list[Pair], unchecked: dict[Pair, str]) -> None:
+    def __init__(self, results: list[PairResult], search_again: list[Pair], unchecked: dict[Pair, str],
+                 unsolved: dict[Pair, list[tuple[Equipment, ...]]] | None = None) -> None:
         self.results = results
         self.search_again = search_again
         """Pairs to run find_worst() for: never searched, or something changed since."""
         self.unchecked = unchecked
         """Pairs that could not be checked, and why. They have no results."""
+        self.unsolved = unsolved or {}
+        """From find_worst() with from_power_flow: outages that were passed over, because their power flow has no solution."""
 
     @property
     def problems(self) -> list[PairResult]:
@@ -737,10 +742,12 @@ class CoverageResult:
     """Where the reach ends."""
     outages: tuple[Equipment, ...]
     """Equipment out of service."""
+    from_power_flow: bool = False
+    """True if the faults start from solved voltages instead of 1.0 per unit everywhere."""
 
     def fault(self) -> Fault:
         """Solve the fault where the reach ends, to look at it or show it on the diagram."""
-        return self.relay.study.fault(self.at, self.type, outages=self.outages)  # type: ignore[arg-type]
+        return self.relay.study.fault(self.at, self.type, outages=self.outages, from_power_flow=self.from_power_flow)  # type: ignore[arg-type]
 
     def __repr__(self) -> str:
         out = f", {', '.join(map(str, self.outages))} out" if self.outages else ""
@@ -765,7 +772,8 @@ class LoadResult:
 class Coverage:
     """How far relays see: a result for each element and line."""
 
-    def __init__(self, results: list[CoverageResult], load: list[LoadResult], search_again: list[Relay], unchecked: dict[Relay, str]) -> None:
+    def __init__(self, results: list[CoverageResult], load: list[LoadResult], search_again: list[Relay], unchecked: dict[Relay, str],
+                 unsolved: dict[Relay, list[tuple[Equipment, ...]]] | None = None) -> None:
         self.results = results
         self.load = load
         """How close the maximum load comes, for lines that have one."""
@@ -773,6 +781,8 @@ class Coverage:
         """Relays to run find_coverage() for: never searched, or something changed since."""
         self.unchecked = unchecked
         """Relays that could not be checked, and why. They have no results."""
+        self.unsolved = unsolved or {}
+        """From find_coverage() with study.pairs.from_power_flow: outages that were passed over, because their power flow has no solution."""
 
     @property
     def problems(self) -> list[CoverageResult | LoadResult]:

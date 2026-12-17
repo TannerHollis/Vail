@@ -413,6 +413,20 @@ class CoordinationPairs(unittest.TestCase):
         self.study.generators[1].x2_pu *= 1.5
         self.assertEqual(self.pair.results().search_again, [self.pair])
 
+    def test_worst_cases_from_the_power_flow(self):
+        self.pair.find_worst(fault_types=["3LG"])
+        self.assertFalse(self.study.pairs.from_power_flow)
+        found = self.pair.find_worst(buses_out=2, from_power_flow=True)
+        self.assertTrue(self.study.pairs.from_power_flow)
+        out = (self.study.transformers[1],)  # the only way to the swing bus
+        self.assertIn(out, found.unsolved[self.pair])
+        self.assertEqual(self.pair.unsolved, len(found.unsolved[self.pair]))
+        self.assertTrue(all(r.outages != out and r.from_power_flow for r in found))
+        first = found[0]
+        self.assertTrue(first.fault().relays)
+        relay = self.pair.primary
+        self.assertIn(out, relay.find_coverage().unsolved[relay])
+
     def test_choosing_the_worst_case(self):
         self.pair.find_worst()
         check = ("67N", "67N")
@@ -1374,6 +1388,49 @@ class Solving(unittest.TestCase):
         self.assertNotAlmostEqual(fault.amps, study.fault(4, "3LG").amps, 0)
         self.assertLess(fault.buses[4].voltage.highest, 1e-6)
         self.assertTrue(flow.converged)
+
+    def test_open_conductors(self):
+        study = vail.sample()
+        fault = study.fault(study.lines[1].point(30), "1OPEN-B")
+        self.assertLess(abs(fault.current.b), 1e-6)
+        self.assertGreater(abs(fault.current.a), 100)
+        two = study.fault(study.lines[1].point(30), "2OPEN")  # phases B and C
+        self.assertLess(max(abs(two.current.b), abs(two.current.c)), 1e-6)
+        swept = study.sweep(study.lines[1].point(30), ["1OPEN-B", "3LG"], from_power_flow=True)
+        self.assertAlmostEqual(swept[0].amps, fault.amps, 6)
+        with self.assertRaisesRegex(vail.StudyError, "from_power_flow"):
+            study.sweep(study.lines, ["1OPEN"])
+        for place in (study.buses[2], study.lines[1].open_end("from")):
+            with self.assertRaisesRegex(vail.StudyError, "point on a line"):
+                study.fault(place, "1OPEN")
+
+        # A case keeps it, and turns what else it needs on.
+        case = study.fault_cases.add("Broken jumper", study.lines[1].point(30), type="1OPEN-B")
+        self.assertTrue(case.from_power_flow)
+        self.assertEqual(case.at, study.lines[1].point(30))
+        self.assertAlmostEqual(case.run().amps, fault.amps, 6)
+        with self.assertRaises(vail.StudyError):
+            case.at = study.buses[2]
+        case.type = "1LG"
+        self.assertEqual((case.type, case.at), ("1LG-A", study.lines[1].point(30)))
+        self.assertGreater(case.run().amps, 1000)
+
+    def test_breakers_of_a_transformer(self):
+        study = vail.sample()
+        study.transformers[2].breaker_secondary_closed = False
+        self.assertTrue([p for p in study.check() if p.blocks])  # the 230 kV part has no swing bus
+        study.transformers[2].breaker_secondary_closed = True
+        study.transformers[1].breaker_secondary_closed = False
+        self.assertLess(study.fault(study.buses[2]).amps, vail.sample().fault(2).amps)
+
+    def test_inverter_at_low_voltage(self):
+        study = vail.sample()
+        inverter = study.inverters[1]
+        self.assertEqual(inverter.low_voltage_mode, "hold angle")
+        before = study.fault(6).sources[inverter].current.positive
+        inverter.low_voltage_mode = "cease"
+        self.assertGreater(abs(before), 300)
+        self.assertLess(abs(study.fault(6).sources[inverter].current.positive), 1e-6)
 
     def test_nothing_changes_without_fault_current(self):
         study = vail.sample("6-bus")

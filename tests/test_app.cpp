@@ -628,7 +628,7 @@ private slots:
         QCOMPARE(scene->fault()->spec.line_location_pct, 30.0);
         const Real bolted = scene->fault()->max_phase_fault_amps;
         for (auto* box : panel->findChildren<QDoubleSpinBox*>()) {
-            if (box->suffix().contains("ohm")) { box->setValue(20.0); break; }
+            if (box->suffix().contains(QChar(0x03a9))) { box->setValue(20.0); break; }
         }
         QVERIFY(scene->fault()->max_phase_fault_amps < bolted);
 
@@ -665,6 +665,52 @@ private slots:
             for (int q = 0; q < 6; ++q) scene->set_quantity(static_cast<FaultQuantity>(q));
         }
         QVERIFY(!window.grab().isNull());
+    }
+
+    void conductors_of_a_line_can_open() {
+        MainWindow window;
+        window.load_sample({benchmarks::create_aspen_benchmark_6bus(), benchmarks::create_aspen_benchmark_relays(), {}});
+        window.resize(1500, 950);
+        auto* scene = window.findChild<OneLineScene*>();
+        auto* panel = window.findChild<FaultPanel*>();
+        auto* types = panel->findChild<QComboBox*>("fault_type");
+        const auto choose = [types](int i) {
+            types->setCurrentIndex(i);
+            emit types->activated(i);
+        };
+        const auto shot = [&](const QString& name) {
+            if (!qEnvironmentVariableIsSet("VAIL_SHOTS")) return;
+            window.show();
+            QApplication::processEvents();
+            window.grab().save(qEnvironmentVariable("VAIL_SHOTS") + "/" + name);
+        };
+        shot("panel_empty.png");
+        emit scene->fault_requested({Kind::Line, 1}, 30.0);
+        shot("panel_fault.png");
+        choose(4);
+        QVERIFY(scene->fault());
+        QVERIFY(scene->fault()->spec.fault_type == shortcircuit::FaultType::Open1Phase_A);
+        QVERIFY(std::abs(scene->fault()->i_fault_abc_pu.a) < 1e-9 && std::abs(scene->fault()->i_fault_abc_pu.b) > 0.1);
+        const auto fault = panel->fault();
+        QVERIFY(fault.from_power_flow && fault.where == shortcircuit::FaultLocationKind::SeriesLine && fault.percent == 30.0 && fault.r_ohm == 0.0);
+        shot("panel_open.png");
+        for (int q = 0; q < 6; ++q) scene->set_quantity(static_cast<FaultQuantity>(q));
+        choose(5);
+        QVERIFY(scene->fault()->spec.fault_type == shortcircuit::FaultType::Open2Phase_BC);
+        QVERIFY(std::abs(scene->fault()->i_fault_abc_pu.b) < 1e-9);
+
+        // A saved case comes back as it was.
+        panel->load(window.document().network(), fault);
+        QVERIFY(panel->fault() == fault);
+
+        // A short circuit starts where it did before, and a bus has no conductors to open.
+        choose(2);
+        QVERIFY(!panel->fault().from_power_flow && panel->fault().where == shortcircuit::FaultLocationKind::SlidingLine);
+        choose(4);
+        emit scene->fault_requested({Kind::Bus, 3}, 0.0);
+        QVERIFY(scene->fault() && scene->fault()->spec.fault_type == shortcircuit::FaultType::LLLG);
+        QVERIFY(!panel->fault().from_power_flow);
+        QVERIFY(!(types->model()->flags(types->model()->index(4, 0)) & Qt::ItemIsEnabled));
     }
 
     static Study study_with_cases() {
@@ -708,7 +754,7 @@ private slots:
         // Changing the panel leaves the saved case alone until it is stored.
         const auto before = s.cases.fault[0];
         for (auto* box : panel->findChildren<QDoubleSpinBox*>()) {
-            if (box->suffix().contains("ohm")) { box->setValue(20.0); break; }
+            if (box->suffix().contains(QChar(0x03a9))) { box->setValue(20.0); break; }
         }
         QVERIFY(panel->case_changed());
         QVERIFY(window.document().study().cases.fault[0] == before);
@@ -1241,6 +1287,36 @@ private slots:
             }
         }
         return nullptr;
+    }
+
+    void breakers_of_a_transformer_and_inverters_at_low_voltage() {
+        Study s{benchmarks::create_aspen_benchmark_6bus(), {}, {}};
+        {
+            Ref r{Kind::Transformer2W, 1};
+            EquipmentDialog dialog(s, r, false);
+            QList<QCheckBox*> closed;
+            for (auto* box : dialog.findChildren<QCheckBox*>()) if (box->text() == "Closed") closed << box;
+            QCOMPARE(closed.size(), 2);
+            closed[1]->setChecked(false);
+            if (qEnvironmentVariableIsSet("VAIL_SHOTS")) dialog.grab().save(qEnvironmentVariable("VAIL_SHOTS") + "/transformer.png");
+            dialog.accept();
+            const auto& x = s.network.transformers_2w()[0];
+            QVERIFY(x.breaker_primary_closed && !x.breaker_secondary_closed);
+            MainWindow window; // draws it with a gap
+            window.load_sample(s);
+            QVERIFY(!window.grab().isNull());
+        }
+        Ref r{Kind::Inverter, 1};
+        EquipmentDialog dialog(s, r, false);
+        auto* low = dialog.findChild<QComboBox*>("low_voltage_mode");
+        auto* stops = field(dialog, "Stops below");
+        QVERIFY(low && stops && !stops->isEnabled());
+        low->setCurrentIndex(low->findData(static_cast<int>(LowVoltageMode::Cease)));
+        QVERIFY(stops->isEnabled());
+        stops->setText("0.4");
+        dialog.accept();
+        QVERIFY(s.network.ibrs()[0].low_voltage_mode == LowVoltageMode::Cease);
+        QCOMPARE(s.network.ibrs()[0].cease_below_pu, 0.4);
     }
 
     void accepting_an_untouched_dialog_changes_nothing() {
@@ -2261,6 +2337,17 @@ private slots:
         QCOMPARE(rg().breaker_interrupt_time_sec, 0.033);
         QVERIFY(rg().pilot_scheme.scheme_type == protection::PilotSchemeType::DCB);
         QCOMPARE(rg().pilot_scheme.remote_relay_group_id, 2);
+        // What an element does in the scheme.
+        const auto zone2 = [&]() -> const protection::DistanceZone& {
+            return *std::ranges::find_if(rg().distance_zones, [](const auto& z) { return z.id.find("Z2") != std::string::npos; });
+        };
+        c.relays->select({1, RelayRef::Part::Zone, zone2().id});
+        auto* role = c.field<QComboBox>("In the scheme");
+        QVERIFY(role && role->itemText(0).contains("overreaching"));
+        role->setCurrentIndex(role->findData(static_cast<int>(protection::PilotRole::Blocking)));
+        emit role->activated(role->currentIndex());
+        QVERIFY(zone2().pilot_role == protection::PilotRole::Blocking);
+        c.doc().undo_stack().undo();
         c.doc().undo_stack().undo();
         QCOMPARE(rg().breaker_interrupt_time_sec, 0.05);
     }

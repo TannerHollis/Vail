@@ -47,9 +47,11 @@ The numbers come from a standard list of protection functions. The following one
 | Margin | Time of the backup minus time of the primary | [12](12-coordination.md) |
 | Mho | Distance characteristic in the shape of a circle through the origin | [11](11-distance-and-pilot.md) |
 | Mismatch | Power at a bus that the present voltages don't account for | [8](08-power-flow.md) |
+| Momentary cessation | Control of an inverter that stops its current while the voltage is low | [9](09-short-circuit.md) |
 | Multiple of pickup | Current divided by the pickup setting | [10](10-relays-and-overcurrent.md) |
 | Mutual impedance | Coupling between parallel lines, mainly in zero sequence | [6](06-network-model.md#mutual-coupling) |
 | One-line diagram | Drawing with one line for the three phases | [3](03-guided-tour.md) |
+| Open conductor | Phase of a line that is interrupted without a short circuit | [9](09-short-circuit.md) |
 | Pair | A relay and the one that should wait for it | [12](12-coordination.md) |
 | Per unit | Value divided by its base | [4](04-per-unit.md) |
 | Phasor | Complex number for the size and angle of a sine wave | [5](05-symmetrical-components.md) |

@@ -423,6 +423,53 @@ void other_conditions() {
     VAIL_CHECK(places().first);
 }
 
+/// Faults that start from a power flow with each outage, and outages that have none.
+void searches_from_the_power_flow() {
+    edit::Study s{benchmarks::create_aspen_benchmark_6bus(), benchmarks::create_aspen_benchmark_relays(), {}};
+    s.cases.coordination.fault_types = {true, false, false, false};
+    s.cases.coordination.buses_out = 2;
+    const auto pair = pairs_of(s).front();
+    const auto flat = find_worst(s, {pair}).front();
+    VAIL_CHECK(flat.problem.empty() && flat.unsolved.empty());
+    store_worst(s, flat);
+    VAIL_CHECK(!evaluate_pairs(s, {pair}).front().search_again);
+
+    s.cases.coordination.from_power_flow = true;
+    VAIL_CHECK(evaluate_pairs(s, {get(s, pair.key())}).front().search_again); // the stored ones are for another start
+    const auto flow = find_worst(s, {get(s, pair.key())}).front();
+    const std::vector<Ref> swing{{Kind::Transformer2W, 1}}; // the only way to the swing bus
+    VAIL_CHECK(std::find(flow.unsolved.begin(), flow.unsolved.end(), swing) != flow.unsolved.end());
+    const auto& tried = flow.checks.front().tried[0];
+    VAIL_CHECK(tried.size() + flow.unsolved.size() == flat.checks.front().tried[0].size());
+    for (const auto& t : tried) {
+        VAIL_CHECK(t.fault.from_power_flow && t.outages != swing);
+        Case conditions;
+        conditions.outages = t.outages;
+        FaultCase alone; // solved by itself it comes out the same
+        static_cast<Case&>(alone) = conditions;
+        static_cast<FaultSetup&>(alone) = t.fault;
+        VAIL_CHECK(run(s.network, alone).result);
+    }
+    store_worst(s, flow);
+    auto now = evaluate_pairs(s, {get(s, pair.key())}).front();
+    VAIL_CHECK(!now.search_again && now.unsolved == static_cast<int>(flow.unsolved.size()));
+    for (const auto& c : now.cases) VAIL_CHECK(c.result.has_value());
+    for (const auto& o : flow.unsolved) rule_out(s.cases, pair.key(), o, "");
+    store_worst(s, flow);
+    VAIL_CHECK(evaluate_pairs(s, {get(s, pair.key())}).front().unsolved == 0);
+
+    const int relay = pair.settings.primary_id;
+    const auto reach = find_coverage(s, {relay}).front();
+    VAIL_CHECK(reach.problem.empty() && !reach.rows.empty() && reach.rows.front().tried.front().fault.from_power_flow);
+    store_coverage(s, reach);
+    const auto seen = evaluate_coverage(s, {relay}).front();
+    VAIL_CHECK(seen.searched && !seen.search_again && seen.unsolved == static_cast<int>(reach.unsolved.size()));
+
+    // Without a solution for the base model there is nothing to start from.
+    s.network.transformers_2w_mut()[0].in_service = false;
+    VAIL_CHECK(!find_worst(s, {get(s, pair.key())}).front().problem.empty() && !find_coverage(s, {relay}).front().problem.empty());
+}
+
 void blocking() {
     // Line 1 between buses 1 and 2. Its far relay looks back, towards lines 2 and 3.
     auto s = feeder();
@@ -796,7 +843,7 @@ void studies() {
     VAIL_CHECK(groups[0].pairs.size() + groups[1].pairs.size() == count - 1);
 
     // The file.
-    s.cases.coordination = {0.25, 3, true, false, 12.5, false, {true, false, false, true}};
+    s.cases.coordination = {0.25, 3, true, true, false, 12.5, false, {true, false, false, true}};
     auto& pair = settings_for(s.cases, {4, 1, PairKind::Time});
     pair.min_margin_sec = 0.2;
     pair.searched_types = {true, false, true, false};
@@ -847,6 +894,7 @@ void run_pair_tests() {
     judging();
     zones();
     other_conditions();
+    searches_from_the_power_flow();
     blocking();
     searching();
     renaming();

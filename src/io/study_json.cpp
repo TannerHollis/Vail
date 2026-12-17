@@ -28,7 +28,7 @@ using json::Value;
 
 constexpr const char* kFormat = "vail-study";
 constexpr const char* kOldFormat = "vale-study"; // the name was once misspelled
-constexpr int kVersion = 4; // 2: everything in the model; 3: cases; 4: studies
+constexpr int kVersion = 5; // 2: everything in the model; 3: cases; 4: studies; 5: roles in pilot schemes
 
 // ---------------------------------------------------------------------------
 
@@ -444,6 +444,7 @@ SystemStudyBundle JsonModelIO::from_json_string(const std::string& json_text) {
             "Re-enter them before relying on any results.");
     } else {
         r("relay_groups", s.relay_groups);
+        if (version < 5) for (auto& rg : s.relay_groups) edit::pilot_roles_from_names(rg);
     }
     read_cases(r, s.cases);
     check_references(s);

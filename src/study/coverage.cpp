@@ -39,6 +39,7 @@ struct Subject {
     std::vector<CoveringElement> elements;
     std::vector<CoveredLine> lines;
     std::vector<RelayGroup> involved; // the relay itself comes first
+    bool from_power_flow{false};
 };
 
 std::string problem_of(const edit::Study& study, int relay_id) {
@@ -52,13 +53,13 @@ std::string problem_of(const edit::Study& study, int relay_id) {
 
 Subject subject(const edit::Study& study, int relay_id) {
     const auto& rg = *find_id(study.relay_groups, relay_id);
-    return {relay_id, covering_elements(rg), covered_lines(study, relay_id), protection::with_remotes(study.relay_groups, {relay_id})};
+    return {relay_id, covering_elements(rg), covered_lines(study, relay_id), protection::with_remotes(study.relay_groups, {relay_id}), study.cases.coordination.from_power_flow};
 }
 
 /// Which elements see one fault.
 std::vector<bool> seen_by(const Subject& s, const NetworkModel& net, const FaultSetup& fault) {
     std::vector<bool> out(s.elements.size());
-    const auto solved = shortcircuit::ShortCircuitSolver::simulate_fault(net, spec_of(fault));
+    const auto solved = solve_in(net, fault);
     if (!solved.success) return out;
     const auto& relay = s.involved.front();
     for (const auto& ev : protection::ProtectionEngine::evaluate_relays(net, s.involved, solved)) {
@@ -74,9 +75,10 @@ std::vector<bool> seen_by(const Subject& s, const NetworkModel& net, const Fault
     return out;
 }
 
-FaultSetup fault_on(const CoveredLine& line, Real percent, shortcircuit::FaultType type) {
+FaultSetup fault_on(const CoveredLine& line, Real percent, shortcircuit::FaultType type, bool from_power_flow) {
     FaultSetup f;
     f.type = type;
+    f.from_power_flow = from_power_flow;
     f.where = FaultLocationKind::SlidingLine;
     f.line_id = line.line.id;
     f.percent = line.from_near ? percent : 100.0 - percent;
@@ -89,7 +91,7 @@ std::vector<Real> walk(const Subject& s, const NetworkModel& net, const CoveredL
     std::map<Real, std::vector<bool>> known; // the elements share the faults
     const auto at = [&](Real percent, std::size_t element) {
         auto it = known.find(percent);
-        if (it == known.end()) it = known.emplace(percent, seen_by(s, net, fault_on(line, percent, type))).first;
+        if (it == known.end()) it = known.emplace(percent, seen_by(s, net, fault_on(line, percent, type, s.from_power_flow))).first;
         return static_cast<bool>(it->second[element]);
     };
     std::vector<Real> out(s.elements.size(), 0.0);
@@ -135,7 +137,7 @@ std::vector<std::optional<Reach>> reach_on(const Subject& s, const CoveredLine& 
         for (std::size_t e = 0; e < out.size(); ++e) {
             if (!tests(s.elements[e])) continue;
             if (out[e] && (line.own ? percents[e] >= out[e]->percent : percents[e] <= out[e]->percent)) continue;
-            out[e] = Reach{outages, percents[e], fault_on(line, std::clamp(percents[e], 1.0, 99.0), kPairFaults[type]), verdict_of(s.elements[e], line, percents[e])};
+            out[e] = Reach{outages, percents[e], fault_on(line, std::clamp(percents[e], 1.0, 99.0), kPairFaults[type], s.from_power_flow), verdict_of(s.elements[e], line, percents[e])};
         }
     }
     return out;
@@ -175,7 +177,7 @@ bool has_source_behind(const edit::Study& study, int relay_id, const NetworkMode
 
 std::string signature_with(const edit::Study& study, int relay_id, const std::string& network) {
     const auto& setup = study.cases.coordination;
-    std::string text = network + kSearchVersion + std::to_string(setup.buses_out) + (setup.two_out ? "two" : "one");
+    std::string text = network + kSearchVersion + std::to_string(setup.buses_out) + (setup.two_out ? "two" : "one") + (setup.from_power_flow ? "flow" : "flat");
     for (const bool on : setup.fault_types) text += on ? '+' : '-';
     return hash_of(text + relays_text(study, {relay_id}));
 }
@@ -314,6 +316,7 @@ std::vector<CoverageOutcome> evaluate_coverage(const edit::Study& study, const s
         const auto* stored = coverage_of(study.cases, relays[i]);
         if (!stored || stored->searched.empty()) return;
         o.searched = true;
+        o.unsolved = stored->unsolved;
         o.search_again = stored->searched != signature_with(study, relays[i], network);
         std::map<std::pair<std::vector<Ref>, Ref>, std::vector<std::optional<Reach>>> solved; // the elements share these
         for (std::size_t r = 0; r < o.rows.size(); ++r) {
@@ -322,7 +325,10 @@ std::vector<CoverageOutcome> evaluate_coverage(const edit::Study& study, const s
             if (c == stored->worst.end()) continue;
             const std::pair key{c->outages, row.line.line};
             auto it = solved.find(key);
-            if (it == solved.end()) it = solved.emplace(key, reach_on(s, row.line, study, with_outages(study.network, c->outages), c->outages, solvable, stop)).first;
+            if (it == solved.end()) {
+                const auto net = with_outages(study.network, c->outages, s.from_power_flow);
+                it = solved.emplace(key, net ? reach_on(s, row.line, study, *net, c->outages, solvable, stop) : std::vector<std::optional<Reach>>(s.elements.size())).first;
+            }
             row.worst = it->second[r / s.lines.size()];
         }
     });
@@ -346,6 +352,7 @@ std::vector<CoverageSearch> find_coverage(const edit::Study& study, const std::v
         std::size_t relay;
         std::vector<Ref> outages;
         std::vector<std::vector<std::optional<Reach>>> found; // by line and element
+        bool solved{true};
     };
     std::vector<Job> jobs;
     const std::string network = network_text(study.network);
@@ -358,7 +365,7 @@ std::vector<CoverageSearch> find_coverage(const edit::Study& study, const std::v
         for (const auto& e : subjects[i].elements) {
             for (const auto& line : subjects[i].lines) out[i].rows.push_back({{e.id, e.high_set, line, {}, e.zone}, {}});
         }
-        for (auto& set : outage_sets(near_relay(study, relays[i]), study.cases.coordination.two_out)) jobs.push_back({i, std::move(set), {}});
+        for (auto& set : outage_sets(near_relay(study, relays[i]), study.cases.coordination.two_out)) jobs.push_back({i, std::move(set), {}, true});
     }
     p.done = 0;
     p.total = static_cast<int>(jobs.size());
@@ -367,17 +374,20 @@ std::vector<CoverageSearch> find_coverage(const edit::Study& study, const std::v
         if (p.stop) return;
         Job& job = jobs[j];
         const Subject& s = subjects[job.relay];
-        const NetworkModel net = with_outages(study.network, job.outages);
-        if (!job.outages.empty() && !has_source_behind(study, s.relay_id, net)) {
+        const auto net = with_outages(study.network, job.outages, s.from_power_flow);
+        job.solved = net.has_value();
+        if (!net || (!job.outages.empty() && !has_source_behind(study, s.relay_id, *net))) {
             job.found.resize(s.lines.size(), std::vector<std::optional<Reach>>(s.elements.size()));
             ++p.done;
             return;
         }
-        for (const auto& line : s.lines) job.found.push_back(reach_on(s, line, study, net, job.outages, solvable, &p.stop));
+        for (const auto& line : s.lines) job.found.push_back(reach_on(s, line, study, *net, job.outages, solvable, &p.stop));
         ++p.done;
     });
     if (p.stop) return {};
     for (auto& job : jobs) {
+        if (!job.solved && job.outages.empty()) out[job.relay].problem = kNoPowerFlow;
+        else if (!job.solved) out[job.relay].unsolved.push_back(job.outages);
         auto& rows = out[job.relay].rows;
         const std::size_t lines = subjects[job.relay].lines.size();
         for (std::size_t r = 0; r < rows.size(); ++r) {
@@ -405,6 +415,7 @@ void store_coverage(edit::Study& study, const CoverageSearch& search) {
     if (!search.problem.empty()) return;
     CoverageSettings& s = settings_of(study.cases, search.relay_id);
     s.searched = search.signature;
+    s.unsolved = static_cast<int>(std::count_if(search.unsolved.begin(), search.unsolved.end(), [&s](const auto& o) { return !ruled_out(s, o); }));
     s.worst.clear();
     for (const auto& [row, tried] : search.rows) {
         const auto worst = std::find_if(tried.begin(), tried.end(), [&s](const Reach& r) { return !ruled_out(s, r.outages); });

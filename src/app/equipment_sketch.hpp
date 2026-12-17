@@ -17,7 +17,7 @@ public:
         QString bus;
         Real kv{0.0};
         QString note;             // such as how the winding is connected
-        bool breaker_open{false}; // only drawn for lines
+        bool breaker_open{false}; // drawn for lines and transformers
     };
     struct Contents {
         Kind kind{Kind::Bus};

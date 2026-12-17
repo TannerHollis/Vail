@@ -560,14 +560,15 @@ with **View > Panels**. **Reset Layout** in the same menu restores the original 
 ### Inspector and fault panel
 
 The **Inspector** has two tabs. **Properties** lists the main data of what is selected, with an **Edit...** button. **Fault** has the
-fault settings and, after a fault, the total current, the three sequence impedances, the X/R ratio, and a table of currents and voltages
-at the fault. The buttons at the bottom have the following uses:
+place of the fault at the top, the settings below it, and then the largest current. A table lists the currents and voltages at the fault,
+the three sequence impedances, and the X/R ratio. Two symbols next to the place have the following uses:
 
-- **All Buses** solves four types of fault at every bus and fills the **Fault Levels** panel. Double-click a value there to see that
-  fault on the diagram.
-- **Save Case...** saves the fault with its conditions in the **Studies** list. If a saved case is open, the button is **Update Case**.
-  With a coordination pair open, it is **Add to Pair**.
-- **Clear** removes the fault.
+- **The disk** saves the fault with its conditions in the **Studies** list. If a saved case is open, it updates that case. With a
+  coordination pair open, it adds a case to the pair.
+- **The cross** removes the fault.
+
+To solve four types of fault at every bus, press <kbd>F6</kbd>. The results are in the **Fault Levels** panel. Double-click a value there to see
+that fault on the diagram.
 
 ### Studies
 

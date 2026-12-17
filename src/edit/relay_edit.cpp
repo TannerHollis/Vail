@@ -200,6 +200,22 @@ void remove_relay(std::vector<RelayGroup>& relays, int id) {
     }
 }
 
+void pilot_roles_from_names(RelayGroup& relay) {
+    each_enabled(relay, [&relay](auto& e) {
+        const std::string called = relay.short_name(e.id);
+        const auto has = [&called](const char* part) { return called.find(part) != std::string::npos; };
+        const bool both_ways = e.direction == DirectionMode::NonDirectional;
+        const bool blocks = e.direction == DirectionMode::Reverse || (both_ways && (has("R") || has("Z3") || has("Z4")));
+        const bool overreaches = has("Z2") || has("67");
+        PilotRole role = PilotRole::None;
+        if (e.direction == DirectionMode::Reverse || (blocks && (!overreaches || relay.pilot_scheme.scheme_type == PilotSchemeType::DCB))) role = PilotRole::Blocking;
+        else if (overreaches) role = PilotRole::Overreaching;
+        else if (has("Z1")) role = PilotRole::Underreaching;
+        e.pilot_role = PilotRole::Automatic;
+        if (role_in_scheme(e) != role) e.pilot_role = role;
+    });
+}
+
 void set_transformers(RelayGroup& relay, const InstrumentTransformers& transformers, const std::string& like) {
     const auto set = [&](auto& all) {
         for (auto& e : all) if (like.empty() || relay.device_of(e.id) == relay.device_of(like)) e.transformers = transformers;

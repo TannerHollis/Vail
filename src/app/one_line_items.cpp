@@ -148,6 +148,7 @@ QString current_text(const DrawContext& ctx, const Seq012& pu, const Bus& bus) {
 /// its own, so it is compared with the current into the fault: what feeds the fault is nearly in phase with that. A phase that is
 /// not faulted has nothing to compare with, so all sequences count together unless one of them is shown.
 int toward_fault(const shortcircuit::FaultResult& fault, const Seq012& i, FaultQuantity quantity) {
+    if (shortcircuit::is_open_phase(fault.spec.fault_type)) return 0; // nothing feeds an opening
     const Seq012& f = fault.i_fault_012_pu;
     const bool zero = quantity != FaultQuantity::Positive && quantity != FaultQuantity::Negative;
     const bool positive = quantity != FaultQuantity::Ground && quantity != FaultQuantity::Negative;
@@ -245,6 +246,7 @@ std::pair<bool, bool> open_ends(const DrawContext& ctx, Ref ref) {
     } else if (ref.kind == Kind::Transformer2W) {
         const auto* x = find_id(ctx.network->transformers_2w(), ref.id);
         if (!x || !ctx.live(ref, x->in_service)) return {true, true};
+        open = {!x->breaker_primary_closed, !x->breaker_secondary_closed};
     }
     return open;
 }
@@ -437,10 +439,11 @@ void EquipmentItem::refresh_transformer3(const Transformer3W& x) {
     const powerflow::Transformer3WPowerFlowResult* flows = nullptr;
     if (ctx_.results) flows = find_id(ctx_.results->transformer3_results, x.id);
     const int buses[] = {x.bus_primary, x.bus_secondary, x.bus_tertiary};
+    const bool closed[] = {x.breaker_primary_closed, x.breaker_secondary_closed, x.breaker_tertiary_closed};
     for (std::size_t i = 0; i < 3; ++i) {
         const Bus& b = net.bus_by_id(buses[i]);
         const auto path = winding_path(net, x, i);
-        strokes_.addPath(polyline(connected_part(path, {!in_service_, false})));
+        strokes_.addPath(polyline(connected_part(path, {!in_service_ || !closed[i], false})));
         QString text;
         if (currents) {
             text = current_text(ctx_, currents->i_012_pu[i], b);

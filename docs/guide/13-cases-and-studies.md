@@ -82,7 +82,9 @@ The result beside a study or a contingency is short: **Good**, a number of limit
 
 A fault case has a place, a type, and a fault impedance in addition to the changes. Outages always count. The scales and the changes of MW, Mvar, and voltage count only if **Pre-fault** is **From power flow**, because the other choice, **1.0 pu everywhere**, uses no dispatch. In the dialog, **Load** and **Generation** are gray in that situation.
 
-To make a case from what you see, place the fault, and then choose **Save Case...** in the **Fault** page of the inspector.
+To make a case from what you see, place the fault, and then click the disk symbol in the **Fault** page of the inspector.
+
+A case can also have one or two open conductors as its type. It then always starts from the power flow, and needs a place on a line.
 
 ### Solver settings
 

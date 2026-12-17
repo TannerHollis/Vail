@@ -115,7 +115,8 @@ QString conditions_text(const NetworkModel& net, const study::FaultCase& c) {
 QString fault_place(const NetworkModel& net, const study::FaultSetup& c) {
     const QString place = equipment_name(net, c.at());
     switch (c.where) {
-        case FaultLocationKind::SlidingLine: return QObject::tr("%1 at %2%").arg(place).arg(c.percent, 0, 'g', 4);
+        case FaultLocationKind::SlidingLine:
+        case FaultLocationKind::SeriesLine: return QObject::tr("%1 at %2%").arg(place).arg(c.percent, 0, 'g', 4);
         case FaultLocationKind::LineEndFrom: return QObject::tr("%1 with its first end open").arg(place);
         case FaultLocationKind::LineEndTo: return QObject::tr("%1 with its second end open").arg(place);
         default: return QObject::tr("bus %1").arg(place);
@@ -123,8 +124,9 @@ QString fault_place(const NetworkModel& net, const study::FaultSetup& c) {
 }
 
 QString fault_type_name(shortcircuit::FaultType type) {
-    const char* types[] = {"3LG", "3L", "1LG A", "1LG B", "1LG C", "LL B-C", "LL C-A", "LL A-B", "2LG B-C", "2LG C-A", "2LG A-B"};
-    return types[std::clamp(static_cast<int>(type), 0, 10)];
+    const char* types[] = {"3LG", "3L", "1LG A", "1LG B", "1LG C", "LL B-C", "LL C-A", "LL A-B", "2LG B-C", "2LG C-A", "2LG A-B",
+                           "1 open A", "1 open B", "1 open C", "2 open B-C", "2 open C-A", "2 open A-B"};
+    return types[std::clamp(static_cast<int>(type), 0, 16)];
 }
 
 QString fault_text(const NetworkModel& net, const study::FaultSetup& c) {
@@ -186,6 +188,11 @@ WorstResult worst_result(const study::PairOutcome& pair, const study::ElementPai
     return worst;
 }
 
+static QString unsolved_text(int count) {
+    return count == 1 ? QObject::tr("but 1 outage was not tried, because its power flow has no solution")
+                      : QObject::tr("but %1 outages were not tried, because their power flow has no solution").arg(count);
+}
+
 Verdict verdict_of(const study::PairOutcome& pair, const study::ElementPair* check) {
     if (!pair.problem.empty()) return {Verdict::Level::Problem, QObject::tr("Problem"), QString::fromStdString(pair.problem), {}};
     for (const auto& c : pair.cases) {
@@ -204,6 +211,7 @@ Verdict verdict_of(const study::PairOutcome& pair, const study::ElementPair* che
         const auto seen = worst_result(pair, &protection::kBackupSees);
         if (seen.result && seen.result->verdict == study::PairVerdict::Unseen) note(QObject::tr("the backup does not see every fault"));
     }
+    if (pair.unsolved && !check) note(unsolved_text(pair.unsolved));
     if (pair.search_again || !pair.searched) note(pair.search_again ? QObject::tr("search again") : QObject::tr("not searched"));
     v.details = old;
     return v;
@@ -248,6 +256,7 @@ Verdict verdict_of(const study::CoverageOutcome& relay) {
     if (!wrong.isEmpty()) return {Level::Problem, wrong.size() == 1 ? QObject::tr("1 problem") : QObject::tr("%1 problems").arg(wrong.size()), wrong.join("\n"), old};
     if (!relay.searched) return {Level::Note, QObject::tr("not searched"), QObject::tr("Find the worst cases to see how far it reaches"), {}};
     if (relay.search_again) return {Level::Note, QObject::tr("search again"), QObject::tr("Search again"), old};
+    if (relay.unsolved) return {Level::Note, QObject::tr("%1 not tried").arg(relay.unsolved), QObject::tr("Every element reaches as far as it should, ") + unsolved_text(relay.unsolved), {}};
     return {Level::Good, QObject::tr("Good"), QObject::tr("Every element reaches as far as it should"), {}};
 }
 

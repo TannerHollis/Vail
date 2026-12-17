@@ -106,6 +106,7 @@ struct PairOutcome {
     /// left out.
     std::vector<PairCaseOutcome> cases;
     bool searched{false};
+    int unsolved{0};          // outages that the search passed over
     bool search_again{false}; // another outage may have become the worst, or a type of fault was not searched
 };
 [[nodiscard]] std::vector<PairOutcome> evaluate_pairs(
@@ -130,6 +131,7 @@ struct PairSearch {
     std::string problem;
     ByFault<bool> types{}; // those that were searched
     std::vector<CheckSearch> checks;
+    std::vector<std::vector<Ref>> unsolved; // outages whose power flow has no solution, if the faults start from that
     std::string signature;
     [[nodiscard]] const CheckSearch* of(const ElementPair& check) const;
 };

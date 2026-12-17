@@ -294,7 +294,10 @@ void MainWindow::worst_found(const std::vector<study::PairSearch>& found, const 
         }
     }
     for (const auto& search : coverage) {
-        if (!search.problem.empty()) continue; // its row says so
+        if (!search.problem.empty()) {
+            if (found.empty()) problem = QString::fromStdString(search.problem);
+            continue;
+        }
         if (study::coverage_signature(edited, search.relay_id) != search.signature) {
             ++outdated;
             continue;

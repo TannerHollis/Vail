@@ -4,7 +4,9 @@
 #include <vail/protection/coordination.hpp>
 #include <vail/protection/relay_models.hpp>
 #include <vail/shortcircuit/short_circuit_solver.hpp>
+#include <vail/study/cases.hpp>
 
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -25,11 +27,15 @@ namespace vail::study {
 /// Nothing out, then one at a time, and two if that is asked for.
 [[nodiscard]] std::vector<std::vector<Ref>> outage_sets(const std::vector<Ref>& near, bool two_out);
 [[nodiscard]] std::size_t count_sets(std::size_t near, bool two_out);
-[[nodiscard]] NetworkModel with_outages(const NetworkModel& net, const std::vector<Ref>& outages);
+/// The network that faults are tried in. Nothing if they should start from a power flow that has no solution.
+[[nodiscard]] std::optional<NetworkModel> with_outages(const NetworkModel& net, const std::vector<Ref>& outages, bool from_power_flow);
+/// Solve a fault in such a network.
+[[nodiscard]] shortcircuit::FaultResult solve_in(const NetworkModel& net, const FaultSetup& fault);
+inline constexpr const char* kNoPowerFlow = "The power flow has no solution, so there are no pre-fault voltages.";
 
 /// Part of every signature. Raise it when the solver or the relays calculate something differently, so that a search from before
 /// counts as out of date.
-inline constexpr const char* kSearchVersion = "v3|";
+inline constexpr const char* kSearchVersion = "v4|";
 
 /// The same on every computer.
 [[nodiscard]] std::string hash_of(const std::string& text);

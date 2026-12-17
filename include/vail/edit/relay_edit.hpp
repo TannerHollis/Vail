@@ -48,6 +48,9 @@ void remove_device(protection::RelayGroup& relay, const std::string& device);
 /// Delete a relay. No other relay goes on looking for it.
 void remove_relay(std::vector<protection::RelayGroup>& relays, int id);
 
+/// Give the elements the roles in a pilot scheme that their names say, as in "Z2G" or "67N". Older files have no other sign of them.
+void pilot_roles_from_names(protection::RelayGroup& relay);
+
 /// Give every element at a breaker the same CT and VT ratio, or those in the same relay as `like`.
 void set_transformers(protection::RelayGroup& relay, const protection::InstrumentTransformers& transformers, const std::string& like = {});
 

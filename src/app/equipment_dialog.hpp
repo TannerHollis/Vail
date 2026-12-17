@@ -97,6 +97,7 @@ private:
     QLineEdit* text(QFormLayout* form, const QString& label, std::string& target);
     QCheckBox* check(QFormLayout* form, const QString& label, bool& target);
     QCheckBox* breaker(QFormLayout* form, const QString& label, std::array<bool, 3>& closed);
+    QCheckBox* breaker(QFormLayout* form, const QString& label, bool& closed);
     QComboBox* connection(QFormLayout* form, const QString& label, WindingConnection& target);
     QComboBox* bus_choice(QFormLayout* form, const QString& label, int& target, const std::vector<int>& offered);
     [[nodiscard]] QString bus_name(int id) const;

@@ -287,6 +287,14 @@ QCheckBox* EquipmentDialog::breaker(QFormLayout* form, const QString& label, std
     return box;
 }
 
+QCheckBox* EquipmentDialog::breaker(QFormLayout* form, const QString& label, bool& closed) {
+    auto* box = new QCheckBox(tr("Closed"));
+    box->setChecked(closed);
+    form->addRow(form_label(label, kLabels), box);
+    store_.push_back([box, &closed] { closed = box->isChecked(); });
+    return box;
+}
+
 QComboBox* EquipmentDialog::connection(QFormLayout* form, const QString& label, WindingConnection& target) {
     auto* box = new QComboBox;
     box->addItem(tr("Wye, grounded"), static_cast<int>(WindingConnection::WyeGrounded));
@@ -553,12 +561,17 @@ void EquipmentDialog::build_transformer2(Transformer2W& x) {
     form_section(f, tr("Connections"));
     auto* primary = connection(f, tr("Primary"), x.conn_primary);
     auto* secondary = connection(f, tr("Secondary"), x.conn_secondary);
+    form_section(f, tr("Breakers"));
+    auto* primary_closed = breaker(f, tr("At %1").arg(end_at(x.bus_primary).bus), x.breaker_primary_closed);
+    auto* secondary_closed = breaker(f, tr("At %1").arg(end_at(x.bus_secondary).bus), x.breaker_secondary_closed);
     describe_ = [=, this, &x, &nameplate](EquipmentSketch::Contents& c) {
         c.name = name->text();
         c.note = quantity(nameplate, "MVA");
         c.ends = {end_at(x.bus_primary), end_at(x.bus_secondary)};
         c.ends[0].note = primary->currentText();
         c.ends[1].note = secondary->currentText();
+        c.ends[0].breaker_open = !primary_closed->isChecked();
+        c.ends[1].breaker_open = !secondary_closed->isChecked();
     };
 
     const Real k = system / x.mva_base;
@@ -658,9 +671,16 @@ void EquipmentDialog::build_transformer3(Transformer3W& x) {
     form_section(f, tr("Taps"));
     columns(f, {tr("Primary"), tr("Secondary"), tr("Tertiary")});
     numbers(f, tr("Tap"), {{tr("primary"), &x.tap_primary_pu, "pu"}, {tr("secondary"), &x.tap_secondary_pu, "pu"}, {tr("tertiary"), &x.tap_tertiary_pu, "pu"}});
+    form_section(f, tr("Breakers"));
+    auto* primary_closed = breaker(f, tr("At %1").arg(end_at(x.bus_primary).bus), x.breaker_primary_closed);
+    auto* secondary_closed = breaker(f, tr("At %1").arg(end_at(x.bus_secondary).bus), x.breaker_secondary_closed);
+    auto* tertiary_closed = breaker(f, tr("At %1").arg(end_at(x.bus_tertiary).bus), x.breaker_tertiary_closed);
     describe_ = [=, this, &x](EquipmentSketch::Contents& c) {
         c.name = name->text();
         c.ends = {end_at(x.bus_primary), end_at(x.bus_secondary), end_at(x.bus_tertiary)};
+        c.ends[0].breaker_open = !primary_closed->isChecked();
+        c.ends[1].breaker_open = !secondary_closed->isChecked();
+        c.ends[2].breaker_open = !tertiary_closed->isChecked();
         c.ends[0].note = primary->currentText();
         c.ends[1].note = secondary->currentText();
         c.ends[2].note = tertiary->currentText();
@@ -799,12 +819,27 @@ void EquipmentDialog::build_inverter(InverterBasedResource& i) {
     number(s, tr("Positive-sequence gain"), i.k_v1);
     number(s, tr("Negative-sequence gain"), i.k_v2);
     check(s, tr("Injects negative-sequence current"), i.inject_negative_sequence);
+    form_section(s, tr("When its voltage nearly disappears"));
+    auto* low = new QComboBox;
+    low->setObjectName("low_voltage_mode");
+    low->addItem(tr("Keeps the angle of before the fault"), static_cast<int>(LowVoltageMode::HoldAngle));
+    low->addItem(tr("Follows the voltage that is left"), static_cast<int>(LowVoltageMode::FollowVoltage));
+    low->addItem(tr("Stops its current"), static_cast<int>(LowVoltageMode::Cease));
+    low->setCurrentIndex(low->findData(static_cast<int>(i.low_voltage_mode)));
+    s->addRow(form_label(tr("The inverter"), kLabels), low);
+    store_.push_back([low, &i] { i.low_voltage_mode = static_cast<LowVoltageMode>(low->currentData().toInt()); });
+    const std::size_t stops = fields_.size();
+    number(s, tr("Stops below"), i.cease_below_pu, "pu");
+    const auto enable_stops = [this, low, stops] { fields_[stops]->edit()->setEnabled(low->currentData().toInt() == static_cast<int>(LowVoltageMode::Cease)); };
+    connect(low, &QComboBox::currentIndexChanged, this, enable_stops);
+    enable_stops();
 
     checks_.push_back([&i]() -> QString {
         if (i.mva_rating <= 0.0) return tr("The rating must be greater than zero.");
         if (i.v_set_pu <= 0.0) return tr("The voltage it holds must be greater than zero.");
         if (i.q_min_mvar > i.q_max_mvar) return tr("The lowest reactive power is above the highest.");
         if (i.i_max_pu <= 0.0) return tr("The current limit must be greater than zero.");
+        if (i.cease_below_pu < 0.0) return tr("The voltage at which it stops cannot be negative.");
         return {};
     });
 }

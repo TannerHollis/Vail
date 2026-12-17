@@ -204,6 +204,8 @@ shortcircuit::FaultSpec spec_of(const FaultSetup& c) {
     return s;
 }
 
+bool needs_zero_sequence(FaultType t) { return to_ground(t) || shortcircuit::is_open_phase(t); }
+
 bool to_ground(FaultType t) {
     return (t >= FaultType::LG_A && t <= FaultType::LG_C) || (t >= FaultType::LLG_BC && t <= FaultType::LLG_AB);
 }
@@ -271,7 +273,15 @@ Outcome<Result> solve_faults(const NetworkModel& net, const FaultSetup& setup, F
         out.problem = "This line is out of service.";
         return out;
     }
-    out.issues = edit::check_fault_data(net, to_ground(setup.type));
+    if (shortcircuit::is_open_phase(setup.type) != (setup.where == shortcircuit::FaultLocationKind::SeriesLine)) {
+        out.problem = "Open conductors need a place along a line, and other faults cannot be in series with it.";
+        return out;
+    }
+    if (shortcircuit::is_open_phase(setup.type) && !setup.from_power_flow) {
+        out.problem = "Open conductors change the current that a line carries, so this fault has to start from the power flow.";
+        return out;
+    }
+    out.issues = edit::check_fault_data(net, needs_zero_sequence(setup.type));
     if (blocked(out.issues)) {
         out.problem = "Some data needed for this fault is missing.";
         return out;
@@ -286,8 +296,8 @@ Outcome<Result> solve_faults(const NetworkModel& net, const FaultSetup& setup, F
             out.problem = "The power flow cannot be solved yet, so there are no pre-fault voltages.";
             return out;
         }
-        solved = net;
-        if (!powerflow::PowerFlowSolver::solve(*solved).converged) {
+        solved = with_power_flow(net);
+        if (!solved) {
             out.problem = "The power flow has no solution, so there are no pre-fault voltages.";
             return out;
         }
@@ -299,6 +309,11 @@ Outcome<Result> solve_faults(const NetworkModel& net, const FaultSetup& setup, F
 }
 
 } // namespace
+
+std::optional<NetworkModel> with_power_flow(NetworkModel net) {
+    if (blocked(edit::check(net)) || !powerflow::PowerFlowSolver::solve(net).converged) return std::nullopt;
+    return net;
+}
 
 Outcome<shortcircuit::FaultResult> solve(const NetworkModel& net, const FaultSetup& setup) {
     return solve_faults<shortcircuit::FaultResult>(net, setup, [&](const NetworkModel& with, const auto& options) {
@@ -314,7 +329,7 @@ Outcome<std::vector<shortcircuit::FaultResult>> solve_along(const NetworkModel& 
         Results results(percents.size());
         in_parallel(percents.size(), [&](std::size_t i) {
             FaultSetup f = setup;
-            f.where = shortcircuit::FaultLocationKind::SlidingLine;
+            if (!shortcircuit::is_open_phase(f.type)) f.where = shortcircuit::FaultLocationKind::SlidingLine;
             f.percent = percents[i];
             results[i] = shortcircuit::ShortCircuitSolver::simulate_fault(with, spec_of(f), options);
         });

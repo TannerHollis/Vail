@@ -254,6 +254,7 @@ An outage changes both how much current flows and how it divides, and it often h
 | **Two at a time** | Also tries every two of them together. | off |
 | **Far breaker open** | Also puts a fault at the far end of the line with the breaker there open. | on |
 | **Bolted faults only** | With a number instead, also tries faults to ground through that resistance. | bolted |
+| **Start from the power flow** | Solves the power flow with each outage, and starts the faults from its voltages. | off |
 | **3LG**, **LL**, **2LG**, **1LG** | The types of fault to try. | all on |
 
 Lines, transformers, generators, and inverters count as outages. The branches of the pair itself don't, because without them the pair has nothing to do. For $n$ items, the search tries $1 + n$ states, or $1 + n + n(n-1)/2$ with **Two at a time**.
@@ -301,9 +302,13 @@ The last two kinds never become a worst case. If a check has nothing else, the t
 
 ### Faults that the search uses
 
-All faults of the search start from 1.0 per unit voltage everywhere, without the load flow before the fault. Inverters take part with their current limits. [Short circuit](09-short-circuit.md) describes how the faults are solved.
+At first, all faults of the search start from 1.0 per unit voltage everywhere, without the load flow before the fault. Inverters take part with their current limits. [Short circuit](09-short-circuit.md) describes how the faults are solved.
 
-> **Limitation:** The search can't start from power flow voltages. To use them, add a case of your own with **New Case...** on a check.
+With **Start from the power flow**, the load before the fault counts too. Relays measure it together with the fault current, and distance elements see it in their impedance. Vail solves the power flow again for each outage, because the load takes other paths then. In a script, use `find_worst(from_power_flow=True)`.
+
+Some outages have no power flow, above all those that cut a part of the network off from the swing bus. The search can't say anything about them, and it doesn't hide that. The list of outages shows them with **No solution**, and the pair counts them in `pair.unsolved`. If such an outage can't happen, rule it out. Otherwise, search once more without the power flow.
+
+> **Note:** For RG1 and RG4, the outages of GSU_T1, AUTO_T2, LINE_4_5_230, and SOLAR_TIE_6_3 have no solution, because each of them cuts the network in two. A flat profile covers them. Use both settings if the load matters.
 
 ## Read the worst cases {#read}
 

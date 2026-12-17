@@ -16,7 +16,7 @@ The following cases matter most, because the result looks normal and can still m
 
 | Case | What happens | What to do |
 | --- | --- | --- |
-| Three-phase fault without resistance close to an inverter | The inverter has no voltage to follow. Vail holds the angle from before the fault, and real controls can behave differently. | Solve the fault again without the inverters, and compare. See [When the fault leaves no voltage to follow](09-short-circuit.md#not-settled). |
+| Three-phase fault without resistance close to an inverter | The inverter has no voltage to follow. What it does then depends on its controls, and Vail holds the angle from before the fault unless you choose something else. | Ask the manufacturer, and compare the three choices. See [When the fault leaves no voltage to follow](09-short-circuit.md#not-settled). |
 | Transformer that regulates the voltage | The tap can reach the end of its range, and the voltage is still outside the deadband | Check the controlled voltage |
 | Relay near a current transformer that saturates | The relay gets the perfect current | Check the transformer separately |
 | Parallel lines that share only part of their route | Vail spreads the mutual impedance over the whole line | Split the lines at the place where the shared part ends |
@@ -63,7 +63,7 @@ The following table lists studies and functions that you might expect from simil
 | Harmonics | No filter or resonance studies |
 | Arc flash to a standard | The core has an old function with that name. It doesn't follow IEEE 1584, and neither the application nor Python offers it. |
 | Breaker duty in the application | The function exists in the C++ core. From Python, use the formulas in [Short circuit](09-short-circuit.md). |
-| Series faults and open phases in the application | The C++ core has functions for them |
+| A broken conductor that touches the ground | The opening and the ground fault can only be solved one at a time |
 | Optimal power flow, unit commitment, state estimation | No economic studies |
 | A library of real relay models | You enter each element with its formula and settings |
 | Automatic saving | Save often |

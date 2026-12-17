@@ -88,6 +88,15 @@ struct InstrumentTransformers {
     }
 };
 
+/// What an element does in a pilot scheme. The numbers are stored in study files.
+enum class PilotRole : std::uint8_t {
+    Automatic = 0,     // by the zone number and the direction
+    None = 1,
+    Underreaching = 2, // sees only its own line: sends the permissive signal
+    Overreaching = 3,  // sees past the far end: sends the permissive signal (not for PUTT), and trips with the scheme
+    Blocking = 4       // sees faults behind the relay: sends the blocking signal
+};
+
 /// Overcurrent Element (50 / 51 / 50N / 51N / 50Q / 51Q / 67 / 67N / 67Q)
 struct OvercurrentElement {
     std::string id{"51P"};
@@ -122,6 +131,7 @@ struct OvercurrentElement {
     bool enabled{true};
     std::string enabled_by; // it only works while this zone or overcurrent element of the same relay picks up; empty for always
     bool trips{true};       // false: it picks up for other elements, pilot schemes and the trip equation, without a time of its own
+    PilotRole pilot_role{PilotRole::Automatic};
 
     /// Evaluate operating time in seconds for a given multiple of pickup M = I / I_pickup.
     /// Returns std::nullopt if M < 1.0.
@@ -189,6 +199,7 @@ struct DistanceZone {
     bool enabled{true};
     std::string enabled_by; // as for overcurrent elements
     bool trips{true};
+    PilotRole pilot_role{PilotRole::Automatic};
 
     /// How far z is inside each blinder, right and left. Negative is outside. Linear in z.
     [[nodiscard]] std::array<Real, 2> inside_blinders(Complex z_ohms) const noexcept;
@@ -200,6 +211,18 @@ struct DistanceZone {
         Complex v_loop_fault = {1.0, 0.0},
         Complex v_loop_mem = {1.0, 0.0}) const noexcept;
 };
+
+/// The role that an element has in the pilot scheme. Automatic: what looks in reverse blocks, zone 1 underreaches and zone 2
+/// overreaches. How far an overcurrent element sees depends on the system, so one that does not look in reverse has no role then.
+[[nodiscard]] inline PilotRole role_in_scheme(const DistanceZone& z) noexcept {
+    if (z.pilot_role != PilotRole::Automatic) return z.pilot_role;
+    if (z.direction == DirectionMode::Reverse) return PilotRole::Blocking;
+    return z.zone_number == 1 ? PilotRole::Underreaching : z.zone_number == 2 ? PilotRole::Overreaching : PilotRole::None;
+}
+[[nodiscard]] inline PilotRole role_in_scheme(const OvercurrentElement& e) noexcept {
+    if (e.pilot_role != PilotRole::Automatic) return e.pilot_role;
+    return e.direction == DirectionMode::Reverse ? PilotRole::Blocking : PilotRole::None;
+}
 
 /// Line Current Differential (87L Alpha-Plane) & Percentage Differential (87T) Element
 struct DifferentialElement {

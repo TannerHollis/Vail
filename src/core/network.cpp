@@ -352,6 +352,26 @@ SharedNeutral<N> shared_neutral(const NetworkModel& net, const std::array<Windin
     return out;
 }
 
+/// Cut some windings off from their buses. No current flows there, so their voltage follows from the others, which leaves less to
+/// the matrix. What is still connected keeps its magnetizing current and the path to ground through a closed delta.
+template <std::size_t N>
+void open_sides(std::array<std::array<Complex, N>, N>& y, const std::array<bool, N>& closed) {
+    for (std::size_t k = 0; k < N; ++k) {
+        if (closed[k]) continue;
+        const Complex pivot = y[k][k];
+        for (std::size_t i = 0; i < N && pivot != Complex{}; ++i) {
+            if (i == k) continue;
+            const Complex factor = y[i][k] / pivot;
+            for (std::size_t j = 0; j < N; ++j) {
+                if (j == k) continue;
+                const Complex left = y[i][j] - factor * y[k][j];
+                y[i][j] = std::abs(left) < 1e-11 * std::abs(y[i][j]) ? Complex{} : left; // what is left of rounding is no path
+            }
+        }
+        for (std::size_t i = 0; i < N; ++i) y[i][k] = y[k][i] = {};
+    }
+}
+
 } // namespace
 
 Real NetworkModel::xfmr2w_shift_deg(const Transformer2W& xfmr) noexcept { return connection_shift_deg(xfmr) + xfmr.phase_shift_deg; }
@@ -406,6 +426,7 @@ std::array<std::array<Complex, 3>, 3> NetworkModel::compute_xfmr3w_nodal_stamp(
         }
     }
     if (seq == 0) lift_neutral(y, shared.share, shared.zn);
+    open_sides<3>(y, {xfmr.breaker_primary_closed, xfmr.breaker_secondary_closed, xfmr.breaker_tertiary_closed});
     return y;
 }
 
@@ -423,6 +444,18 @@ void NetworkModel::compute_xfmr2w_nodal_stamp(
     y_ss = {0.0, 0.0};
 
     if (!xfmr.in_service) return;
+    if (!xfmr.breaker_primary_closed || !xfmr.breaker_secondary_closed) {
+        Transformer2W whole = xfmr;
+        whole.breaker_primary_closed = whole.breaker_secondary_closed = true;
+        compute_xfmr2w_nodal_stamp(whole, seq, include_phase_shift, y_pp, y_ps, y_sp, y_ss);
+        std::array<std::array<Complex, 2>, 2> y{{{y_pp, y_ps}, {y_sp, y_ss}}};
+        open_sides<2>(y, {xfmr.breaker_primary_closed, xfmr.breaker_secondary_closed});
+        y_pp = y[0][0];
+        y_ps = y[0][1];
+        y_sp = y[1][0];
+        y_ss = y[1][1];
+        return;
+    }
 
     const Real tp = (xfmr.tap_primary_pu > 0.0) ? xfmr.tap_primary_pu : 1.0;
     const Real ts = (xfmr.tap_secondary_pu > 0.0) ? xfmr.tap_secondary_pu : 1.0;

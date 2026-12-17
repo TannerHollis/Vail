@@ -123,12 +123,11 @@ int steps_without(const NetworkModel& net, int from, int to, int without_transfo
         if (l.in_service && l.breaker_from_closed[0] && l.breaker_to_closed[0]) join(l.bus_from, l.bus_to);
     }
     for (const auto& x : net.transformers_2w()) {
-        if (x.in_service && x.id != without_transformer) join(x.bus_primary, x.bus_secondary);
+        if (const auto buses = x.joined_buses(); buses.size() == 2 && x.id != without_transformer) join(buses[0], buses[1]);
     }
     for (const auto& x : net.transformers_3w()) {
-        if (!x.in_service) continue;
-        join(x.bus_primary, x.bus_secondary);
-        join(x.bus_primary, x.bus_tertiary);
+        const auto buses = x.joined_buses();
+        for (std::size_t i = 1; i < buses.size(); ++i) join(buses[0], buses[i]);
     }
     std::set<int> seen{from};
     std::vector<int> here{from};
@@ -221,7 +220,7 @@ PowerFlowResult PowerFlowSolver::solve(
         }
 
         for (const auto& xfmr : net.transformers_2w()) {
-            if (!xfmr.in_service) continue;
+            if (xfmr.joined_buses().size() < 2) continue;
             auto i_p = net.bus_index(xfmr.bus_primary);
             auto i_s = net.bus_index(xfmr.bus_secondary);
             if (!i_p || !i_s) continue;
@@ -535,7 +534,7 @@ PowerFlowResult PowerFlowSolver::solve(
             // Check ULTC discrete tap adjustments in outer loop
             bool any_tap_changed = false;
             for (auto& xfmr : net.transformers_2w_mut()) {
-                if (!xfmr.in_service || !xfmr.ultc_enabled) continue;
+                if (xfmr.joined_buses().size() < 2 || !xfmr.ultc_enabled) continue;
                 const int ctrl_id = (xfmr.controlled_bus != 0) ? xfmr.controlled_bus : xfmr.bus_secondary;
                 auto idx_ctrl = net.bus_index(ctrl_id);
                 if (!idx_ctrl) continue;

@@ -23,6 +23,8 @@ Loop = Literal["phase", "ground"]
 Shape = Literal["mho", "quadrilateral"]
 LoadBlocking = Literal["area", "blinders"]
 Scheme = Literal["none", "PUTT", "POTT", "DCB", "DCUB"]
+PilotRole = Literal["automatic", "none", "underreaching", "overreaching", "blocking"]
+LowVoltageMode = Literal["hold angle", "follow voltage", "cease"]
 StudyType = Literal["coordination", "power flow"]
 
 
@@ -211,7 +213,7 @@ class OvercurrentElement(OvercurrentBase):
 
     __slots__ = ()
     _where = "oc_elements"
-    _fields = ('name', 'ct_primary_amps', 'ct_secondary_amps', 'vt_primary_kv_ll', 'vt_secondary_v_ll', 'quantity', 'curve', 'pickup_sec_amps', 'time_dial', 'min_definite_time_sec', 'inst_enabled', 'inst_pickup_sec_amps', 'inst_delay_sec', 'direction', 'polarization', 'mta_deg', 'polarizing_relay', 'custom_a', 'custom_b', 'custom_p', 'custom_c', 'tabular_points', 'enabled', 'enabled_by', 'trips')
+    _fields = ('name', 'ct_primary_amps', 'ct_secondary_amps', 'vt_primary_kv_ll', 'vt_secondary_v_ll', 'quantity', 'curve', 'pickup_sec_amps', 'time_dial', 'min_definite_time_sec', 'inst_enabled', 'inst_pickup_sec_amps', 'inst_delay_sec', 'direction', 'polarization', 'mta_deg', 'polarizing_relay', 'custom_a', 'custom_b', 'custom_p', 'custom_c', 'tabular_points', 'enabled', 'enabled_by', 'trips', 'pilot_role')
 
     @property
     def ct_primary_amps(self) -> float:
@@ -429,6 +431,15 @@ class OvercurrentElement(OvercurrentBase):
     def trips(self, value: bool) -> None:
         self._set("trips", value)
 
+    @property
+    def pilot_role(self) -> PilotRole:
+        """What it does in the pilot scheme. 'automatic' takes zone 1 as underreaching, zone 2 as overreaching and anything that looks in reverse as blocking."""
+        return self._get("pilot_role")
+
+    @pilot_role.setter
+    def pilot_role(self, value: PilotRole) -> None:
+        self._set("pilot_role", value)
+
 
 class OvercurrentElements(Elements[OvercurrentElement]):
     """The overcurrent elements of a relay, by name."""
@@ -461,9 +472,10 @@ class OvercurrentElements(Elements[OvercurrentElement]):
             tabular_points: list[tuple[float, float]] | None = None,
             enabled: bool | None = None,
             enabled_by: OvercurrentBase | DistanceZoneBase | str | None = None,
-            trips: bool | None = None) -> OvercurrentElement:
+            trips: bool | None = None,
+            pilot_role: PilotRole | None = None) -> OvercurrentElement:
         """Add one and return it. Anything left out starts as it does in the window."""
-        return self._add(name, {"ct_primary_amps": ct_primary_amps, "ct_secondary_amps": ct_secondary_amps, "vt_primary_kv_ll": vt_primary_kv_ll, "vt_secondary_v_ll": vt_secondary_v_ll, "quantity": quantity, "curve": curve, "pickup_sec_amps": pickup_sec_amps, "time_dial": time_dial, "min_definite_time_sec": min_definite_time_sec, "inst_enabled": inst_enabled, "inst_pickup_sec_amps": inst_pickup_sec_amps, "inst_delay_sec": inst_delay_sec, "direction": direction, "polarization": polarization, "mta_deg": mta_deg, "polarizing_relay": polarizing_relay, "custom_a": custom_a, "custom_b": custom_b, "custom_p": custom_p, "custom_c": custom_c, "tabular_points": tabular_points, "enabled": enabled, "enabled_by": enabled_by, "trips": trips})
+        return self._add(name, {"ct_primary_amps": ct_primary_amps, "ct_secondary_amps": ct_secondary_amps, "vt_primary_kv_ll": vt_primary_kv_ll, "vt_secondary_v_ll": vt_secondary_v_ll, "quantity": quantity, "curve": curve, "pickup_sec_amps": pickup_sec_amps, "time_dial": time_dial, "min_definite_time_sec": min_definite_time_sec, "inst_enabled": inst_enabled, "inst_pickup_sec_amps": inst_pickup_sec_amps, "inst_delay_sec": inst_delay_sec, "direction": direction, "polarization": polarization, "mta_deg": mta_deg, "polarizing_relay": polarizing_relay, "custom_a": custom_a, "custom_b": custom_b, "custom_p": custom_p, "custom_c": custom_c, "tabular_points": tabular_points, "enabled": enabled, "enabled_by": enabled_by, "trips": trips, "pilot_role": pilot_role})
 
 
 class DistanceZone(DistanceZoneBase):
@@ -471,7 +483,7 @@ class DistanceZone(DistanceZoneBase):
 
     __slots__ = ()
     _where = "distance_zones"
-    _fields = ('name', 'ct_primary_amps', 'ct_secondary_amps', 'vt_primary_kv_ll', 'vt_secondary_v_ll', 'zone_number', 'loop_type', 'shape', 'direction', 'reach_ohms', 'min_current_pct', 'line_angle_deg', 'reverse_offset_ohms', 'delay_sec', 'in_primary_ohms', 'memory_polarization_factor', 'quad_r_right_ohms', 'quad_r_left_ohms', 'quad_tilt_deg', 'k0_factor', 'k0m_factor', 'parallel_line', 'load_encroachment_enabled', 'load_blocking', 'blinder_right_ohms', 'blinder_left_ohms', 'blinder_angle_deg', 'min_load_impedance_ohms', 'max_load_angle_deg', 'enabled', 'enabled_by', 'trips')
+    _fields = ('name', 'ct_primary_amps', 'ct_secondary_amps', 'vt_primary_kv_ll', 'vt_secondary_v_ll', 'zone_number', 'loop_type', 'shape', 'direction', 'reach_ohms', 'min_current_pct', 'line_angle_deg', 'reverse_offset_ohms', 'delay_sec', 'in_primary_ohms', 'memory_polarization_factor', 'quad_r_right_ohms', 'quad_r_left_ohms', 'quad_tilt_deg', 'k0_factor', 'k0m_factor', 'parallel_line', 'load_encroachment_enabled', 'load_blocking', 'blinder_right_ohms', 'blinder_left_ohms', 'blinder_angle_deg', 'min_load_impedance_ohms', 'max_load_angle_deg', 'enabled', 'enabled_by', 'trips', 'pilot_role')
 
     @property
     def ct_primary_amps(self) -> float:
@@ -752,6 +764,15 @@ class DistanceZone(DistanceZoneBase):
     def trips(self, value: bool) -> None:
         self._set("trips", value)
 
+    @property
+    def pilot_role(self) -> PilotRole:
+        """What it does in the pilot scheme. 'automatic' takes zone 1 as underreaching, zone 2 as overreaching and anything that looks in reverse as blocking."""
+        return self._get("pilot_role")
+
+    @pilot_role.setter
+    def pilot_role(self, value: PilotRole) -> None:
+        self._set("pilot_role", value)
+
 
 class DistanceZones(Elements[DistanceZone]):
     """The distance zones of a relay, by name."""
@@ -791,9 +812,10 @@ class DistanceZones(Elements[DistanceZone]):
             max_load_angle_deg: float | None = None,
             enabled: bool | None = None,
             enabled_by: OvercurrentBase | DistanceZoneBase | str | None = None,
-            trips: bool | None = None) -> DistanceZone:
+            trips: bool | None = None,
+            pilot_role: PilotRole | None = None) -> DistanceZone:
         """Add one and return it. Anything left out starts as it does in the window."""
-        return self._add(name, {"ct_primary_amps": ct_primary_amps, "ct_secondary_amps": ct_secondary_amps, "vt_primary_kv_ll": vt_primary_kv_ll, "vt_secondary_v_ll": vt_secondary_v_ll, "zone_number": zone_number, "loop_type": loop_type, "shape": shape, "direction": direction, "reach_ohms": reach_ohms, "min_current_pct": min_current_pct, "line_angle_deg": line_angle_deg, "reverse_offset_ohms": reverse_offset_ohms, "delay_sec": delay_sec, "in_primary_ohms": in_primary_ohms, "memory_polarization_factor": memory_polarization_factor, "quad_r_right_ohms": quad_r_right_ohms, "quad_r_left_ohms": quad_r_left_ohms, "quad_tilt_deg": quad_tilt_deg, "k0_factor": k0_factor, "k0m_factor": k0m_factor, "parallel_line": parallel_line, "load_encroachment_enabled": load_encroachment_enabled, "load_blocking": load_blocking, "blinder_right_ohms": blinder_right_ohms, "blinder_left_ohms": blinder_left_ohms, "blinder_angle_deg": blinder_angle_deg, "min_load_impedance_ohms": min_load_impedance_ohms, "max_load_angle_deg": max_load_angle_deg, "enabled": enabled, "enabled_by": enabled_by, "trips": trips})
+        return self._add(name, {"ct_primary_amps": ct_primary_amps, "ct_secondary_amps": ct_secondary_amps, "vt_primary_kv_ll": vt_primary_kv_ll, "vt_secondary_v_ll": vt_secondary_v_ll, "zone_number": zone_number, "loop_type": loop_type, "shape": shape, "direction": direction, "reach_ohms": reach_ohms, "min_current_pct": min_current_pct, "line_angle_deg": line_angle_deg, "reverse_offset_ohms": reverse_offset_ohms, "delay_sec": delay_sec, "in_primary_ohms": in_primary_ohms, "memory_polarization_factor": memory_polarization_factor, "quad_r_right_ohms": quad_r_right_ohms, "quad_r_left_ohms": quad_r_left_ohms, "quad_tilt_deg": quad_tilt_deg, "k0_factor": k0_factor, "k0m_factor": k0m_factor, "parallel_line": parallel_line, "load_encroachment_enabled": load_encroachment_enabled, "load_blocking": load_blocking, "blinder_right_ohms": blinder_right_ohms, "blinder_left_ohms": blinder_left_ohms, "blinder_angle_deg": blinder_angle_deg, "min_load_impedance_ohms": min_load_impedance_ohms, "max_load_angle_deg": max_load_angle_deg, "enabled": enabled, "enabled_by": enabled_by, "trips": trips, "pilot_role": pilot_role})
 
 
 class DifferentialElement(DifferentialBase):
@@ -1450,7 +1472,7 @@ class Transformer(BranchBase):
 
     __slots__ = ()
     kind = "transformer"
-    _fields = ('name', 'ckt', 'bus_primary', 'bus_secondary', 'r1_pu', 'x1_pu', 'r0_pu', 'x0_pu', 'g_mag_pu', 'b_mag_pu', 'conn_primary', 'conn_secondary', 'rg_primary_pu', 'xg_primary_pu', 'rg_secondary_pu', 'xg_secondary_pu', 'has_buried_tertiary_delta', 'r0_tertiary_pu', 'x0_tertiary_pu', 'tap_primary_pu', 'tap_secondary_pu', 'phase_shift_deg', 'ultc_enabled', 'controlled_bus', 'v_target_pu', 'v_deadband_pu', 'tap_min_pu', 'tap_max_pu', 'tap_step_pu', 'rate_a_mva', 'self_cooled_mva', 'frequent_faults', 'mva_base', 'in_service', 'graphic')
+    _fields = ('name', 'ckt', 'bus_primary', 'bus_secondary', 'r1_pu', 'x1_pu', 'r0_pu', 'x0_pu', 'g_mag_pu', 'b_mag_pu', 'conn_primary', 'conn_secondary', 'rg_primary_pu', 'xg_primary_pu', 'rg_secondary_pu', 'xg_secondary_pu', 'has_buried_tertiary_delta', 'r0_tertiary_pu', 'x0_tertiary_pu', 'tap_primary_pu', 'tap_secondary_pu', 'phase_shift_deg', 'ultc_enabled', 'controlled_bus', 'v_target_pu', 'v_deadband_pu', 'tap_min_pu', 'tap_max_pu', 'tap_step_pu', 'rate_a_mva', 'self_cooled_mva', 'frequent_faults', 'breaker_primary_closed', 'breaker_secondary_closed', 'mva_base', 'in_service', 'graphic')
 
     @property
     def name(self) -> str:
@@ -1741,6 +1763,24 @@ class Transformer(BranchBase):
         self._set("frequent_faults", value)
 
     @property
+    def breaker_primary_closed(self) -> bool:
+        """False when its breaker on the primary side is open. The other side keeps it energized."""
+        return self._get("breaker_primary_closed")
+
+    @breaker_primary_closed.setter
+    def breaker_primary_closed(self, value: bool) -> None:
+        self._set("breaker_primary_closed", value)
+
+    @property
+    def breaker_secondary_closed(self) -> bool:
+        """False when its breaker on the secondary side is open."""
+        return self._get("breaker_secondary_closed")
+
+    @breaker_secondary_closed.setter
+    def breaker_secondary_closed(self, value: bool) -> None:
+        self._set("breaker_secondary_closed", value)
+
+    @property
     def mva_base(self) -> float:
         """Nameplate MVA used for data entry. The impedances here stay on the system base."""
         return self._get("mva_base")
@@ -1807,11 +1847,13 @@ class Transformers(Collection[Transformer]):
             rate_a_mva: float | None = None,
             self_cooled_mva: float | None = None,
             frequent_faults: bool | None = None,
+            breaker_primary_closed: bool | None = None,
+            breaker_secondary_closed: bool | None = None,
             mva_base: float | None = None,
             in_service: bool | None = None,
             graphic: dict | None = None) -> Transformer:
         """Add a Transformer and return it. Anything left out keeps its usual starting value."""
-        return self._add({"id": id, "bus_primary": bus_primary, "bus_secondary": bus_secondary, "name": name, "ckt": ckt, "r1_pu": r1_pu, "x1_pu": x1_pu, "r0_pu": r0_pu, "x0_pu": x0_pu, "g_mag_pu": g_mag_pu, "b_mag_pu": b_mag_pu, "conn_primary": conn_primary, "conn_secondary": conn_secondary, "rg_primary_pu": rg_primary_pu, "xg_primary_pu": xg_primary_pu, "rg_secondary_pu": rg_secondary_pu, "xg_secondary_pu": xg_secondary_pu, "has_buried_tertiary_delta": has_buried_tertiary_delta, "r0_tertiary_pu": r0_tertiary_pu, "x0_tertiary_pu": x0_tertiary_pu, "tap_primary_pu": tap_primary_pu, "tap_secondary_pu": tap_secondary_pu, "phase_shift_deg": phase_shift_deg, "ultc_enabled": ultc_enabled, "controlled_bus": controlled_bus, "v_target_pu": v_target_pu, "v_deadband_pu": v_deadband_pu, "tap_min_pu": tap_min_pu, "tap_max_pu": tap_max_pu, "tap_step_pu": tap_step_pu, "rate_a_mva": rate_a_mva, "self_cooled_mva": self_cooled_mva, "frequent_faults": frequent_faults, "mva_base": mva_base, "in_service": in_service, "graphic": graphic})
+        return self._add({"id": id, "bus_primary": bus_primary, "bus_secondary": bus_secondary, "name": name, "ckt": ckt, "r1_pu": r1_pu, "x1_pu": x1_pu, "r0_pu": r0_pu, "x0_pu": x0_pu, "g_mag_pu": g_mag_pu, "b_mag_pu": b_mag_pu, "conn_primary": conn_primary, "conn_secondary": conn_secondary, "rg_primary_pu": rg_primary_pu, "xg_primary_pu": xg_primary_pu, "rg_secondary_pu": rg_secondary_pu, "xg_secondary_pu": xg_secondary_pu, "has_buried_tertiary_delta": has_buried_tertiary_delta, "r0_tertiary_pu": r0_tertiary_pu, "x0_tertiary_pu": x0_tertiary_pu, "tap_primary_pu": tap_primary_pu, "tap_secondary_pu": tap_secondary_pu, "phase_shift_deg": phase_shift_deg, "ultc_enabled": ultc_enabled, "controlled_bus": controlled_bus, "v_target_pu": v_target_pu, "v_deadband_pu": v_deadband_pu, "tap_min_pu": tap_min_pu, "tap_max_pu": tap_max_pu, "tap_step_pu": tap_step_pu, "rate_a_mva": rate_a_mva, "self_cooled_mva": self_cooled_mva, "frequent_faults": frequent_faults, "breaker_primary_closed": breaker_primary_closed, "breaker_secondary_closed": breaker_secondary_closed, "mva_base": mva_base, "in_service": in_service, "graphic": graphic})
 
 
 class Transformer3(Equipment):
@@ -1819,7 +1861,7 @@ class Transformer3(Equipment):
 
     __slots__ = ()
     kind = "transformer3"
-    _fields = ('name', 'bus_primary', 'bus_secondary', 'bus_tertiary', 'z1_p_pu', 'z1_s_pu', 'z1_t_pu', 'z0_p_pu', 'z0_s_pu', 'z0_t_pu', 'conn_primary', 'conn_secondary', 'conn_tertiary', 'zg_primary_pu', 'zg_secondary_pu', 'zg_tertiary_pu', 'tap_primary_pu', 'tap_secondary_pu', 'tap_tertiary_pu', 'in_service', 'graphic')
+    _fields = ('name', 'bus_primary', 'bus_secondary', 'bus_tertiary', 'z1_p_pu', 'z1_s_pu', 'z1_t_pu', 'z0_p_pu', 'z0_s_pu', 'z0_t_pu', 'conn_primary', 'conn_secondary', 'conn_tertiary', 'zg_primary_pu', 'zg_secondary_pu', 'zg_tertiary_pu', 'tap_primary_pu', 'tap_secondary_pu', 'tap_tertiary_pu', 'breaker_primary_closed', 'breaker_secondary_closed', 'breaker_tertiary_closed', 'in_service', 'graphic')
 
     @property
     def name(self) -> str:
@@ -1993,6 +2035,33 @@ class Transformer3(Equipment):
         self._set("tap_tertiary_pu", value)
 
     @property
+    def breaker_primary_closed(self) -> bool:
+        """False when its breaker on the primary side is open."""
+        return self._get("breaker_primary_closed")
+
+    @breaker_primary_closed.setter
+    def breaker_primary_closed(self, value: bool) -> None:
+        self._set("breaker_primary_closed", value)
+
+    @property
+    def breaker_secondary_closed(self) -> bool:
+        """False when its breaker on the secondary side is open."""
+        return self._get("breaker_secondary_closed")
+
+    @breaker_secondary_closed.setter
+    def breaker_secondary_closed(self, value: bool) -> None:
+        self._set("breaker_secondary_closed", value)
+
+    @property
+    def breaker_tertiary_closed(self) -> bool:
+        """False when its breaker on the tertiary side is open."""
+        return self._get("breaker_tertiary_closed")
+
+    @breaker_tertiary_closed.setter
+    def breaker_tertiary_closed(self, value: bool) -> None:
+        self._set("breaker_tertiary_closed", value)
+
+    @property
     def in_service(self) -> bool:
         """False takes it out of service without deleting it."""
         return self._get("in_service")
@@ -2036,10 +2105,13 @@ class Transformers3(Collection[Transformer3]):
             tap_primary_pu: float | None = None,
             tap_secondary_pu: float | None = None,
             tap_tertiary_pu: float | None = None,
+            breaker_primary_closed: bool | None = None,
+            breaker_secondary_closed: bool | None = None,
+            breaker_tertiary_closed: bool | None = None,
             in_service: bool | None = None,
             graphic: dict | None = None) -> Transformer3:
         """Add a Transformer3 and return it. Anything left out keeps its usual starting value."""
-        return self._add({"id": id, "bus_primary": bus_primary, "bus_secondary": bus_secondary, "bus_tertiary": bus_tertiary, "name": name, "z1_p_pu": z1_p_pu, "z1_s_pu": z1_s_pu, "z1_t_pu": z1_t_pu, "z0_p_pu": z0_p_pu, "z0_s_pu": z0_s_pu, "z0_t_pu": z0_t_pu, "conn_primary": conn_primary, "conn_secondary": conn_secondary, "conn_tertiary": conn_tertiary, "zg_primary_pu": zg_primary_pu, "zg_secondary_pu": zg_secondary_pu, "zg_tertiary_pu": zg_tertiary_pu, "tap_primary_pu": tap_primary_pu, "tap_secondary_pu": tap_secondary_pu, "tap_tertiary_pu": tap_tertiary_pu, "in_service": in_service, "graphic": graphic})
+        return self._add({"id": id, "bus_primary": bus_primary, "bus_secondary": bus_secondary, "bus_tertiary": bus_tertiary, "name": name, "z1_p_pu": z1_p_pu, "z1_s_pu": z1_s_pu, "z1_t_pu": z1_t_pu, "z0_p_pu": z0_p_pu, "z0_s_pu": z0_s_pu, "z0_t_pu": z0_t_pu, "conn_primary": conn_primary, "conn_secondary": conn_secondary, "conn_tertiary": conn_tertiary, "zg_primary_pu": zg_primary_pu, "zg_secondary_pu": zg_secondary_pu, "zg_tertiary_pu": zg_tertiary_pu, "tap_primary_pu": tap_primary_pu, "tap_secondary_pu": tap_secondary_pu, "tap_tertiary_pu": tap_tertiary_pu, "breaker_primary_closed": breaker_primary_closed, "breaker_secondary_closed": breaker_secondary_closed, "breaker_tertiary_closed": breaker_tertiary_closed, "in_service": in_service, "graphic": graphic})
 
 
 class Generator(Equipment):
@@ -2277,7 +2349,7 @@ class Inverter(Equipment):
 
     __slots__ = ()
     kind = "inverter"
-    _fields = ('name', 'bus', 'p_mw', 'q_mvar', 'v_set_pu', 'q_min_mvar', 'q_max_mvar', 'mva_rating', 'i_max_pu', 'k_v1', 'k_v2', 'inject_negative_sequence', 'reactive_priority', 'in_service', 'graphic')
+    _fields = ('name', 'bus', 'p_mw', 'q_mvar', 'v_set_pu', 'q_min_mvar', 'q_max_mvar', 'mva_rating', 'i_max_pu', 'k_v1', 'k_v2', 'inject_negative_sequence', 'reactive_priority', 'low_voltage_mode', 'cease_below_pu', 'in_service', 'graphic')
 
     @property
     def name(self) -> str:
@@ -2397,6 +2469,24 @@ class Inverter(Equipment):
         self._set("reactive_priority", value)
 
     @property
+    def low_voltage_mode(self) -> LowVoltageMode:
+        """What it does when a close fault leaves almost no voltage: 'hold angle' keeps the angle of before the fault, 'follow voltage' uses the angle of what is left, 'cease' stops its current below cease_below_pu."""
+        return self._get("low_voltage_mode")
+
+    @low_voltage_mode.setter
+    def low_voltage_mode(self, value: LowVoltageMode) -> None:
+        self._set("low_voltage_mode", value)
+
+    @property
+    def cease_below_pu(self) -> float:
+        """For 'cease': the positive-sequence voltage below which it supplies nothing, per unit, judged without the current of any inverter."""
+        return self._get("cease_below_pu")
+
+    @cease_below_pu.setter
+    def cease_below_pu(self, value: float) -> None:
+        self._set("cease_below_pu", value)
+
+    @property
     def in_service(self) -> bool:
         """False takes it out of service without deleting it."""
         return self._get("in_service")
@@ -2436,10 +2526,12 @@ class Inverters(Collection[Inverter]):
             k_v2: float | None = None,
             inject_negative_sequence: bool | None = None,
             reactive_priority: bool | None = None,
+            low_voltage_mode: LowVoltageMode | None = None,
+            cease_below_pu: float | None = None,
             in_service: bool | None = None,
             graphic: dict | None = None) -> Inverter:
         """Add an Inverter and return it. Anything left out keeps its usual starting value."""
-        return self._add({"id": id, "bus": bus, "name": name, "p_mw": p_mw, "q_mvar": q_mvar, "v_set_pu": v_set_pu, "q_min_mvar": q_min_mvar, "q_max_mvar": q_max_mvar, "mva_rating": mva_rating, "i_max_pu": i_max_pu, "k_v1": k_v1, "k_v2": k_v2, "inject_negative_sequence": inject_negative_sequence, "reactive_priority": reactive_priority, "in_service": in_service, "graphic": graphic})
+        return self._add({"id": id, "bus": bus, "name": name, "p_mw": p_mw, "q_mvar": q_mvar, "v_set_pu": v_set_pu, "q_min_mvar": q_min_mvar, "q_max_mvar": q_max_mvar, "mva_rating": mva_rating, "i_max_pu": i_max_pu, "k_v1": k_v1, "k_v2": k_v2, "inject_negative_sequence": inject_negative_sequence, "reactive_priority": reactive_priority, "low_voltage_mode": low_voltage_mode, "cease_below_pu": cease_below_pu, "in_service": in_service, "graphic": graphic})
 
 
 class Load(Equipment):

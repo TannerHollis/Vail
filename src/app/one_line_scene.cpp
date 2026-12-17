@@ -308,6 +308,23 @@ void OneLineScene::update_marker() {
     if (!fault_) return;
     const auto& spec = fault_->spec;
     QPointF tip;
+    if (spec.location_kind == shortcircuit::FaultLocationKind::SeriesLine) { // a gap between two bars across the line
+        const QPainterPath path = drawn(branch_path(ctx_, {Kind::Line, spec.target_line_id}));
+        const Real length = std::max(path.length(), 1.0);
+        const Real clear = std::min(40.0, 0.5 * length);
+        const Real share = path.percentAtLength(std::clamp(spec.line_location_pct / 100.0 * length, clear, length - clear));
+        const Real angle = path.angleAtPercent(share) * std::numbers::pi / 180.0;
+        const QPointF along(std::cos(angle), -std::sin(angle)), across(-along.y(), along.x());
+        QPainterPath bars;
+        for (const Real side : {-1.0, 1.0}) {
+            const QPointF at = along * (side * 4.5), thick = along * 1.2, reach = across * 9.0;
+            bars.addPolygon(QPolygonF({at - thick - reach, at + thick - reach, at + thick + reach, at - thick + reach}));
+            bars.closeSubpath();
+        }
+        marker_->setPath(bars);
+        marker_->setPos(path.pointAtPercent(share));
+        return;
+    }
     if (spec.location_kind == shortcircuit::FaultLocationKind::Bus) {
         const Bus& b = ctx_.network->bus_by_id(spec.target_bus_id);
         tip = to_qt(diagram::bar_point(b, 0.5 * std::max(b.bar_length, diagram::kMinBarLength) - 4.0)); // on the bar, at its end

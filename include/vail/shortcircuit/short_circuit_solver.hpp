@@ -31,12 +31,14 @@ enum class FaultType : std::uint8_t {
     Open2Phase_AB = 16 // Series 2-Phase Open (Phases A & B)
 };
 
+[[nodiscard]] constexpr bool is_open_phase(FaultType t) noexcept { return t >= FaultType::Open1Phase_A; }
+
 enum class FaultLocationKind : std::uint8_t {
     Bus = 0,          // Bus or Close-In fault
     SlidingLine = 1,  // Intermediate fault at location_pct in (0, 100) along a line
     LineEndFrom = 2,  // Line-end fault near bus_from with breaker at bus_from open
     LineEndTo = 3,    // Line-end fault near bus_to with breaker at bus_to open
-    SeriesLine = 4    // Open-conductor series fault on a line
+    SeriesLine = 4    // Open conductors at location_pct along a line. Nothing flows to ground there
 };
 
 enum class PreFaultCondition : std::uint8_t {
@@ -49,7 +51,7 @@ struct FaultSpec {
     FaultType fault_type{FaultType::LLLG};
     int target_bus_id{0};
     int target_line_id{0};
-    Real line_location_pct{50.0}; // For SlidingLine: (0.0, 100.0) from bus_from
+    Real line_location_pct{50.0}; // For SlidingLine and SeriesLine: (0.0, 100.0) from bus_from
     Real r_fault_ohms{0.0};       // Physical fault resistance in Ohms (if use_ohms == true)
     Real x_fault_ohms{0.0};
     Complex z_fault_pu{0.0, 0.0}; // Fault impedance in pu on system MVA base
@@ -97,11 +99,13 @@ struct FaultSpec {
 
     [[nodiscard]] static FaultSpec open_phase_fault(
         int line_id,
-        FaultType open_type = FaultType::Open1Phase_A) noexcept {
+        FaultType open_type = FaultType::Open1Phase_A,
+        Real pct = 50.0) noexcept {
         FaultSpec s{};
         s.location_kind = FaultLocationKind::SeriesLine;
         s.fault_type = open_type;
         s.target_line_id = line_id;
+        s.line_location_pct = pct;
         return s;
     }
 };
@@ -178,19 +182,19 @@ struct FaultResult {
     int effective_fault_bus_id{0};
     Real fault_base_kv{138.0};
 
-    // Driving-point Thevenin sequence impedances at the fault location (pu)
+    // Driving-point Thevenin sequence impedances at the fault location (pu). With open conductors, those across the opening
     Complex z0_thevenin_pu{0.0, 0.0};
     Complex z1_thevenin_pu{0.0, 0.0};
     Complex z2_thevenin_pu{0.0, 0.0};
     Real xr_ratio{0.0};
 
-    // Total fault current at the fault point
+    // Total fault current at the fault point. With open conductors, what still flows through the line there from its first bus
     Seq012 i_fault_012_pu{};
     PhaseABC i_fault_abc_pu{};
     PhaseABC i_fault_abc_amps{};
     Real max_phase_fault_amps{0.0};
 
-    // Post-fault voltages at the fault point
+    // Post-fault voltages at the fault point. With open conductors, on the side of the line's first bus
     Seq012 v_fault_012_pu{};
     PhaseABC v_fault_abc_pu{};
 

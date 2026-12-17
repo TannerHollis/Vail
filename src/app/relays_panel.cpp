@@ -33,6 +33,7 @@ using protection::DistanceZone;
 using protection::DistanceZoneShape;
 using protection::OCQuantity;
 using protection::OvercurrentElement;
+using protection::PilotRole;
 using protection::RelayGroup;
 using protection::TCCCurveType;
 
@@ -722,7 +723,7 @@ UnitEdit* RelaysPanel::number(QFormLayout* form, const QString& label, const QSt
     return edit;
 }
 
-void RelaysPanel::choice(QFormLayout* form, const QString& label, const std::vector<std::pair<QString, int>>& options,
+QComboBox* RelaysPanel::choice(QFormLayout* form, const QString& label, const std::vector<std::pair<QString, int>>& options,
                                const std::function<int()>& get, const std::function<void(int)>& set, const QString& tip) {
     auto* box = new QComboBox;
     box->setToolTip(tip);
@@ -738,6 +739,7 @@ void RelaysPanel::choice(QFormLayout* form, const QString& label, const std::vec
         set(v);
         commit(tr("Change %1").arg(label));
     });
+    return box;
 }
 
 void RelaysPanel::check(QFormLayout* form, const QString& label, const std::function<bool&()>& value, const QString& tip) {
@@ -757,7 +759,6 @@ void RelaysPanel::name(QFormLayout* form, const std::function<std::string&()>& v
     auto* edit = new QLineEdit;
     edit->setObjectName("name");
     form->addRow(form_label(tr("Name")), edit);
-    edit->setToolTip(tr("Pilot schemes look for Z1, Z2, Z3 and 67 in the names of elements"));
     refresh_.push_back([this, edit, value] { edit->setText(QString::fromStdString(draft_.short_name(value()))); });
     connect(edit, &QLineEdit::editingFinished, this, [this, edit, value] {
         const auto* d = draft_.device_of(value());
@@ -813,6 +814,22 @@ void RelaysPanel::condition(QFormLayout* form, const std::function<std::string&(
           tr("Clear this for an element that only enables others, or only works in a pilot scheme or trip equation"));
 }
 
+/// What the element does in the pilot scheme, if there is one.
+void RelaysPanel::pilot(QFormLayout* form, const std::function<PilotRole&()>& role, const std::function<PilotRole()>& comes_to) {
+    if (draft_.pilot_scheme.scheme_type == protection::PilotSchemeType::StepDistanceAndOC && role() == PilotRole::Automatic) return;
+    const auto word = [](PilotRole r) {
+        return r == PilotRole::Underreaching ? tr("underreaching") : r == PilotRole::Overreaching ? tr("overreaching") : r == PilotRole::Blocking ? tr("blocking") : tr("nothing");
+    };
+    auto* box = choice(form, tr("In the scheme"),
+                       {{tr("Automatic"), static_cast<int>(PilotRole::Automatic)}, {tr("Nothing"), static_cast<int>(PilotRole::None)},
+                        {tr("Underreaching"), static_cast<int>(PilotRole::Underreaching)}, {tr("Overreaching"), static_cast<int>(PilotRole::Overreaching)},
+                        {tr("Blocking"), static_cast<int>(PilotRole::Blocking)}},
+                       [role] { return static_cast<int>(role()); }, [role](int v) { role() = static_cast<PilotRole>(v); },
+                       tr("What the element does in the pilot scheme of this breaker. An underreaching element sees only this line, an overreaching one also "
+                          "past its end, and a blocking one faults behind the relay"));
+    refresh_.push_back([box, word, comes_to] { box->setItemText(0, tr("Automatic, %1").arg(word(comes_to()))); });
+}
+
 void RelaysPanel::overcurrent_form(QFormLayout* form) {
     name(form, [this]() -> std::string& { return oc().id; });
     // A neutral carries nothing but ground current.
@@ -826,6 +843,11 @@ void RelaysPanel::overcurrent_form(QFormLayout* form) {
            [this] { return static_cast<int>(oc().quantity); }, [this](int v) { oc().quantity = static_cast<OCQuantity>(v); });
 
     condition(form, [this]() -> std::string& { return oc().enabled_by; }, [this]() -> bool& { return oc().trips; });
+    pilot(form, [this]() -> PilotRole& { return oc().pilot_role; }, [this] {
+        auto e = oc();
+        e.pilot_role = PilotRole::Automatic;
+        return protection::role_in_scheme(e);
+    });
 
     const bool trips = oc().trips; // without a trip there is no time to set
     if (!trips) {
@@ -942,6 +964,11 @@ void RelaysPanel::zone_form(QFormLayout* form) {
             {tr("Both"), static_cast<int>(DirectionMode::NonDirectional)}},
            [this] { return static_cast<int>(zone().direction); }, [this](int v) { zone().direction = static_cast<DirectionMode>(v); });
     condition(form, [this]() -> std::string& { return zone().enabled_by; }, [this]() -> bool& { return zone().trips; });
+    pilot(form, [this]() -> PilotRole& { return zone().pilot_role; }, [this] {
+        auto z = zone();
+        z.pilot_role = PilotRole::Automatic;
+        return protection::role_in_scheme(z);
+    });
     form_section(form, tr("Reach"));
     choice(form, tr("Ohms are"), {{tr("Primary"), 1}, {tr("Secondary"), 0}}, [this] { return zone().in_primary_ohms ? 1 : 0; }, [this](int v) {
         edit::convert_zone_ohms(zone(), v == 1); // same zone, other units

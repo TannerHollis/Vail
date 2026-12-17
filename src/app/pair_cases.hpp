@@ -137,6 +137,7 @@ private:
     QTreeWidgetItem* add_case(QTreeWidgetItem* parent, const Row& row, const QString& name, const study::PairCase& c);
     void show_menu(const QPoint& global);
     void fill_outages();
+    void add_unsolved(const Row& row, const std::vector<std::vector<Ref>>& unsolved, const std::optional<std::vector<Ref>>& kept);
     void fill_reaches(const Row& row, const std::optional<std::vector<Ref>>& kept);
     void update_buttons();
     void row_chosen();
@@ -186,6 +187,7 @@ private:
     QSpinBox* buses_;
     QCheckBox* two_;
     QCheckBox* far_;
+    QCheckBox* flow_;
     QDoubleSpinBox* ohms_;
     QCheckBox* load_;
     study::ByFault<QCheckBox*> types_{}; // which faults to search and show

@@ -370,14 +370,20 @@ no grounded source. Its rows would add up to zero, and the matrix couldn't be so
 $-j10^{-11}$ to each diagonal entry of the fault matrices. The impedance to ground is then so large that a ground fault there draws
 practically no current.
 
-## Switching and checks
+## Switching and checks {#switching}
 
-Equipment with `in_service` set to false is left out of every matrix. A line also has a breaker at each end, with a state for each pole.
-If the breaker is open at either end, the line
-is left out.
+Equipment with `in_service` set to false is left out of every matrix. Lines and transformers also have breakers:
 
-> **Limitation:** A breaker is open or closed as a whole. The study file has a state for each pole, and the check before a study stops if
-> the three differ. To study an open phase, see [short circuit](09-short-circuit.md#outages).
+- **A line** has one at each end, with a state for each pole. If the breaker is open at either end, the line is left out.
+- **A transformer** has one at each side: `breaker_primary_closed`, `breaker_secondary_closed`, and `breaker_tertiary_closed`. In the dialog, they
+  are under **Breakers**. An open side carries nothing, and the rest stays energized.
+
+An open side of a transformer still matters in zero sequence. A grounded wye winding with a closed delta is a ground source, whether the other side
+is connected or not. Vail gets the admittance of what remains by eliminating the open side from the matrix of the transformer, the same
+elimination as in the [sparse solver](07-sparse-solver.md#factorization). The diagram shows a gap at the open side.
+
+> **Limitation:** The breaker of a line is open or closed as a whole. The study file has a state for each pole, and the check before a study stops if
+> the three differ. To study an open phase, see [Open conductors](09-short-circuit.md#open-conductors).
 
 Before a study runs, Vail looks for data that can't be right. Examples are a line between buses with different base voltages, equipment
 without an impedance, no swing bus, or a bus that isn't connected. In a script, call `check()` to get the same list:

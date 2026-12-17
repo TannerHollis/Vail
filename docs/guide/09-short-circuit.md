@@ -25,6 +25,7 @@ A fault has a place, a type, and an impedance. The following table lists the typ
 | `2LG` | Two-phase-to-ground fault | B-C, C-A, or A-B |
 | `1LG` | Single-line-to-ground fault | A, B, or C |
 | `LL` | Phase-to-phase fault | B-C, C-A, or A-B |
+| `1OPEN`, `2OPEN` | One or two open conductors, see [Open conductors](#open-conductors) | The open ones |
 
 The place is a bus, a point between the ends of a line, or the end of a line with the breaker there open. In the application, you pick
 the fault tool, click the diagram, and set the rest in the **Fault** tab of the inspector, as the following figure shows.
@@ -68,7 +69,7 @@ three sequences and to the equipment that doesn't behave like an impedance.
 
 ### Where the prefault voltage comes from {#prefault}
 
-The Thevenin impedance doesn't depend on the prefault voltage, but the current does. Vail offers two choices, under **Pre-fault** in the
+The Thevenin impedance doesn't depend on the prefault voltage, but the current does. Vail offers two choices, under **Starts from** in the
 **Fault** tab:
 
 - **1.0 pu everywhere** is a *flat* profile. Every bus has exactly 1.0 per unit (pu), and no current flows before the fault. The result
@@ -253,7 +254,7 @@ lower one is the reference of that sequence.
 
 ![Four circuits. 3LG uses the positive network alone, LL joins positive and negative, 1LG puts all three in series, and 2LG puts all three in parallel.](figures/09-connections.svg "How the sequence networks connect for each type of fault")
 
-The meaning of the fault impedance depends on the type. In the application, you enter **Fault R** and **Fault X** in ohms, and Vail divides
+The meaning of the fault impedance depends on the type. In the application, you enter R and X under **Impedance** in ohms, and Vail divides
 them by the base impedance at the fault. The following table shows where that impedance sits.
 
 | Type | Where the impedance is | In the sequence circuit |
@@ -719,6 +720,18 @@ the last angle. Vail does the same:
 - From 10% on, the inverter follows the voltage as described earlier.
 - At 0%, it holds the angle of the voltage before the fault. In between, Vail blends the two, so that the result doesn't jump.
 
+This is the setting **Keeps the angle of before the fault**. Controls of other makers do something else, so each inverter has a choice on the
+**Fault Response** tab. The following table shows what it does to the 3LG fault at bus 3.
+
+| The inverter | `low_voltage_mode` | Below a low voltage | 3LG at bus 3 |
+| --- | --- | --- | --- |
+| **Keeps the angle of before the fault** | `"hold angle"` | Holds the angle, as in the list | 4,094.6 A |
+| **Follows the voltage that is left** | `"follow voltage"` | Follows its own voltage in any case | 3,822.9 A, and it doesn't settle |
+| **Stops its current** | `"cease"` | Supplies nothing below the voltage in **Stops below** | 3,718.5 A |
+
+The last one is called *momentary cessation*. To decide, Vail takes the voltage that the generators alone would leave. Otherwise, two
+inverters could start and stop each other forever. The 1LG fault at bus 3 leaves enough voltage, so it gives 4,574.4 A with every choice.
+
 The following figure shows the fault current after each pass, with and without this rule.
 
 ![Two plots. The left one shows the inverter currents against voltage, with their limits. The right one shows that a 1LG fault settles within a few passes, and a 3LG fault with a held angle at once. Without the held angle, the 3LG fault goes up and down with every pass.](figures/09-inverter.svg "Left: equations (9.11) and (9.12) with the data of the sample. Right: both faults at bus 3, calculated as in the worked example. The dashed curve shows what would happen without a held angle.")
@@ -729,9 +742,8 @@ which is almost in phase with the rest. Without the inverter, the result is 3,71
 In a weak network, a pass can also overshoot. Vail then takes smaller steps. If the loop still hasn't settled after 200 passes, the **Fault**
 tab says that the currents are only approximate. In a script, `fault.inverters_settled` is false.
 
-> **Limitation:** The angle of the current during a close fault depends on the controls of the manufacturer. The held angle gives a high
-> result. To see how much depends on it, solve the fault again without the inverters: use `inverters=False` in a script, or clear **Include
-> inverters** in a saved case.
+> **Important:** Ask the manufacturer what the controls do during a close fault. Until you know, compare the choices. The held angle, which is
+> the one at first, gives a high result, and **Stops its current** gives a low one.
 
 ## Faults along a line {#line-faults}
 
@@ -878,7 +890,7 @@ one in zero sequence.
 
 The table at the end of the output shows the effect for line 1. With a fault at 99.9%, next to bus 3, the 1LG current is 4,180.7 A. With
 the breaker at bus 3 open, it drops to 2,100.6 A. In a script, `line.open_end("to")` is this place, and `line.open_end("from")` is the other
-end. In the **Fault** tab, choose it under **On the line**.
+end. In the **Fault** tab, choose it under **Place**.
 
 ### Along the whole line
 
@@ -895,15 +907,81 @@ the study. In a script, pass `outages=[...]`. With line 2 out, the 1LG fault at 
 A line breaker is open or closed as a whole. If it's open at either end, the whole line is out, with its charging. To study a fault on a line
 with one end open, use the fault place described in [With a breaker open](#open-end).
 
-> **Limitation:** Neither the application nor the Python module offers open conductors or the opening of a single phase as a fault type. The
-> C++ core has code for an open phase of a line. Nothing flows in the line with a flat profile, so it needs voltages from a power flow.
+A transformer has a breaker at each side. With one side open, the transformer stays energized from the other side, with its magnetizing branch and
+its path to ground. For a fault at such a transformer, see [Network model](06-network-model.md#switching).
+
+## Open conductors {#open-conductors}
+
+A broken jumper, or a breaker with one pole that doesn't close, leaves a line with one or two conductors open. Nothing is shorted. The load keeps
+flowing in the other phases, and the unbalance drives negative-sequence and ground current through the network. Ground relays can trip on it.
+
+In the **Fault** tab, choose **One conductor open** or **Two conductors open** under **Type**, for a place on a line. The panel then shows the
+current that still flows through the line. In a script, the types are `"1OPEN-A"` and `"2OPEN-BC"`:
+
+```python
+fault = study.fault(line.point(50), "1OPEN-A")
+print(fault.amps, fault.current.residual)            # 228.6 A in phase B, and 3I0
+```
+
+### One impedance across the opening
+
+A short circuit connects a bus to ground. An opening sits *in* the line, between two virtual buses. So the Thevenin impedance is the one between
+these two buses, through the rest of the network, and not the one to ground.
+
+The other difference is the source. With a flat profile, nothing flows before, and an opening changes nothing. The calculation therefore always
+starts from the power flow. It keeps the loads as impedances, because they share the changed current. If $I_L$ is the current that the line
+carried before, then opening all three conductors would put $E = Z_1 I_L$ across the opening.
+
+With one conductor open, phase A has no current, and phases B and C have no voltage across the opening. The voltage across it is then the same in
+each sequence, as the voltage of a 2LG fault is. With two conductors open, the current is the same in each sequence, as in a 1LG fault:
+
+$$\text{One open:} \quad I_0 = -\frac{Z_1 Z_2}{Z_0 Z_1 + Z_1 Z_2 + Z_2 Z_0}\, I_L \tag{15}$$
+
+$$\text{Two open:} \quad I_0 = I_1 = I_2 = \frac{Z_1}{Z_0 + Z_1 + Z_2}\, I_L \tag{16}$$
+
+### Worked example: conductors open in line 1 {#example-open}
+
+How much ground current flows when a conductor of line 1 opens in the middle? Take these steps:
+
+1. The power flow gives 233.7 A in each phase of line 1.
+2. Vail gives the impedances across the opening. They are close to $Z_1 = Z_2 = j0.145$ and $Z_0 = j0.175$.
+3. With one conductor open, equation (9.15) gives $0.145 / (0.145 + 2 \cdot 0.175) = 0.293$ of the load in $I_0$. Three times this is 205 A.
+4. With two open, equation (9.16) gives $0.145 / 0.465 = 0.312$ of the load in each sequence. Three times this is 219 A, which is also the current
+   in the one closed phase.
+
+The following command does the same with the exact impedances:
+
+```powershell
+python docs/guide/examples/ch09_open_conductor.py
+```
+
+The output is as follows:
+
+<!-- output: ch09_open_conductor.py -->
+```output
+Before: 233.7 A in each phase
+
+Open        by hand     Vail   3I0 by hand     Vail
+1OPEN-A      228.1 A  228.1 A       204.9 A  204.9 A
+2OPEN-BC     218.3 A  218.3 A       218.3 A  218.3 A
+
+With the inverter, and what line 2 takes over
+1OPEN-A     228.6 A   line 2: A 417.0  B 239.7  C 243.4  3I0 152.7
+2OPEN-BC    218.6 A   line 2: A 250.4  B 420.0  C 418.9  3I0 163.4
+```
+
+The ground current is nearly as large as the load. The relay 67N at SUBA picks up at 240 A, so it stays just below its pickup here. More
+load would change that. Line 2 takes over part of phase A, and it carries ground current too.
+
+> **Note:** Openings along a line differ little, because only the charging depends on the place. An opening is at one place. For a conductor that
+> breaks and falls to the ground, solve the opening and the ground fault one at a time.
 
 ## Many faults {#many-faults}
 
 Studies rarely need one fault. Vail has three ways to calculate many:
 
 - **All buses.** To list the 3LG, 2LG, 1LG, and LL current, the X/R ratio, and the fault level at every bus, press **F6**, or
-  click **All Buses** in the **Fault** tab. The list always uses a flat profile and includes the inverters. To see one of the
+  choose **Study > Fault Levels at All Buses**. The list always uses a flat profile and includes the inverters. To see one of the
   faults on the diagram, double-click a number.
 - **A sweep in a script.** The method `study.sweep()` combines places, types, and single outages, and uses all processor cores.
 - **Batches in the core.** The C++ function `run_fault_sweep()` solves simple faults in one batch, on a graphics processor (GPU) if
@@ -947,7 +1025,7 @@ solves them in phases instead:
 > **Limitation:** Only code that calls the C++ core can use this function, and it leaves out inverters.
 
 A *stepped event* is different. Relays trip, breakers open, and the fault current changes after each step. For the fault solver, each step is
-an ordinary fault on a changed network: breakers open, or a transformer goes out, and `simulate_fault()` runs again. Each of these solutions
+an ordinary fault on a changed network: breakers open, and `simulate_fault()` runs again. Each of these solutions
 is a steady state, without any transient between them. [Distance and pilot protection](11-distance-and-pilot.md) describes how Vail chooses
 the steps.
 
@@ -967,12 +1045,12 @@ solver reports 999, and the **Fault** tab shows `no resistance`.
 So far, all currents were steady sine waves. Right after a fault starts, there's more. The current in an inductance can't jump, so
 a direct current appears that bridges the gap between the old current and the new one. It decays with the following time constant:
 
-$$\tau = \frac{L}{R} = \frac{X/R}{2\pi f} \tag{15}$$
+$$\tau = \frac{L}{R} = \frac{X/R}{2\pi f} \tag{17}$$
 
 In the worst case, the direct current starts at the peak of the sine wave. The effective value of both together, divided by that of the
 sine wave alone, is the *asymmetry factor*:
 
-$$S(t) = \sqrt{1 + 2 e^{-2t/\tau}} \tag{16}$$
+$$S(t) = \sqrt{1 + 2 e^{-2t/\tau}} \tag{18}$$
 
 The 2 in front of the exponential comes from the peak, which is $\sqrt{2}$ times the effective value, squared. The following figure shows the
 current and the factor.
@@ -987,7 +1065,7 @@ high-voltage breakers, in a simple form:
 
 1. Solve a 3LG and a 1LG fault at the bus, and take the larger current $I_\text{sym}$.
 2. Take X/R from the 3LG fault, but at least 1.
-3. Find the *momentary* duty with equation (9.16) at half a cycle.
+3. Find the *momentary* duty with equation (9.18) at half a cycle.
 4. Find the factor when the contacts part, and divide it by the factor for X/R = 17. The code treats this ratio as the one that breaker
    ratings cover, so a network with a lower one needs no correction. The result is the *interrupting* duty.
 5. Compare the interrupting duty with the rating.
@@ -1048,6 +1126,7 @@ code. The following table lists the main checks.
 | The sample network without inverter and capacitor, against a separate calculation | Phase shifts and the far side of a delta-wye transformer | 0.1 A, $10^{-4}$ pu |
 | Two coupled lines, where $Z_0 = (Z_\text{self} + Z_m)/2$ | Mutual coupling | $10^{-6}$ pu |
 | Three types of fault by two methods, with a second fault through $10^7$ per unit | Sequence method against phase method | $10^{-5}$ pu |
+| One and two open conductors in a loop with two sources, against formulas, and Kirchhoff's law in a network | Openings in series with a line | $10^{-6}$ pu, and $5 \cdot 10^{-4}$ pu for the charging |
 | Neutral impedances and grounding banks against formulas | Zero-sequence paths | $10^{-8}$ to $10^{-9}$ pu |
 | 1,000 faults on the processor and on the GPU, where there is one | Both programs agree | $10^{-11}$ pu |
 
@@ -1069,7 +1148,7 @@ The following table lists the files behind this chapter.
 | `src/shortcircuit/breaker_duty.cpp` | Breaker duty |
 | `src/protection/coordination.cpp` | `current_at()`: the current at any place where a relay can be, with neutrals |
 | `src/study/run.cpp` | Checks before a fault, and faults in saved cases |
-| `tests/test_shortcircuit.cpp`, `tests/test_transformers.cpp` | Checks against laws and formulas |
+| `tests/test_shortcircuit.cpp`, `tests/test_transformers.cpp`, `tests/test_open_conductors.cpp` | Checks against laws and formulas |
 
 ## What to remember
 
@@ -1079,6 +1158,7 @@ The following table lists the files behind this chapter.
   sequence.
 - A delta-wye transformer blocks zero sequence and changes which phases carry current. Grounded wye windings with a delta are ground sources.
 - A point on a line is a bus that Vail adds. Coupling, charging, and the currents at both ends follow without special formulas.
+- An open conductor is a change in series with the line. Its current comes from the load, so it needs the power flow.
 - Inverters add a limited current that depends on the voltage. Be careful with three-phase faults without resistance next to them.
 
 Next, [relays and overcurrent](10-relays-and-overcurrent.md) uses these currents to decide when a breaker trips.

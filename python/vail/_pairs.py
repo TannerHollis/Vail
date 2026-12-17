@@ -224,10 +224,15 @@ class Pair:
     # --- Worst cases ---
 
     def find_worst(self, *, buses_out: int | None = None, two_out: bool | None = None, far_end_open: bool | None = None,
-                   ground_r_ohm: float | None = None, fault_types: Iterable[PairFault] | None = None) -> Coordination:
+                   ground_r_ohm: float | None = None, fault_types: Iterable[PairFault] | None = None, from_power_flow: bool | None = None) -> Coordination:
         """Try nearby outages for this pair and keep the worst for each check and type of fault. See study.pairs.find_worst()."""
         return self.study.pairs.find_worst([self], buses_out=buses_out, two_out=two_out, far_end_open=far_end_open, ground_r_ohm=ground_r_ohm,
-                                           fault_types=fault_types)
+                                           fault_types=fault_types, from_power_flow=from_power_flow)
+
+    @property
+    def unsolved(self) -> int:
+        """How many outages the last find_worst() passed over, because their power flow has no solution. Those ruled out do not count."""
+        return self._row()[8]
 
     @property
     def ruled_out(self) -> list[RuledOut]:
@@ -394,6 +399,15 @@ class Pairs:
         self._setup(fault_types=_switches(value))
 
     @property
+    def from_power_flow(self) -> bool:
+        """True when find_worst() starts its faults from a power flow solved with each outage, not from 1.0 per unit everywhere."""
+        return self.study._core.coordination()["from_power_flow"]
+
+    @from_power_flow.setter
+    def from_power_flow(self, value: bool) -> None:
+        self._setup(from_power_flow=value)
+
+    @property
     def check_load(self) -> bool:
         """True when relay.coverage() also looks at the maximum load of lines that have one: line.max_load_mva."""
         return self.study._core.coordination()["check_load"]
@@ -440,35 +454,40 @@ class Pairs:
 
     def find_worst(self, pairs: Iterable[Pair] | None = None, *, buses_out: int | None = None, two_out: bool | None = None,
                    far_end_open: bool | None = None, ground_r_ohm: float | None = None,
-                   fault_types: Iterable[PairFault] | None = None) -> Coordination:
+                   fault_types: Iterable[PairFault] | None = None, from_power_flow: bool | None = None) -> Coordination:
         """Try the outages near pairs, or near every pair that is on, using all processor cores.
 
         The worst outage for each check and type of fault is kept with the pair, unless it is ruled out or you chose another
         worst case. Returns every outage that was tried, the worst first. What to try is kept for the next search too.
+        from_power_flow solves the power flow with each outage and starts the faults from its voltages. Outages whose power flow
+        has no solution are passed over, and listed in .unsolved of the result.
         """
         wanted = {"buses_out": buses_out, "two_out": two_out, "far_end_open": far_end_open, "ground_r_ohm": ground_r_ohm,
-                  "fault_types": None if fault_types is None else _switches(fault_types)}
+                  "fault_types": None if fault_types is None else _switches(fault_types), "from_power_flow": from_power_flow}
         setup = {name: value for name, value in wanted.items() if value is not None}
         if setup:
             self._setup(**setup)
         rows: list[PairResult] = []
         unchecked: dict[Pair, str] = {}
-        for key, problem, tried in self.study._core.find_worst(self._keys(pairs)):
+        unsolved: dict[Pair, list[tuple[Equipment, ...]]] = {}
+        for key, problem, tried, passed_over in self.study._core.find_worst(self._keys(pairs)):
             pair = Pair(self.study, key)
+            if passed_over:
+                unsolved[pair] = _outages(self.study, passed_over)
             if problem:
                 unchecked[pair] = problem
             rows += [self._result(pair, row) for row in tried]
         self.study._changed()
-        return Coordination(rows, [], unchecked)
+        return Coordination(rows, [], unchecked, unsolved)
 
     def _result(self, pair: Pair, row: tuple[Any, ...]) -> PairResult:
         (case, problem, check, refs, where, number, percent, r_ohm, type, result, primary, primary_sec, backup, backup_sec, margin,
-         primary_reach, backup_reach, share, changes) = row
+         primary_reach, backup_reach, share, changes, from_power_flow) = row
         item = self.study._item
         at = item("bus", number) if where == "bus" else LinePoint(item("line", number), percent) if where == "line" else item("line", number).open_end(
             "from" if where == "from end open" else "to")
         return PairResult(pair, check, item("pair_case", case) if case else None, at, type, tuple(item(kind, id) for kind, id in refs), result or "no solution", problem,
-                          primary, primary_sec, backup, backup_sec, margin, primary_reach, backup_reach, share, r_ohm, tuple(changes))
+                          primary, primary_sec, backup, backup_sec, margin, primary_reach, backup_reach, share, r_ohm, tuple(changes), from_power_flow)
 
     def table(self) -> Table:
         """A row for each pair."""
@@ -504,20 +523,27 @@ def coverage(study: Study, relays: list[int]) -> Coverage:
 def find_coverage(study: Study, relays: list[int]) -> Coverage:
     results: list[CoverageResult] = []
     unchecked: dict[Relay, str] = {}
-    for number, problem, rows in study._core.find_coverage(relays):
+    unsolved: dict[Relay, list[tuple[Equipment, ...]]] = {}
+    for number, problem, rows, passed_over in study._core.find_coverage(relays):
         relay: Relay = study._item("relay", number)
+        if passed_over:
+            unsolved[relay] = _outages(study, passed_over)
         if problem:
             unchecked[relay] = problem
         results += [_reach(relay, row) for row in rows]
     study._changed()
-    return Coverage(results, [], [], unchecked)
+    return Coverage(results, [], [], unchecked, unsolved)
 
 
 def _reach(relay: Relay, row: tuple[Any, ...]) -> CoverageResult:
-    element, instantaneous, line, own, percent, result, good, type, point, refs = row
+    element, instantaneous, line, own, percent, result, good, type, point, refs, from_power_flow = row
     item = relay.study._item
     return CoverageResult(relay, element, instantaneous, item("line", line), own, percent, result, good, type, LinePoint(item("line", line), point),
-                          tuple(item(kind, id) for kind, id in refs))
+                          tuple(item(kind, id) for kind, id in refs), from_power_flow)
+
+
+def _outages(study: Study, rows: list[Any]) -> list[tuple[Equipment, ...]]:
+    return [tuple(study._item(kind, id) for kind, id in refs) for refs in rows]
 
 
 class Terminal(NamedTuple):

@@ -223,7 +223,6 @@ void MainWindow::build_panels() {
     connect(fault_panel_, &FaultPanel::changed, this, [this] { run_fault(); });
     connect(fault_panel_, &FaultPanel::clear_requested, this, &MainWindow::clear_fault);
     connect(fault_panel_, &FaultPanel::save_requested, this, &MainWindow::save_fault);
-    connect(fault_panel_, &FaultPanel::summary_requested, this, &MainWindow::show_fault_levels);
 
     issues_ = new QListWidget;
     issues_dock_ = dock(tr("Model Check"), "issues", issues_, Qt::BottomDockWidgetArea);

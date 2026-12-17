@@ -21,7 +21,8 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="Equipment")
 E = TypeVar("E", bound="RelayElement")
 
-FaultType = Literal["3LG", "2LG", "1LG", "LL", "3L", "2LG-BC", "2LG-CA", "2LG-AB", "1LG-A", "1LG-B", "1LG-C", "LL-BC", "LL-CA", "LL-AB"]
+FaultType = Literal["3LG", "2LG", "1LG", "LL", "3L", "2LG-BC", "2LG-CA", "2LG-AB", "1LG-A", "1LG-B", "1LG-C", "LL-BC", "LL-CA", "LL-AB",
+                    "1OPEN", "2OPEN", "1OPEN-A", "1OPEN-B", "1OPEN-C", "2OPEN-BC", "2OPEN-CA", "2OPEN-AB"]
 Method = Literal["newton", "fast decoupled", "dc"]
 End = Literal["from", "to", "primary", "secondary", "tertiary", "neutral", "primary neutral", "secondary neutral", "tertiary neutral"]
 """Where a relay can be. "neutral" is the one that the windings of an autotransformer share, or that of a grounding bank."""
@@ -37,7 +38,7 @@ CHANGEABLE: dict[str, dict[str, str]] = {
     "generator": _SOURCE, "inverter": _SOURCE, "load": {"p_mw": "mw", "q_mvar": "mvar"}, "shunt": {"b_mvar": "mvar"},
     "transformer": _TAPS, "transformer3": {**_TAPS, "tap_tertiary_pu": "tap tertiary"}}
 
-USUAL_PHASES = {"1LG": "1LG-A", "LL": "LL-BC", "2LG": "2LG-BC"}
+USUAL_PHASES = {"1LG": "1LG-A", "LL": "LL-BC", "2LG": "2LG-BC", "1OPEN": "1OPEN-A", "2OPEN": "2OPEN-BC"}
 """Fault types written without phases, and what they mean."""
 
 
@@ -326,7 +327,7 @@ class FaultPlace(CaseBase):
 
     @property
     def type(self) -> FaultType:
-        """Type of fault, with its phases."""
+        """Type of fault, with its phases. "1OPEN" and "2OPEN" need a point on a line, and turn from_power_flow on."""
         return self._get("type")
 
     @type.setter

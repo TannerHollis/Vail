@@ -138,6 +138,8 @@ KINDS = {
         "frequent_faults": "True when through faults are frequent, so that mechanical damage counts from 0.5 to 30 MVA.",
         "rate_a_mva": "Normal rating, MVA. Loading is measured against this one.",
         "mva_base": "Nameplate MVA used for data entry. The impedances here stay on the system base.",
+        "breaker_primary_closed": "False when its breaker on the primary side is open. The other side keeps it energized.",
+        "breaker_secondary_closed": "False when its breaker on the secondary side is open.",
     }),
     "transformer3": ("Transformer3", "Transformers3", "A three-winding transformer, as three impedances meeting at a star point.",
                      ["bus_primary", "bus_secondary", "bus_tertiary"], {
@@ -159,6 +161,9 @@ KINDS = {
         "tap_primary_pu": "Primary tap, per unit of nominal.",
         "tap_secondary_pu": "Secondary tap, per unit of nominal.",
         "tap_tertiary_pu": "Tertiary tap, per unit of nominal.",
+        "breaker_primary_closed": "False when its breaker on the primary side is open.",
+        "breaker_secondary_closed": "False when its breaker on the secondary side is open.",
+        "breaker_tertiary_closed": "False when its breaker on the tertiary side is open.",
     }),
     "generator": ("Generator", "Generators", "A synchronous generator.", ["bus_id"], {
         "p_mw": "Real power output, MW.",
@@ -190,6 +195,8 @@ KINDS = {
         "k_v1": "Positive-sequence reactive current added per unit of voltage drop.",
         "k_v2": "Negative-sequence current per unit of negative-sequence voltage.",
         "inject_negative_sequence": "True when it supplies negative-sequence current during a fault.",
+        "low_voltage_mode": "What it does when a close fault leaves almost no voltage: 'hold angle' keeps the angle of before the fault, 'follow voltage' uses the angle of what is left, 'cease' stops its current below cease_below_pu.",
+        "cease_below_pu": "For 'cease': the positive-sequence voltage below which it supplies nothing, per unit, judged without the current of any inverter.",
         "reactive_priority": "True gives reactive current priority at the current limit; False gives it to real current.",
     }),
     "load": ("Load", "Loads", "A load.", ["bus_id"], {
@@ -353,6 +360,7 @@ PARTS = {
         "enabled": "False leaves it out without deleting it.",
         "enabled_by": "Name of the zone or overcurrent element of the same relay that enables it, or '' for none. It only operates while that one picks up.",
         "trips": "False for an element that picks up without tripping: to enable others, for a pilot scheme or for the trip equation.",
+        "pilot_role": "What it does in the pilot scheme. 'automatic' takes zone 1 as underreaching, zone 2 as overreaching and anything that looks in reverse as blocking.",
     }),
     "distance_zones": ("DistanceZone", "DistanceZones", "A distance zone.", {
         **RATIOS,
@@ -383,6 +391,7 @@ PARTS = {
         "enabled": "False leaves it out without deleting it.",
         "enabled_by": "Name of the zone or overcurrent element of the same relay that enables it, or '' for none. It only operates while that one picks up.",
         "trips": "False for an element that picks up without tripping: to enable others, for a pilot scheme or for the trip equation.",
+        "pilot_role": "What it does in the pilot scheme. 'automatic' takes zone 1 as underreaching, zone 2 as overreaching and anything that looks in reverse as blocking.",
     }),
     "diff_elements": ("DifferentialElement", "DifferentialElements", "A differential element.", {
         **RATIOS,
@@ -425,6 +434,8 @@ Loop = Literal["phase", "ground"]
 Shape = Literal["mho", "quadrilateral"]
 LoadBlocking = Literal["area", "blinders"]
 Scheme = Literal["none", "PUTT", "POTT", "DCB", "DCUB"]
+PilotRole = Literal["automatic", "none", "underreaching", "overreaching", "blocking"]
+LowVoltageMode = Literal["hold angle", "follow voltage", "cease"]
 StudyType = Literal["coordination", "power flow"]
 '''
 # {the values: the name above that stands for them}

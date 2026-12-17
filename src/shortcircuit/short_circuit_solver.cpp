@@ -27,7 +27,8 @@ int fault_type_to_gpu_code(FaultType ft) noexcept {
     }
 }
 
-/// Augment a NetworkModel for a Sliding Fault or Line-End Fault, returning the virtual fault bus ID.
+/// Augment a NetworkModel for a Sliding Fault or Line-End Fault, returning the virtual fault bus ID. Where a line has open
+/// conductors, it comes apart there: its second part starts at a bus of its own, with the next number.
 int apply_sliding_or_line_end_topology(
     NetworkModel& work_net,
     const FaultSpec& spec,
@@ -72,7 +73,7 @@ int apply_sliding_or_line_end_topology(
         return virtual_bus_id;
     }
 
-    if (spec.location_kind == FaultLocationKind::SlidingLine) {
+    if (spec.location_kind == FaultLocationKind::SlidingLine || spec.location_kind == FaultLocationKind::SeriesLine) {
         const Real alpha = std::clamp(spec.line_location_pct / 100.0, 0.001, 0.999);
         const Real beta = 1.0 - alpha;
 
@@ -89,6 +90,11 @@ int apply_sliding_or_line_end_topology(
         vbus.v_mag_pu = std::abs(v_mid);
         vbus.v_ang_deg = angle_deg(v_mid);
         work_net.add_bus(vbus);
+        const int second_bus_id = spec.location_kind == FaultLocationKind::SeriesLine ? virtual_bus_id + 1 : virtual_bus_id;
+        if (second_bus_id != virtual_bus_id) {
+            vbus.id = second_bus_id;
+            work_net.add_bus(vbus);
+        }
 
         // Segment 1: bus_from -> virtual_bus_id (fraction alpha)
         TransmissionLine seg1 = orig_line;
@@ -111,7 +117,7 @@ int apply_sliding_or_line_end_topology(
         TransmissionLine seg2 = orig_line;
         seg2.id = virtual_bus_id + 10000;
         seg2.name = orig_line.name + "_SEG2";
-        seg2.bus_from = virtual_bus_id;
+        seg2.bus_from = second_bus_id;
         seg2.bus_to = orig_line.bus_to;
         seg2.breaker_from_closed = {true, true, true};
         seg2.breaker_to_closed = orig_line.breaker_to_closed;
@@ -168,14 +174,14 @@ std::vector<bool> energized_buses(const NetworkModel& net, int exclude_line_id) 
     for (const auto& l : net.lines()) {
         if (l.in_service && l.id != exclude_line_id && l.breaker_from_closed[0] && l.breaker_to_closed[0]) join(l.bus_from, l.bus_to);
     }
-    for (const auto& x : net.transformers_2w()) {
-        if (x.in_service) join(x.bus_primary, x.bus_secondary);
-    }
-    for (const auto& x : net.transformers_3w()) {
-        if (!x.in_service) continue;
-        join(x.bus_primary, x.bus_secondary);
-        join(x.bus_primary, x.bus_tertiary);
-    }
+    const auto join_all = [&](const auto& transformers) {
+        for (const auto& x : transformers) {
+            const auto buses = x.joined_buses();
+            for (std::size_t i = 1; i < buses.size(); ++i) join(buses[0], buses[i]);
+        }
+    };
+    join_all(net.transformers_2w());
+    join_all(net.transformers_3w());
     std::vector<bool> energized(n, false);
     std::vector<std::size_t> pending;
     const auto reach = [&](std::size_t i) {
@@ -227,15 +233,19 @@ std::vector<Complex> pre_fault_voltages(const NetworkModel& net, const ShortCirc
         if (l.in_service && l.breaker_from_closed[0] && l.breaker_to_closed[0]) join(l.bus_from, l.bus_to, 0.0);
     }
     for (const auto& x : net.transformers_2w()) {
-        if (!x.in_service) continue;
+        if (x.joined_buses().size() < 2) continue;
         // Solved voltages already include a shift entered as a number, but not the one caused by the windings.
         join(x.bus_primary, x.bus_secondary, solved ? NetworkModel::connection_shift_deg(x) : NetworkModel::xfmr2w_shift_deg(x));
     }
     for (const auto& x : net.transformers_3w()) {
         if (!x.in_service) continue;
-        const Real p = NetworkModel::winding_shift_deg(x.conn_primary);
-        join(x.bus_primary, x.bus_secondary, p - NetworkModel::winding_shift_deg(x.conn_secondary));
-        join(x.bus_primary, x.bus_tertiary, p - NetworkModel::winding_shift_deg(x.conn_tertiary));
+        struct Side { int bus; bool closed; Real shift; };
+        const std::array<Side, 3> sides{{{x.bus_primary, x.breaker_primary_closed, NetworkModel::winding_shift_deg(x.conn_primary)},
+                                         {x.bus_secondary, x.breaker_secondary_closed, NetworkModel::winding_shift_deg(x.conn_secondary)},
+                                         {x.bus_tertiary, x.breaker_tertiary_closed, NetworkModel::winding_shift_deg(x.conn_tertiary)}}};
+        for (std::size_t i = 0; i < 3; ++i) {
+            for (std::size_t j = i + 1; j < 3; ++j) if (sides[i].closed && sides[j].closed) join(sides[i].bus, sides[j].bus, sides[i].shift - sides[j].shift);
+        }
     }
 
     std::vector<std::size_t> order(n);
@@ -297,6 +307,31 @@ Seq012 solve_fault_currents(FaultType type, Complex e1, Complex e2, Complex z0, 
             i.v1 = ratio(e1, z1 + zf);
             i.v2 = ratio(e2, z2 + zf);
             break;
+    }
+    i.v1 *= rot2;
+    i.v2 *= rot1;
+    return i;
+}
+
+/// Currents through a line with open conductors, given the voltage that would be across the opening with all of them open, and
+/// the impedance of the network around it, in each sequence.
+Seq012 solve_open_phase_currents(FaultType type, Complex e1, Complex e2, Complex z0, Complex z1, Complex z2) noexcept {
+    Complex rot1{1.0, 0.0}, rot2{1.0, 0.0}; // so that the odd phase out is the reference
+    if (type == FaultType::Open1Phase_B || type == FaultType::Open2Phase_CA) rot1 = kAlpha2, rot2 = kAlpha;
+    if (type == FaultType::Open1Phase_C || type == FaultType::Open2Phase_AB) rot1 = kAlpha, rot2 = kAlpha2;
+    e1 *= rot1;
+    e2 *= rot2;
+    Seq012 i{};
+    if (type >= FaultType::Open2Phase_BC) {
+        // Nothing in two phases: the same current in every sequence. No voltage across the third.
+        const Complex z = z0 + z1 + z2;
+        if (std::abs(z) > 1e-15) i.v0 = i.v1 = i.v2 = (e1 + e2) / z;
+    } else {
+        // Voltage across one phase only: the same in every sequence. No current in that phase.
+        const Complex across = (e1 * z0 * z2 + e2 * z0 * z1) / (z0 * z1 + z1 * z2 + z2 * z0);
+        i.v0 = -across / z0;
+        i.v1 = (e1 - across) / z1;
+        i.v2 = (e2 - across) / z2;
     }
     i.v1 *= rot2;
     i.v2 *= rot1;
@@ -579,104 +614,21 @@ FaultResult ShortCircuitSolver::simulate_fault(
     res.phase_shifts_included = options.include_transformer_phase_shift;
     if (net.buses().empty()) return res;
 
-    // Handle Series Open-Phase Faults (1LO / 2LO) on a line
-    if (spec.location_kind == FaultLocationKind::SeriesLine ||
-        (spec.fault_type >= FaultType::Open1Phase_A && spec.fault_type <= FaultType::Open2Phase_AB)) {
-        // Locate target line
-        const TransmissionLine* target_line = nullptr;
-        for (const auto& l : net.lines()) {
-            if (l.id == spec.target_line_id) {
-                target_line = &l;
-                break;
-            }
-        }
-        if (!target_line) return res;
-
-        auto idx_f = net.bus_index(target_line->bus_from);
-        auto idx_t = net.bus_index(target_line->bus_to);
-        if (!idx_f || !idx_t) return res;
-
-        const std::size_t n = net.buses().size();
-        const auto y1 = compute::NetworkAdmittanceBuilder::build_shortcircuit_ybus(
-            net, 1, options.include_transformer_phase_shift, target_line->id);
-        const auto y2 = compute::NetworkAdmittanceBuilder::build_shortcircuit_ybus(
-            net, 2, options.include_transformer_phase_shift, target_line->id);
-        const auto y0 = compute::NetworkAdmittanceBuilder::build_shortcircuit_ybus(
-            net, 0, options.include_transformer_phase_shift, target_line->id);
-
-        compute::SparseLUSolver<Complex> lu1, lu2, lu0;
-        if (!lu1.factorize(y1) || !lu2.factorize(y2) || !lu0.factorize(y0)) return res;
-
-        // Compute open-port Thevenin impedance between bus_from and bus_to with line open, plus line impedance
-        std::vector<Complex> e_diff(n, Complex{0.0, 0.0});
-        e_diff[*idx_f] = {1.0, 0.0};
-        e_diff[*idx_t] = {-1.0, 0.0};
-
-        const auto z1_col = lu1.solve(e_diff);
-        const auto z2_col = lu2.solve(e_diff);
-        const auto z0_col = lu0.solve(e_diff);
-
-        const Complex z1_port = (z1_col[*idx_f] - z1_col[*idx_t]) + target_line->z1_pu();
-        const Complex z2_port = (z2_col[*idx_f] - z2_col[*idx_t]) + target_line->z2_pu();
-        const Complex z0_port = (z0_col[*idx_f] - z0_col[*idx_t]) + target_line->z0_pu();
-
-        const auto v_pre = pre_fault_voltages(net, options);
-        const Complex v_pre_f = v_pre[*idx_f];
-        const Complex v_pre_t = v_pre[*idx_t];
-        // Opening a conductor acts like a source that drives the current of before against the impedance around the opening.
-        if (std::abs(target_line->z1_pu()) < 1e-12) return res;
-        const Complex dv_pre = (v_pre_f - v_pre_t) / target_line->z1_pu() * z1_port;
-
-        Complex rot1{1.0, 0.0}, rot2{1.0, 0.0};
-        if (spec.fault_type == FaultType::Open1Phase_B || spec.fault_type == FaultType::Open2Phase_CA) {
-            rot1 = kAlpha2; rot2 = kAlpha;
-        } else if (spec.fault_type == FaultType::Open1Phase_C || spec.fault_type == FaultType::Open2Phase_AB) {
-            rot1 = kAlpha; rot2 = kAlpha2;
-        }
-
-        Seq012 i_series_012{};
-        if (spec.fault_type >= FaultType::Open1Phase_A && spec.fault_type <= FaultType::Open1Phase_C) {
-            // 1-Phase Open: Z2_port and Z0_port in parallel with Z1_port
-            const Complex z_par = (z2_port * z0_port) / (z2_port + z0_port);
-            const Complex i1_ref = (dv_pre * rot1) / (z1_port + z_par);
-            const Complex i2_ref = -i1_ref * (z0_port / (z2_port + z0_port));
-            const Complex i0_ref = -i1_ref * (z2_port / (z2_port + z0_port));
-            i_series_012 = {i0_ref, i1_ref * rot2, i2_ref * rot1};
-        } else {
-            // 2-Phase Open: Z1_port, Z2_port, Z0_port in series (I0_ref = I1_ref = I2_ref)
-            const Complex i_seq = (dv_pre * rot1) / (z0_port + z1_port + z2_port);
-            i_series_012 = {i_seq, i_seq * rot2, i_seq * rot1};
-        }
-
-        res.success = true;
-        res.effective_fault_bus_id = target_line->bus_from;
-        res.fault_base_kv = net.buses()[*idx_f].base_kv;
-        res.z0_thevenin_pu = z0_port;
-        res.z1_thevenin_pu = z1_port;
-        res.z2_thevenin_pu = z2_port;
-        res.i_fault_012_pu = i_series_012;
-        res.i_fault_abc_pu = i_series_012.to_abc();
-        res.i_fault_abc_amps = {
-            units::pu_to_amps(res.i_fault_abc_pu.a, net.base_mva(), res.fault_base_kv),
-            units::pu_to_amps(res.i_fault_abc_pu.b, net.base_mva(), res.fault_base_kv),
-            units::pu_to_amps(res.i_fault_abc_pu.c, net.base_mva(), res.fault_base_kv)
-        };
-        res.max_phase_fault_amps = std::max({
-            std::abs(res.i_fault_abc_amps.a),
-            std::abs(res.i_fault_abc_amps.b),
-            std::abs(res.i_fault_abc_amps.c)
-        });
-        return res;
-    }
-
-    // Standard Shunt Fault (Bus, Sliding Line, or Line-End)
+    // Open conductors change the current that a line carried before, so the model includes the loads that it fed.
+    const bool series = is_open_phase(spec.fault_type);
+    if (series != (spec.location_kind == FaultLocationKind::SeriesLine)) return res;
     NetworkModel work_net = net;
+    if (series) {
+        for (auto& load : work_net.loads_mut()) load.include_in_short_circuit = true;
+    }
     const int fault_bus_id = apply_sliding_or_line_end_topology(work_net, spec, 990001);
     auto fault_idx_opt = work_net.bus_index(fault_bus_id);
     if (!fault_idx_opt) return res;
 
     const std::size_t f_idx = *fault_idx_opt;
     const std::size_t n = work_net.buses().size();
+    const auto far_idx = series ? work_net.bus_index(fault_bus_id + 1) : std::nullopt; // the other side of the opening
+    if (series && !far_idx) return res;
     const Real s_base = work_net.base_mva();
     const Real fault_kv = work_net.buses()[f_idx].base_kv;
 
@@ -697,21 +649,39 @@ FaultResult ShortCircuitSolver::simulate_fault(
     // Extract column f_idx of Z1, Z2, Z0
     std::vector<Complex> e_f(n, Complex{0.0, 0.0});
     e_f[f_idx] = {1.0, 0.0};
+    if (series) e_f[*far_idx] = {-1.0, 0.0}; // what leaves the network at one side of the opening comes back at the other
+    const auto at_fault = [&](const std::vector<Complex>& v) { return series ? v[f_idx] - v[*far_idx] : v[f_idx]; };
     const std::vector<Complex> z1_col_f = lu1.solve(e_f);
     const std::vector<Complex> z2_col_f = lu2.solve(e_f);
     const std::vector<Complex> z0_col_f = lu0.solve(e_f);
 
-    const Complex z1_th = z1_col_f[f_idx];
-    const Complex z2_th = z2_col_f[f_idx];
-    const Complex z0_th = z0_col_f[f_idx];
+    const Complex z1_th = at_fault(z1_col_f);
+    const Complex z2_th = at_fault(z2_col_f);
+    const Complex z0_th = at_fault(z0_col_f);
 
     // Establish pre-fault positive-sequence bus voltages
-    const std::vector<Complex> v1_pre = pre_fault_voltages(work_net, options);
+    std::vector<Complex> v1_pre = pre_fault_voltages(series ? net : work_net, options);
+    Complex i1_before{}; // through the conductors that open
+    if (series) {
+        const auto at = std::find_if(work_net.lines().begin(), work_net.lines().end(), [&spec](const auto& l) { return l.id == spec.target_line_id; });
+        const auto& near = *at;
+        const auto rest = std::find_if(work_net.lines().begin(), work_net.lines().end(), [&](const auto& l) { return l.bus_from == fault_bus_id + 1; });
+        Complex y_near{}, y_near_from{}, y_near_to{}, y_rest{}, y_rest_from{}, y_rest_to{};
+        NetworkModel::compute_line_pi_params(near, 1, y_near, y_near_from, y_near_to);
+        NetworkModel::compute_line_pi_params(*rest, 1, y_rest, y_rest_from, y_rest_to);
+        const Complex v_from = v1_pre[*work_net.bus_index(near.bus_from)], v_to = v1_pre[*work_net.bus_index(rest->bus_to)];
+        const bool from_closed = near.breaker_from_closed[0], to_closed = rest->breaker_to_closed[0], carries = near.in_service && from_closed && to_closed;
+        const Complex v_there = carries         ? (v_from * y_near + v_to * y_rest) / (y_near + y_rest + y_near_to + y_rest_from)
+                                : from_closed ? v_from
+                                              : v_to;
+        if (carries) i1_before = (v_from - v_there) * y_near - v_there * y_near_to;
+        v1_pre.resize(n, v_there);
+    }
 
     // Iterative loop if IEEE 2800 Inverter-Based Resources (IBRs) are active
     const bool has_ibrs = options.include_ibr_contributions && !work_net.ibrs().empty();
     // Inverters follow the voltage of the grid. Cut off from every generator, they have none to follow and shut down.
-    const std::vector<bool> energized = has_ibrs ? energized_buses(work_net, spec.outage_line_id) : std::vector<bool>{};
+    const std::vector<bool> energized = has_ibrs ? energized_buses(series ? net : work_net, spec.outage_line_id) : std::vector<bool>{};
     const int max_iters = has_ibrs ? std::max(1, options.max_ibr_iterations) : 1;
 
     std::vector<Complex> dv1_ibr(n, Complex{0.0, 0.0});
@@ -724,9 +694,11 @@ FaultResult ShortCircuitSolver::simulate_fault(
     Real damping = 1.0, last_diff = 0.0;
 
     for (int iter = 0; iter < max_iters; ++iter) {
-        i_fault = solve_fault_currents(spec.fault_type, v1_pre[f_idx] + dv1_ibr[f_idx], dv2_ibr[f_idx], z0_th, z1_th, z2_th, zf_pu);
+        // With all three conductors open, the current of before drives a voltage across the opening.
+        i_fault = series ? solve_open_phase_currents(spec.fault_type, i1_before * z1_th + at_fault(dv1_ibr), at_fault(dv2_ibr), z0_th, z1_th, z2_th)
+                         : solve_fault_currents(spec.fault_type, v1_pre[f_idx] + dv1_ibr[f_idx], dv2_ibr[f_idx], z0_th, z1_th, z2_th, zf_pu);
         for (std::size_t i = 0; i < n; ++i) {
-            v1_post[i] = v1_pre[i] + dv1_ibr[i] - z1_col_f[i] * i_fault.v1;
+            v1_post[i] = v1_pre[i] + dv1_ibr[i] - z1_col_f[i] * (i_fault.v1 - i1_before);
             v2_post[i] = dv2_ibr[i] - z2_col_f[i] * i_fault.v2;
             v0_post[i] = -z0_col_f[i] * i_fault.v0;
         }
@@ -751,13 +723,16 @@ FaultResult ShortCircuitSolver::simulate_fault(
             // The controls follow the angle of the voltage. If the fault takes away the voltage of the grid, then all that is left
             // comes from the inverter's own current, and it would follow itself around forever. Controls hold their angle then.
             const Complex before_unit = v1_pre[*b_idx] / std::max(1e-9, std::abs(v1_pre[*b_idx]));
-            const Real hold = std::clamp(1.0 - std::abs(v1_grid[*b_idx]) / kGridToFollow, 0.0, 1.0);
+            // An inverter set to follow the voltage in any case may find no angle that fits, and the currents do not settle then.
+            const Real hold = ibr.low_voltage_mode == LowVoltageMode::FollowVoltage ? 0.0 : std::clamp(1.0 - std::abs(v1_grid[*b_idx]) / kGridToFollow, 0.0, 1.0);
             const Complex followed = (v1_mag > 1e-6 ? v1_term / v1_mag : before_unit) * (1.0 - hold) + before_unit * hold;
             const Complex v1_unit = std::abs(followed) > 1e-6 ? followed / std::abs(followed) : before_unit;
             const Complex v2_unit = (v2_mag > 1e-6) ? (v2_term / v2_mag) : Complex{1.0, 0.0};
 
             const Real mva_scale = ibr.mva_rating / s_base;
-            const Real i_max_sys = ibr.i_max_pu * mva_scale;
+            // The voltage without any inverter decides, so that they do not start and stop each other.
+            const bool ceased = ibr.low_voltage_mode == LowVoltageMode::Cease && std::abs(v1_grid[*b_idx]) < ibr.cease_below_pu;
+            const Real i_max_sys = ceased ? 0.0 : ibr.i_max_pu * mva_scale;
 
             // Incremental reactive current boost during voltage sag (< 0.90 pu)
             const Real iq1_wanted = std::clamp(ibr.k_v1 * std::max(0.0, 0.90 - v1_mag), 0.0, ibr.i_max_pu) * mva_scale;
@@ -858,9 +833,9 @@ FaultResult ShortCircuitSolver::simulate_fault(
         res.source_contributions.insert(res.source_contributions.end(), ibr_currents.begin(), ibr_currents.end());
     }
 
-    // For a sliding fault on target_line_id, unify seg1 (from-side) and seg2 (to-side) terminal contributions
+    // For a fault along target_line_id, unify seg1 (from-side) and seg2 (to-side) terminal contributions
     // under the original branch_id so relays on either terminal of target_line_id read their true terminal currents!
-    if (spec.location_kind == FaultLocationKind::SlidingLine) {
+    if (spec.location_kind == FaultLocationKind::SlidingLine || series) {
         const int seg1_id = spec.target_line_id;
         const int seg2_id = fault_bus_id + 10000;
         BranchFaultContribution* br1_ptr = nullptr;
@@ -914,6 +889,9 @@ FaultResult ShortCircuitSolver::simulate_simultaneous_faults(
     const ShortCircuitOptions& options) {
     if (specs.empty()) return FaultResult{};
     if (specs.size() == 1) return simulate_fault(net, specs[0], options);
+    if (std::any_of(specs.begin(), specs.end(), [](const auto& s) { return is_open_phase(s.fault_type) || s.location_kind == FaultLocationKind::SeriesLine; })) {
+        return FaultResult{}; // only faults between the phases and ground can be combined
+    }
 
     NetworkModel work_net = net;
     const std::size_t m = specs.size();
