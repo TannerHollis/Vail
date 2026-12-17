@@ -67,7 +67,7 @@ The following table lists studies and functions that you might expect from simil
 | A broken conductor that touches the ground | The opening and the ground fault can only be solved one at a time |
 | Optimal power flow, unit commitment, state estimation | No economic studies |
 | A library of real relay models | You enter each element with its formula and settings |
-| Automatic saving | Save often |
+| A history of versions | Use **File > Save As** to keep a version. Unsaved work survives a crash, as [Study files](14-study-files.md#local-copies) explains. |
 
 Individual chapters mention smaller gaps in yellow boxes with the title *Limitation*.
 

@@ -6,6 +6,7 @@
 #include "../src/app/pair_dialog.hpp"
 #include "../src/app/cases.hpp"
 #include "../src/app/compare_panel.hpp"
+#include "../src/app/local_copies.hpp"
 #include "../src/app/coordination_panel.hpp"
 #include "../src/app/equipment_dialog.hpp"
 #include "../src/app/main_window.hpp"
@@ -22,6 +23,7 @@
 #include <vail/core/benchmarks.hpp>
 #include <vail/edit/relay_edit.hpp>
 #include <vail/edit/diagram.hpp>
+#include <vail/io/model_io.hpp>
 #include <vail/study/run.hpp>
 
 #include <QMessageBox>
@@ -31,6 +33,7 @@
 #include <QBuffer>
 #include <QCheckBox>
 #include <QMouseEvent>
+#include <QProcess>
 #include <QPushButton>
 #include <QStatusBar>
 #include <QTableWidget>
@@ -59,6 +62,7 @@
 #include <QTest>
 #include <QTextBlock>
 
+#include <functional>
 #include <memory>
 
 using namespace vail;
@@ -3056,6 +3060,158 @@ private slots:
         w.panel->findChild<QPushButton*>("study_relays")->click();
         w.window.load_sample({benchmarks::create_ieee14_protection_benchmark(), {}, {}});
         QVERIFY(!w.scene->picking());
+    }
+
+    void saves_beside_others() {
+        QTemporaryDir folder;
+        const QString path = folder.filePath("north.json");
+        Pairs w;
+        w.window.show();
+        auto& doc = w.window.document();
+        doc.watch().set_interval(50);
+        doc.save(path);
+        auto* newer = w.window.findChild<QToolButton*>("newer");
+        const auto change = [&](const QString& name) {
+            Study s = w.study();
+            s.network.buses_mut()[0].name = name.toStdString();
+            doc.commit("Rename", s);
+        };
+        const auto someone_saves = [&](const char* name) {
+            Study s = Document::read(path);
+            s.network.buses_mut()[1].name = name;
+            project::save_model(path.toStdString(), io::JsonModelIO::to_json_string(s));
+        };
+        const auto name_in = [](const QString& file) { return Document::read(file).network.buses()[1].name; };
+
+        // Its own saves are no news.
+        change("A");
+        trigger(w.window, "Save");
+        QVERIFY(!doc.modified());
+        QTest::qWait(300);
+        QVERIFY(newer->isHidden() && !doc.newer());
+
+        // Someone else saves. The window says so, and saving doesn't overwrite it.
+        change("B");
+        someone_saves("THEIRS");
+        QTRY_VERIFY(!newer->isHidden());
+        QVERIFY(newer->text().contains("saved this file at"));
+        const auto answer = [&](const char* button, const std::function<void()>& act) {
+            bool asked = false;
+            QTimer::singleShot(0, &w.window, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                for (auto* b : box->buttons()) {
+                    if (b->text().remove('&') != button) continue;
+                    asked = true;
+                    b->click();
+                    return;
+                }
+                box->reject();
+            });
+            act();
+            return asked;
+        };
+        if (qEnvironmentVariableIsSet("VAIL_SHOTS")) {
+            QTimer::singleShot(400, &w.window, [] {
+                if (auto* box = QApplication::activeModalWidget()) box->window()->grab().save(qEnvironmentVariable("VAIL_SHOTS") + "/newer.png");
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->reject();
+            });
+            trigger(w.window, "Save");
+        }
+        QVERIFY(answer("Cancel", [&] { trigger(w.window, "Save"); }));
+        QVERIFY(doc.modified() && name_in(path) == "THEIRS");
+        QVERIFY(answer("Show Differences", [&] { trigger(w.window, "Save"); }));
+        QVERIFY(!w.window.findChild<QDockWidget*>("changes")->isHidden() && doc.modified());
+        QCOMPARE(w.window.findChild<ComparePanel*>()->changes().items.size(), 2u);
+        const QString mine = folder.filePath("mine.json");
+        doc.save(mine); // what Save As does after its file dialog
+        QVERIFY(!doc.modified() && newer->isHidden() && doc.path() == mine && name_in(path) == "THEIRS");
+
+        // Without changes of your own, the newer version can replace the open one.
+        QVERIFY(w.window.open_file(path));
+        someone_saves("AGAIN");
+        QTRY_VERIFY(!newer->isHidden());
+        QVERIFY(answer("Open Newer Version", [&] { newer->click(); }));
+        QVERIFY(newer->isHidden() && w.study().network.buses()[1].name == "AGAIN");
+        someone_saves("LATER");
+        QTRY_VERIFY(!newer->isHidden()); // also the next one
+        // A copy on this computer that no longer fits is noticed, even if the file looks the same.
+        QVERIFY(w.window.open_file(path) && newer->isHidden());
+        const auto before = QFileInfo(path).lastModified();
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        QByteArray bytes = file.readAll().replace("LATER", "LATES");
+        file.seek(0);
+        file.write(bytes);
+        file.flush();
+        QVERIFY(file.setFileTime(before, QFileDevice::FileModificationTime));
+        file.close();
+        QVERIFY(w.window.open_file(path));
+        if (w.study().network.buses()[1].name == "LATER") QTRY_VERIFY(!newer->isHidden());
+    }
+
+    void keeps_unsaved_work() {
+        const auto clear = [] {
+            for (const auto& left : WorkCopy::left_behind()) WorkCopy::remove(left);
+        };
+        clear();
+        QTemporaryDir folder;
+        const QString path = folder.filePath("north.json");
+        const QString kept = local_folder("unsaved");
+        const auto folders = [&] { return QDir(kept).entryList(QDir::Dirs | QDir::NoDotAndDotDot); };
+        const auto rename = [](Document& doc, const char* name) {
+            Study s = doc.study();
+            s.network.buses_mut()[0].name = name;
+            doc.commit("Rename", s);
+        };
+        const auto crash = [&] { // as a program that ended leaves it, with the lock of a process that is gone
+            const QString from = kept + "/" + folders().value(0), to = kept + "/crashed";
+            QDir().mkpath(to);
+            for (const char* f : {"/about.json", "/study.json"}) QFile::copy(from + f, to + f);
+            QProcess gone;
+            gone.start(QApplication::applicationFilePath(), {"-functions"});
+            const auto id = gone.processId();
+            gone.waitForFinished();
+            QFile lock(to + "/open");
+            if (lock.open(QIODevice::WriteOnly)) {
+                lock.write(QString("%1\nvail_app_tests\n%2\n%3\n%4\n").arg(id).arg(QSysInfo::machineHostName(), QString(QSysInfo::machineUniqueId()), QString(QSysInfo::bootUniqueId())).toUtf8());
+            }
+        };
+        {
+            Document doc;
+            doc.work_copy().set_interval(20);
+            doc.reset({benchmarks::create_aspen_benchmark_6bus(), {}, {}});
+            QTest::qWait(150);
+            QVERIFY(folders().isEmpty()); // nothing to lose
+            doc.save(path);
+            rename(doc, "FIRST"); // the first change counts too
+            QTRY_VERIFY(folders().size() == 1 && QFile::exists(kept + "/" + folders()[0] + "/study.json"));
+            QVERIFY(WorkCopy::left_behind().empty()); // it is open
+            doc.undo_stack().undo();
+            QVERIFY(folders().isEmpty());
+            doc.undo_stack().redo();
+            QTRY_VERIFY(folders().size() == 1 && QFile::exists(kept + "/" + folders()[0] + "/study.json"));
+            crash();
+            doc.save(path);
+            QCOMPARE(folders(), QStringList{"crashed"});
+        }
+        QCOMPARE(WorkCopy::left_behind().size(), 1u);
+        QCOMPARE(WorkCopy::left_behind()[0].path, path);
+
+        // The work comes back as unsaved, and still belongs to the version that it started from, so it can't overwrite the newer file.
+        MainWindow window;
+        window.show();
+        QTimer::singleShot(0, &window, [] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (box) box->defaultButton()->click();
+        });
+        QVERIFY(window.offer_recovery());
+        auto& doc = window.document();
+        QVERIFY(doc.modified() && doc.path() == path && doc.study().network.buses()[0].name == "FIRST");
+        QVERIFY_THROWS_EXCEPTION(project::FileChanged, doc.save(path));
+        QVERIFY(WorkCopy::left_behind().empty() && folders().size() == 1); // kept on until it is saved
+        doc.save(folder.filePath("mine.json"));
+        QVERIFY(folders().isEmpty() && !doc.modified());
     }
 
     void compares_with_a_file() {

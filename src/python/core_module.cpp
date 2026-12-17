@@ -12,6 +12,7 @@
 #include <vail/edit/relay_edit.hpp>
 #include <vail/edit/study_edit.hpp>
 #include <vail/project/compare.hpp>
+#include <vail/project/model_file.hpp>
 #include <vail/powerflow/power_flow_solver.hpp>
 #include <vail/protection/coordination.hpp>
 #include <vail/protection/damage.hpp>
@@ -27,6 +28,7 @@
 #include <cmath>
 #include <cstring>
 #include <exception>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <type_traits>
@@ -475,6 +477,8 @@ struct Model {
     std::array<std::unordered_map<int, std::size_t>, kKindCount> index; // rebuilt when found to be out of date
     std::map<study::PairKey, study::PairSearch> searches; // the last one of each pair
     std::map<int, study::CoverageSearch> coverage;        // and of each relay
+    std::string path;         // the file that it was opened from or saved to
+    project::FileState file; // as it was then
 };
 
 int kind_number(const std::string& name) {
@@ -662,7 +666,13 @@ PyObject* study_new(PyTypeObject* type, PyObject* args, PyObject*) {
         parse(args, "s|s", &source, &value);
         const std::string from = source;
         if (from == "new") return wrap(type, {});
-        if (from == "file" && value) return wrap(type, io::JsonModelIO::load_file(value));
+        if (from == "file" && value) {
+            auto read = project::read_model(value);
+            Owned made = wrap(type, io::JsonModelIO::from_json_string(read.text));
+            model(made.get()).path = value;
+            model(made.get()).file = std::move(read.state);
+            return made;
+        }
         if (from == "text" && value) return wrap(type, io::JsonModelIO::from_json_string(value));
         if (from == "6-bus") return wrap(type, with_identities({benchmarks::create_aspen_benchmark_6bus(), benchmarks::create_aspen_benchmark_relays(), {}}));
         if (from == "14-bus") return wrap(type, with_identities({benchmarks::create_ieee14_protection_benchmark(), {}, {}}));
@@ -685,7 +695,12 @@ Study& settled(PyObject* self) {
 }
 
 PyObject* study_copy(PyObject* self, PyObject*) {
-    return guarded([&] { return wrap(Py_TYPE(self), settled(self)); });
+    return guarded([&] {
+        Owned made = wrap(Py_TYPE(self), settled(self));
+        model(made.get()).path = model(self).path;
+        model(made.get()).file = model(self).file;
+        return made;
+    });
 }
 
 PyObject* study_restore(PyObject* self, PyObject* args) {
@@ -716,8 +731,17 @@ PyObject* study_save(PyObject* self, PyObject* args) {
     return guarded([&] {
         const char* path = nullptr;
         parse(args, "s", &path);
-        const Study& s = settled(self);
-        if (!io::JsonModelIO::save_file(path, s.network, s.relay_groups, s.cases)) throw StudyError(std::string(path) + " could not be written.");
+        const std::string text = io::JsonModelIO::to_json_string(settled(self));
+        Model& m = model(self);
+        std::error_code ec;
+        const auto file = [](const std::string& p) { return std::filesystem::path(std::u8string(p.begin(), p.end())); };
+        const bool own = m.file.known() && (m.path == path || std::filesystem::equivalent(file(m.path), file(path), ec));
+        try {
+            m.file = project::save_model(path, text, own ? &m.file : nullptr);
+        } catch (const project::FileChanged& e) {
+            throw StudyError(std::string(e.what()) + " Save under another name, or compare with vail.compare().");
+        }
+        m.path = path;
         return none();
     });
 }

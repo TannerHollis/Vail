@@ -1,9 +1,15 @@
 #include "test_harness.hpp"
 
+#include <filesystem>
 #include <iostream>
+#include <string>
 
-int main() {
+int main(int argc, char** argv) {
+    // The tests start this program again, to save one file from several programs at once.
+    if (argc == 4 && std::string(argv[1]) == "--save") return vail::tests::save_over_and_over(argv[2], argv[3]);
     try {
+        // A full path, because the tests change the folder.
+        const std::string program = std::filesystem::absolute(argv[0]).string();
         std::cout << "Running Power Flow unit tests...\n";
         vail::tests::run_powerflow_tests();
 
@@ -40,6 +46,9 @@ int main() {
         vail::tests::run_exchange_tests();
         std::cout << "Running comparison tests...\n";
         vail::tests::run_compare_tests();
+
+        std::cout << "Running Model file unit tests...\n";
+        vail::tests::run_model_file_tests(program.c_str());
 
         std::cout << "All tests passed.\n";
         return 0;

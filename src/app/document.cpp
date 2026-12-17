@@ -3,11 +3,11 @@
 #include <vail/edit/diagram.hpp>
 #include <vail/edit/records.hpp>
 
-#include <QFile>
-#include <QSaveFile>
+#include <QFileInfo>
 #include <QUndoCommand>
 
 #include <stdexcept>
+#include <utility>
 
 namespace vail::app {
 
@@ -27,13 +27,35 @@ private:
     Document::Change change_;
 };
 
-Document::Document(QObject* parent) : QObject(parent), study_(std::make_shared<Study>()) {
+Document::Document(QObject* parent)
+    : QObject(parent), study_(std::make_shared<Study>()), work_([this] { return WorkCopy::Work{modified() ? study_ : nullptr, path_, file_}; }) {
     undo_.setUndoLimit(200);
+    connect(&watch_, &FileWatch::file_changed, this, [this](const project::FileState& now) {
+        newer_ = now;
+        emit newer_changed();
+    });
+    connect(&undo_, &QUndoStack::cleanChanged, this, [this](bool clean) {
+        if (clean) work_.clear();
+    });
+}
+
+namespace {
+
+project::ModelCache cache() { return project::ModelCache(local_folder("models").toStdString()); }
+
+} // namespace
+
+void Document::follow(const QString& path, const project::FileState& file, bool thorough) {
+    path_ = path;
+    file_ = file;
+    watch_.watch(path, file, thorough);
+    if (std::exchange(newer_, std::nullopt)) emit newer_changed();
 }
 
 void Document::show(std::shared_ptr<const Study> study, Change change) {
     study_ = std::move(study);
     ++revision_;
+    work_.changed();
     emit changed(change);
 }
 
@@ -46,31 +68,52 @@ void Document::reset(Study study, const QString& path) {
     diagram::place_missing(study.network);
     edit::derive_identities(study);
     undo_.clear();
-    path_ = path;
+    work_.clear();
+    follow(path, {}, false);
     ++opened_;
     show(std::make_shared<const Study>(std::move(study)), Change::Network);
     emit path_changed();
 }
 
 Study Document::read(const QString& path) {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) throw std::runtime_error(file.errorString().toStdString());
-    Study study = io::JsonModelIO::from_json_string(file.readAll().toStdString());
+    Study study = io::JsonModelIO::from_json_string(project::read_model(path.toStdString()).text);
     diagram::place_missing(study.network);
     return study;
 }
 
-void Document::open(const QString& path) { reset(read(path), path); }
+void Document::open(const QString& path) {
+    bool from_copy = false;
+    const auto model = cache().open(path.toStdString(), &from_copy);
+    reset(io::JsonModelIO::from_json_string(model.text), path);
+    follow(path, model.state, from_copy);
+}
+
+void Document::recover(const WorkCopy::Left& left) {
+    const auto work = WorkCopy::read(left);
+    reset(*work.study, work.path);
+    follow(work.path, work.file, false);
+    watch_.look();
+    undo_.resetClean();
+    work_.write_now();
+    if (work_.wait_written()) WorkCopy::remove(left); // never without another copy
+    emit path_changed();
+}
 
 void Document::save(const QString& path) {
     const std::string text = io::JsonModelIO::to_json_string(*study_);
-    // QSaveFile swaps the finished file into place, so a failed save keeps the previous version.
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(text.data(), static_cast<qint64>(text.size())) < 0 || !file.commit()) {
-        throw std::runtime_error(file.errorString().toStdString());
+    const bool own = file_.known() && !path_.isEmpty() && QFileInfo(path) == QFileInfo(path_);
+    project::ModelText saved;
+    try {
+        saved.state = project::save_model(path.toStdString(), text, own ? &file_ : nullptr, &saved.text);
+    } catch (const project::FileChanged& e) {
+        newer_ = e.now();
+        emit newer_changed();
+        throw;
     }
-    path_ = path;
+    cache().keep(path.toStdString(), saved);
+    follow(path, saved.state, false);
     undo_.setClean();
+    work_.clear(); // also if it was clean, as after a crash
     emit path_changed();
 }
 

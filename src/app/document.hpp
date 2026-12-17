@@ -1,12 +1,16 @@
 #pragma once
 
+#include "local_copies.hpp"
+
 #include <vail/edit/study_edit.hpp>
+#include <vail/project/model_file.hpp>
 
 #include <QObject>
 #include <QString>
 #include <QUndoStack>
 
 #include <memory>
+#include <optional>
 
 namespace vail::app {
 
@@ -51,21 +55,38 @@ public:
     [[nodiscard]] static Study read(const QString& path);
     /// Both throw std::runtime_error with a message for the user, leaving the current study untouched.
     void open(const QString& path);
+    /// Throws project::FileChanged instead if someone else has saved the open file. Another file is replaced.
     void save(const QString& path);
+
+    /// The open file as it was when it was opened or last saved here.
+    [[nodiscard]] const project::FileState& file() const { return file_; }
+    /// The version that someone else has saved since then, as far as this is known.
+    [[nodiscard]] const std::optional<project::FileState>& newer() const { return newer_; }
+    /// Go on with work that a crash left behind. It counts as not saved.
+    void recover(const WorkCopy::Left& left);
+    [[nodiscard]] WorkCopy& work_copy() { return work_; }
+    [[nodiscard]] FileWatch& watch() { return watch_; }
 
 signals:
     void changed(vail::app::Document::Change change);
     void path_changed();
+    /// newer() is another one.
+    void newer_changed();
 
 private:
     friend class StudyCommand;
     void show(std::shared_ptr<const Study> study, Change change);
+    void follow(const QString& path, const project::FileState& file, bool thorough);
 
     std::shared_ptr<const Study> study_;
+    WorkCopy work_; // before the undo list, which still reports to it when it goes
     QUndoStack undo_;
     QString path_;
     int revision_{0};
     int opened_{0};
+    project::FileState file_;
+    std::optional<project::FileState> newer_;
+    FileWatch watch_;
 };
 
 } // namespace vail::app

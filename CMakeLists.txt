@@ -47,6 +47,7 @@ set(VAIL_CORE_SOURCES
     src/edit/records.cpp
     src/project/compare.cpp
     src/project/field_names.cpp
+    src/project/model_file.cpp
     src/project/words.cpp
     src/study/building.cpp
     src/study/coverage.cpp
@@ -140,6 +141,7 @@ if(VAIL_BUILD_APP)
             src/app/equipment_sketch.cpp src/app/equipment_sketch.hpp
             src/app/symbols.cpp src/app/symbols.hpp
             src/app/form_kit.hpp
+            src/app/local_copies.cpp src/app/local_copies.hpp
             src/app/main_window.cpp src/app/main_window.hpp
             src/app/main_window_cases.cpp
             src/app/panels.cpp src/app/panels.hpp
@@ -210,6 +212,7 @@ if(VAIL_BUILD_TESTS)
         tests/test_open_conductors.cpp
         tests/test_sparse.cpp
         tests/test_compare.cpp
+        tests/test_model_file.cpp
         tests/test_exchange.cpp
     )
     target_link_libraries(vail_tests PRIVATE vail_core vail_c_api)

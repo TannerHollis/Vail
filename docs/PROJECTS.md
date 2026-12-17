@@ -1,6 +1,7 @@
 # Versions of a model
 
-**Status: steps 1 and 2 are built: every item has a permanent identity, and Vail can compare two versions of a model. The rest is a plan.**
+**Status: steps 1 to 3 are built: every item has a permanent identity, Vail can compare two versions of a model, and saving never
+overwrites the work of others. The rest is a plan.**
 
 Vail keeps the history of every model, lets people work on copies, and brings their changes together again. It does this behind the
 commands that everybody knows: **Open**, **Save**, **Save As**, and **Export**. Nobody has to learn a new system.
@@ -26,7 +27,8 @@ These words of version control never appear in the window: commit, branch, merge
 1. **Saving is never harder than today**, unless someone else changed the same file. Vail asks for no names or notes.
 2. **Nobody's work is overwritten in silence.** If the file changed since you opened it, you review the changes or save another file.
 3. **Vail never guesses.** If two people changed the same value, you choose.
-4. **A version never changes.** To go back to one, you open it, and saving makes it the newest version.
+4. **A version never changes.** To go back to one, you open it, and saving makes it the newest version. The history can be cleared as
+   a whole, but not in silence: a permanent entry says who did it and when.
 5. **You can always get out.** Cancel and **Save As** always work, also without a network, and your own copy is safe in the meantime.
 6. **Vail compares equipment, not text.** A result that would be a broken model is refused, with the reason.
 7. **A model is one file.** You can copy, rename, move, or mail it, and nothing that belongs to it stays behind.
@@ -60,9 +62,7 @@ If both had changed the same rating, the list would show both values, and Ana wo
 
 | Today | What it means for this plan |
 | --- | --- |
-| Vail reads the whole file when it opens one, and then closes it | It already blocks nobody. But it doesn't notice that the file changed, so the last one to save wins, and the other work is lost |
-| A save swaps a finished file into place | A failed save can't damage the file |
-| There is no automatic saving | The copy on your computer can also recover work after a crash |
+| Vail works on a copy, and checks the file before it saves | Nobody's work is overwritten. But the only way out is **Save As**, until changes can be reviewed |
 | The comparison lists what differs, and can apply the list to a model | Reviewing changes needs two comparisons with the version that you opened |
 | A made-up model with 3,000 buses and no relays is 4.2 MB of text, or 0.2 MB compressed | A thousand whole versions would be over 200 MB, so the history has to store differences |
 
@@ -102,34 +102,30 @@ click in the list shows the equipment. The list can be saved as a table.
 **Done when:** comparing a model with itself is empty, also after saving and opening it; and for random edits, applying the list to the
 first model gives exactly the second one.
 
-## Step 3: Safe saving, without a history yet
+## Step 3: Safe saving (built)
 
-This is the part that protects people, so it comes first and works by itself.
+This is the part that protects people, so it came first and works by itself. The guide describes it in *How saving protects your work*.
 
-**Opening** copies the file to a folder of Vail on your computer. Vail keeps two things there: the model *as opened*, and your work. The work
-is written every few moments, so after a crash Vail offers to continue. Both are deleted when you close the model without unsaved work.
+**Saving** compares the file with what it was when you opened it. If someone else saved it, Vail writes nothing, and offers **Save As** or the
+list of differences. A hidden file beside the model makes others wait for the moment of the save.
 
-**Saving** then does the following:
+**A version has a random name**, like the hash of a commit, in the first lines of the file. A hash of the contents wouldn't help on a slow
+server, because computing it means reading the whole file. The name can be read with the first 4 KB. The hash is still there: it decides
+when the name, the size, and the time don't agree.
 
-1. Read the file again, and compare its contents with the model as opened. The time of the file isn't enough: servers have clocks of their
-   own, and OneDrive changes times.
-2. If it is the same, swap the new version into place. This is the normal case, and nothing looks different from today.
-3. If it changed, ask: **Review Changes**, **Save As**, or **Cancel**. The file stores who saved it and when, so the
-   question can say so. Until step 4 is built, **Review Changes** only shows the differences.
-4. Between the check and the swap, someone else could save. A small lock file closes that gap for the moment of the save. On a server this
-   is enough. OneDrive can't do it, as the next section explains.
+**Copies of models** on your computer make large models on slow servers open quickly. Vail opens the copy if the file still shows the same
+version, and compares the whole file in the background.
 
-**While you work**, Vail looks at the file now and then. If somebody saved it, the status bar says so, and you can review at once or ignore
-it. Finding out early makes for shorter reviews.
+**Unsaved work** is written to your computer within five seconds, and is offered after a crash.
+
+**While you work**, Vail looks at the file every 30 seconds, in the background. The status bar shows a newer version.
 
 ### OneDrive {#onedrive}
 
 OneDrive copies files between computers with a delay. If two people save within that delay, both saves succeed, and OneDrive later keeps
 one of them under another name, such as `North-ANA-PC.json`. No program can prevent this. Vail can notice it: if such a file appears beside
-the model and has the same origin, then Vail offers to bring in its changes. The same holds for people who were offline.
-
-**Done when:** a test with two programs that save the same file over and over never loses a change that was reported as saved; another one
-stops the program at every write and recovers; and a file that OneDrive renamed is recognized.
+the model and has the same origin, then Vail can offer to bring in its changes. The same holds for people who were offline. This isn't built
+yet, because it needs the review of step 4.
 
 ## Step 4: Review changes
 
@@ -192,11 +188,23 @@ compare, open, or export it. A graph of copies isn't needed: a version that brou
 **Bring In Changes** takes another file and finds the last version that both have in common. Then it is the review of step 4. Vail
 remembers what you left out, and doesn't offer it again as if it were new. Two files without common history can only be compared.
 
+**Clear History** removes the earlier versions, for example before a model goes to another company, or if the file has become too large.
+
+- Vail first says what is lost: how many versions, from when, that this can't be undone, and that copies made with **Save As** may no longer
+  find a common version. Then their changes can be compared, but not brought in with a review. The safe choice is the default. Vail offers
+  **Export** beside it, because that gives a file without history and keeps the original as it is.
+- Nothing changes until you save. Until then, **Undo** brings the history back.
+- The next save records it as an entry that stays: *History cleared by Ana on 12 March 2027: 214 versions since 3 May 2026*. Clearing the
+  history again keeps these entries.
+- If someone else saved the file in the meantime, their version is reviewed first, as with any save.
+- The entry proves nothing to an auditor: anyone can edit a text file. Copies of the file from before still have their history.
+
 **Export** writes one version without the history, marked as exported, with the version it came from. Opened in Vail, it says what it is.
 Saving over it asks for another name, so the copy that you sent out stays as it was.
 
 **Done when:** every version opens to exactly the model that was saved; a file cut off or changed at any place still opens its model of today
-or says what is wrong; and copies that were renamed, moved, and exchanged by mail find their common version.
+or says what is wrong; a cleared history leaves its entry and nothing of the old versions in the file; and copies that were renamed,
+moved, and exchanged by mail find their common version.
 
 ## Step 6: Issued studies
 
@@ -219,7 +227,7 @@ pairs that it affects.
 | Identities, comparison | `src/edit/records.cpp`, `src/project/compare.cpp` | Built |
 | Review of three models | `src/project` | No Qt, so that scripts and tests can use it |
 | History in the file | `src/project`, `src/io` | Raises the version of the file |
-| Copy on your computer, check before saving | `src/app/document.*` | Already the only way to open and save |
+| Check before saving, copies on your computer | `src/project/model_file.cpp`, `src/app/local_copies.cpp` | Built |
 | Review, history | `src/app` | The **Changes** panel is the base for both |
 | Scripts | `python/vail` | `study.save()` follows the same rule: it refuses to overwrite a file that changed, and says so |
 

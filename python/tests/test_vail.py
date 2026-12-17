@@ -178,6 +178,24 @@ class Model(unittest.TestCase):
             again.save()
             with self.assertRaises(vail.StudyError):
                 vail.open(Path(folder) / "missing.json")
+
+    def test_save_never_overwrites_what_others_saved(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "north.json"
+            vail.sample().save(path)
+            mine, theirs = vail.open(path), vail.open(path)
+            theirs.loads[1].p_mw = 11
+            theirs.save()
+            theirs.loads[1].p_mw = 12
+            theirs.save()
+            mine.loads[1].p_mw = 13
+            for study in (mine, mine.copy()):
+                with self.assertRaisesRegex(vail.StudyError, "after you opened it"):
+                    study.save(path)
+            self.assertEqual(vail.open(path).loads[1].p_mw, 12)
+            mine.save(Path(folder) / "mine.json")
+            mine.save()
+            self.assertEqual(vail.open(mine.path).loads[1].p_mw, 13)
         with self.assertRaises(vail.StudyError):
             study.copy().save()
 

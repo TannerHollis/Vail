@@ -155,6 +155,11 @@ The document also keeps two counters, and it saves the study safely:
 - `revision` goes up with every change, undo and redo included. Scripts use it to find out whether their copy is out of date.
 - `opened` goes up when another study takes the place of this one, so a panel knows when to forget its selection.
 - Saving writes a temporary file and swaps it into place, so a failed save keeps the previous version.
+- If someone else saved the file since you opened it, saving is refused. [Study files](14-study-files.md#newer-version) explains the check.
+
+Two helpers work beside the document. `WorkCopy` writes unsaved work to your computer in the background. `FileWatch` looks every 30 seconds
+whether the file has a newer version. A server that doesn't answer can block a program for minutes, so each look runs in a thread
+that the window never waits for.
 
 The undo stack remembers which step was saved. If you undo back to that step, the study counts as saved again.
 
@@ -800,6 +805,7 @@ The following table lists the main files of this chapter. [Source map](C-source-
 | --- | --- |
 | `src/app/main.cpp` | Start of the program |
 | `src/app/document.cpp` | The open study, undo, opening, and saving |
+| `src/app/local_copies.cpp` | Copies of unsaved work, and the look at the file while you work |
 | `src/app/main_window.cpp` | Panels, menus, the answer to changes, faults, files, and requests from scripts |
 | `src/app/main_window_cases.cpp` | Contingencies, cases, and power flow studies |
 | `src/app/main_window_pairs.cpp` | Coordination pairs, searches, and the choice of relays on the diagram |

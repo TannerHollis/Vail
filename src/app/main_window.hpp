@@ -40,6 +40,8 @@ public:
 
     /// Open a study, reporting any problem to the user.
     bool open_file(const QString& path);
+    /// Ask about work that a crash left behind. True if it is open now.
+    bool offer_recovery();
     void load_sample(Study study);
     [[nodiscard]] Document& document() { return doc_; }
     /// Open the scripts that were open when the program last closed. Never runs them.
@@ -70,6 +72,10 @@ private:
     bool ready_to_replace();
     bool save();
     bool save_as();
+    bool save_to(const QString& path);
+    /// Someone else saved the open file. True if the study is saved now, under another name.
+    bool ask_about_newer(bool saving);
+    void update_newer();
     void export_pdf();
     void show_equipment(Ref ref);
     void edit_system();
@@ -199,6 +205,7 @@ private:
     Document doc_;
     OneLineScene* scene_;
     SplitView* split_;
+    QToolButton* newer_;
     QLabel* counts_;
     QLabel* position_;
     QLabel* showing_;

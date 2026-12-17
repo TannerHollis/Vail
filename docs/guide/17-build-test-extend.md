@@ -114,7 +114,7 @@ There are three suites, and the following table shows what each one covers.
 | Name in CTest | Program | What it tests |
 |---|---|---|
 | `vail_unit_tests` | `vail_tests.exe` | Solvers, protection, studies, files, editing, and the C interface |
-| `vail_python_tests` | `python/tests/test_vail.py` | The `vail` package, with 90 tests |
+| `vail_python_tests` | `python/tests/test_vail.py` | The `vail` package, with 91 tests |
 | `vail_app_tests` | `vail_app_tests.exe` | The window, driven with a simulated mouse and keyboard |
 
 The window tests run without showing anything on the screen. They need the Qt files on the search path and a few environment

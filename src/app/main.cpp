@@ -25,6 +25,6 @@ int main(int argc, char** argv) {
     window.show();
     window.restore_scripts();
     const QStringList args = QApplication::arguments();
-    if (args.size() > 1) window.open_file(args.at(1));
+    if (!window.offer_recovery() && args.size() > 1) window.open_file(args.at(1));
     return QApplication::exec();
 }

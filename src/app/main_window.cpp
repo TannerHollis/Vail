@@ -22,6 +22,7 @@
 #include <QListWidget>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QToolButton>
 #include <QPageLayout>
 #include <QPainter>
 #include <QPdfWriter>
@@ -333,6 +334,14 @@ void MainWindow::build_panels() {
     statusBar()->addPermanentWidget(showing_);
     position_ = new QLabel;
     counts_ = new QLabel;
+    newer_ = new QToolButton;
+    newer_->setObjectName("newer");
+    newer_->setAutoRaise(true);
+    newer_->setToolTip(tr("The file has a newer version than the one that you opened"));
+    newer_->hide();
+    connect(newer_, &QToolButton::clicked, this, [this] { ask_about_newer(false); });
+    connect(&doc_, &Document::newer_changed, this, &MainWindow::update_newer);
+    statusBar()->addPermanentWidget(newer_);
     statusBar()->addPermanentWidget(position_);
     statusBar()->addPermanentWidget(counts_);
 }
@@ -789,10 +798,19 @@ bool MainWindow::ready_to_replace() {
     return choice == QMessageBox::Discard;
 }
 
-bool MainWindow::save() {
-    if (doc_.path().isEmpty()) return save_as();
+bool MainWindow::save() { return doc_.path().isEmpty() ? save_as() : save_to(doc_.path()); }
+
+bool MainWindow::save_as() {
+    const QString path = QFileDialog::getSaveFileName(
+        this, tr("Save Study"), doc_.path().isEmpty() ? tr("Untitled.json") : doc_.path(), tr(kFilter));
+    return !path.isEmpty() && save_to(path);
+}
+
+bool MainWindow::save_to(const QString& path) {
     try {
-        doc_.save(doc_.path());
+        doc_.save(path);
+    } catch (const project::FileChanged&) {
+        return ask_about_newer(true);
     } catch (const std::exception& e) {
         QMessageBox::warning(this, tr("Save Study"), tr("The study was not saved.\n\n%1").arg(QString::fromUtf8(e.what())));
         return false;
@@ -802,18 +820,68 @@ bool MainWindow::save() {
     return true;
 }
 
-bool MainWindow::save_as() {
-    const QString path = QFileDialog::getSaveFileName(
-        this, tr("Save Study"), doc_.path().isEmpty() ? tr("Untitled.json") : doc_.path(), tr(kFilter));
-    if (path.isEmpty()) return false;
-    try {
-        doc_.save(path);
-    } catch (const std::exception& e) {
-        QMessageBox::warning(this, tr("Save Study"), tr("The study was not saved.\n\n%1").arg(QString::fromUtf8(e.what())));
-        return false;
+namespace {
+
+/// Such as "Ana saved this file at 10:32".
+QString who_saved(const project::Stamp& stamp) {
+    const QString by = QString::fromStdString(stamp.by);
+    const QDateTime at = QDateTime::fromString(QString::fromStdString(stamp.at), Qt::ISODate).toLocalTime();
+    if (by.isEmpty() || !at.isValid()) return MainWindow::tr("Someone else changed this file");
+    const bool today = at.date() == QDate::currentDate();
+    return MainWindow::tr("%1 saved this file %2").arg(by, today ? MainWindow::tr("at %1").arg(QLocale().toString(at.time(), QLocale::ShortFormat))
+                                                                 : MainWindow::tr("on %1").arg(QLocale().toString(at, QLocale::ShortFormat)));
+}
+
+} // namespace
+
+bool MainWindow::ask_about_newer(bool saving) {
+    if (!doc_.newer()) return false;
+    const bool mine = doc_.modified();
+    QMessageBox box(QMessageBox::Information, tr("Newer Version"), tr("%1, after you opened it.").arg(who_saved(doc_.newer()->stamp)), QMessageBox::Cancel, this);
+    box.setInformativeText(!mine    ? tr("You have no unsaved changes, so you can go on with the newer version.")
+                           : saving ? tr("Your changes are not saved yet. Save them as another file, so that neither version is lost.")
+                                    : tr("You have unsaved changes. Save them as another file, so that neither version is lost."));
+    auto* differences = box.addButton(tr("Show Differences"), QMessageBox::ActionRole);
+    auto* other = mine ? box.addButton(tr("Save As..."), QMessageBox::AcceptRole) : box.addButton(tr("Open Newer Version"), QMessageBox::AcceptRole);
+    box.setDefaultButton(other);
+    box.exec();
+    if (box.clickedButton() == differences) compare_with(doc_.path());
+    else if (box.clickedButton() == other) return mine ? save_as() : (open_file(doc_.path()), false);
+    return false;
+}
+
+void MainWindow::update_newer() {
+    newer_->setVisible(doc_.newer().has_value());
+    if (doc_.newer()) newer_->setText(who_saved(doc_.newer()->stamp));
+}
+
+bool MainWindow::offer_recovery() {
+    for (const auto& left : WorkCopy::left_behind()) {
+        const QString name = left.path.isEmpty() ? tr("a study without a file") : QFileInfo(left.path).fileName();
+        QMessageBox box(QMessageBox::Question, tr("Unsaved Work"), tr("Vail closed without saving %1.").arg(name), QMessageBox::NoButton, this);
+        box.setInformativeText(tr("There is a copy of your work from %1. Opening it does not change the file until you save.").arg(QLocale().toString(left.when, QLocale::ShortFormat)));
+        auto* open = box.addButton(tr("Open My Work"), QMessageBox::AcceptRole);
+        auto* remove = box.addButton(tr("Delete It"), QMessageBox::DestructiveRole);
+        box.setEscapeButton(box.addButton(tr("Ask Me Later"), QMessageBox::RejectRole));
+        box.setDefaultButton(open);
+        box.exec();
+        if (box.clickedButton() == remove) {
+            WorkCopy::remove(left);
+        } else if (box.clickedButton() == open) {
+            try {
+                doc_.recover(left);
+            } catch (const std::exception& e) {
+                QMessageBox::warning(this, tr("Unsaved Work"), tr("The copy could not be opened.\n\n%1").arg(QString::fromUtf8(e.what())));
+                continue;
+            }
+            clear_fault();
+            split_->active()->zoom_to_fit();
+            return true;
+        } else {
+            return false;
+        }
     }
-    update_recent(QFileInfo(path).absoluteFilePath());
-    return true;
+    return false;
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {

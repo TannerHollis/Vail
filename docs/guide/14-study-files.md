@@ -74,7 +74,8 @@ result, the file shows every digit that matters. This is the part of the writer 
 The function `std::to_chars` without a precision is the one that finds the shortest text. The test before it refuses infinity and
 "not a number", which JSON can't hold. A save with such a value fails with a message, and the earlier file stays as it was.
 
-> **Key idea:** Opening a study and saving it again gives the same text, character for character. A difference between two files
+> **Key idea:** Opening a study and saving it again gives the same text, character for character, apart from the line that says who
+> saved it. Any other difference between two files
 > that Vail saved is always a difference between two studies.
 
 ## The parts of a file
@@ -85,6 +86,7 @@ the following table, and it accepts them in any order.
 | Part | Holds | How others name a record |
 |---|---|---|
 | `format`, `version` | `"vail-study"` and 6 | |
+| `saved` | Who saved this version, and when. See [When someone else saved the file](#newer-version). | |
 | `base_mva`, `frequency_hz` | The base for every per-unit value, and the system frequency | |
 | `substations` | Name and coordinates | `substation_id` in a bus |
 | `buses` | Voltage level, type, voltage, limits, and place in the diagram | `bus_from`, `bus_id`, and similar keys, or kind 0 |
@@ -575,34 +577,70 @@ system, so the name leads to a whole file before and after it. The following fig
 
 ![The study in memory is written to a temporary file, which is then renamed to the study file. A failure deletes the temporary file.](figures/14-saving.svg "Saving. A failure on the way leaves the earlier file as it was.")
 
-The code of the core library, which Python and the C interface use, is as follows:
+The first step is to make all the text, before any file is touched. A value that can't be written therefore stops the save before it
+starts. After a successful save, the window marks that point in the undo history, so undoing back to it shows the study as saved again.
 
-```cpp src/io/study_json.cpp
-// Write beside the target and swap, so a failed save never destroys the previous file.
-const std::string text = to_json_string(net, relays, cases);
-const auto target = utf8_path(filepath);
-auto temp = target;
-temp += ".tmp";
-std::error_code ec;
-{
-    std::ofstream ofs(temp, std::ios::binary | std::ios::trunc);
-    ofs << text;
-    ofs.close();
-    if (!ofs) {
-        std::filesystem::remove(temp, ec);
-        return false;
-    }
-}
-std::filesystem::rename(temp, target, ec);
+### When someone else saved the file {#newer-version}
+
+Vail doesn't keep a file open, so several people can open the same study from a server or a shared folder. Without a check, the last one to
+save would win, and the work of the others would be gone without a message. Vail therefore remembers what the file was when you opened it.
+Before it replaces the file, it looks whether that is still so.
+
+If someone else saved the file in the meantime, the status bar shows who and when. You can click that message at any time, or go on
+working. If you save, Vail writes nothing and asks:
+
+- **Save As** keeps your work in another file, so that neither version is lost.
+- **Show Differences** lists what differs between the newer version and yours in the **Changes** panel.
+- **Cancel** goes back to your work, which is still unsaved.
+
+If you have no unsaved changes, the message offers **Open Newer Version** instead.
+
+To recognize a version, Vail gives each save a line of its own near the top of the file:
+
+```json six-bus.json
+  "version": 6,
+  "saved": {"id": "x2v6nd0k3mqa81hfrt5c", "by": "ana", "at": "2026-12-17T08:32:10Z"},
 ```
 
-The first line matters as much as the rename: all the text exists before any file is touched. A value that can't be written therefore
-stops the save before it starts. The window does the same with `QSaveFile` from the Qt library. After a successful save, it marks
-that point in the undo history, so undoing back to it shows the study as saved again.
+The `id` is random, so no two saves share one. `by` is the name of the user in Windows, and `at` is the time in UTC. The line isn't part of
+the study, so it doesn't count as a difference. `save_model()` compares this line, the size, and the time of the file. If all of them are the
+same, so is the file. If one differs, then the contents decide, because a sync program can change the time of a file without changing
+anything in it:
 
-> **Limitation:** Vail has no automatic saving and keeps no backup copies. The protection covers a failed save, not a save that you
-> regret. For a history of versions, keep study files in a version control system such as Git, which suits text with one record in a
-> line.
+```cpp src/project/model_file.cpp
+if (!thorough && looks_same(before, glance(path))) return std::nullopt;
+auto now = read_model(path).state;
+if (now.sha256 == before.sha256) return std::nullopt;
+return now;
+```
+
+`sha256` is a fingerprint of all the bytes. Two people could still save within the same instant, between the check and the rename. While it
+saves, Vail therefore puts a hidden file beside the study, whose name starts with `~$`. Another Vail waits until it's gone.
+
+In a script, `study.save()` follows the same rule. It raises a `StudyError` if someone else saved the file since the script opened it.
+
+> **Limitation:** OneDrive and similar programs copy files between computers with a delay. If two people save within that delay, Vail can't
+> see the other save. The sync program then keeps one of the two files under another name. Look for such a file beside the study, and use
+> **File > Compare with File** to see what it contains.
+
+### Copies on your computer {#local-copies}
+
+Vail keeps two kinds of copies on your own computer, in the folder `%LOCALAPPDATA%\Vail\Vail`:
+
+- **`models`** holds the last 30 studies that you opened or saved, so that a large study on a slow server opens quickly. When you open one
+  again, Vail reads only the first 4 KB of the file. If they show the same version as the copy, Vail opens the copy. It then compares
+  the whole file in the background, and tells you if it differs after all.
+- **`unsaved`** holds your work while it has unsaved changes. Vail writes it within five seconds of a change, and deletes it when you save
+  or close the study. If Vail or the computer stops before that, Vail offers your work the next time it starts. It opens as unsaved, so
+  the file itself only changes when you save.
+
+Both are only helpers. If a copy is damaged, Vail reads the file itself. You can delete the folder when Vail is closed, but you lose any
+work in `unsaved`.
+
+> **Important:** The copies contain whole studies. If your company doesn't allow its models on your computer, then delete the folder
+> `models` when you're done.
+
+> **Limitation:** Vail keeps no earlier versions of a study. A save replaces the version before it. To keep one, use **File > Save As**.
 
 ## The same text inside the program
 
@@ -772,18 +810,21 @@ The following table lists the files behind this chapter.
 | File | What it holds |
 |---|---|
 | `src/io/study_fields.hpp` | The list of fields of every stored type |
-| `src/io/study_json.cpp` | Writer, reader, conversions, reference checks, and saving |
+| `src/io/study_json.cpp` | Writer, reader, conversions, and reference checks |
 | `src/io/json.cpp`, `include/vail/io/json.hpp` | The JSON parser and the text writer |
 | `include/vail/io/model_io.hpp` | The functions that the rest of the program calls |
 | `src/io/psse.cpp` | PSS/E raw and sequence data |
 | `src/io/model_io.cpp` | Equipment text and COMTRADE |
 | `include/vail/core/identity.hpp`, `src/edit/records.cpp` | Identities, and the list of every reference from one record to another |
+| `src/project/model_file.cpp` | Saving, the check for newer versions, and the copies of studies |
+| `src/app/local_copies.cpp` | Unsaved work, and the look at the file while you work |
 | `src/project/compare.cpp` | The comparison of two versions |
 | `src/project/field_names.cpp` | What each field is called in that list, and its unit |
 | `src/app/compare_panel.cpp` | The **Changes** panel |
 | `src/study/search_common.cpp` | The fingerprint of the network and the relays |
 | `src/app/document.cpp` | Opening and saving in the window, and the undo history |
 | `tests/test_study_file.cpp` | Round trips, old versions, and damaged files |
+| `tests/test_model_file.cpp` | Newer versions, copies, and four programs that save one file at once |
 | `tests/test_compare.cpp` | Identities, and 300 random pairs of studies that are compared and then made equal |
 | `tests/test_exchange.cpp` | PSS/E data by hand and in round trips, equipment text, and waveforms |
 
@@ -795,6 +836,8 @@ The following table lists the files behind this chapter.
 - Every field is written, also when it has its default. A missing key takes the default, and an unknown key is lost at the next save.
 - A file opens completely or not at all. Every reference is checked before the study replaces the one that is open.
 - A save writes a second file and renames it, so the earlier version survives a failure.
+- A save never replaces a version that you haven't seen. If someone else saved the file, you choose what happens.
+- Unsaved work is kept on your computer, so it survives a crash.
 - The exchange formats are partial. Read the messages of an import before you rely on it.
 
 The next chapter, [The desktop app](15-desktop-app.md), shows how the window is built around this study.
