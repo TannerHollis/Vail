@@ -239,7 +239,7 @@ explains. A script reads them with `line.uid`.
 The following things are not in a study file:
 
 - **Results.** Voltages and currents of a power flow, fault currents, and relay times are calculated again when you ask for them. Only
-  accepted numbers are stored. The voltage in a bus record is the one that a power flow starts from.
+  accepted numbers are stored, and everything in an [issued study](#issue). The voltage in a bus record is the one that a power flow starts from.
 - **The undo history.** It ends when you open another study or close the window.
 - **The window.** The places of panels, the theme, and the list of recent files belong to your computer, not to the study.
 - **Scripts and their plots.** A script is a `.py` file of its own.
@@ -714,6 +714,8 @@ Vail writes the descriptions itself, from [the comparison](#compare) with the ve
 **File > Export Study...** writes the saved version to a new file that has no history. The file knows when it was exported, and the title bar
 shows that when you open it. Vail doesn't save over such a file, so it stays as you sent it. **Save** asks for another name instead.
 
+To send the results along with the study, [issue it](#issue) instead.
+
 ### Bring the changes of a copy back {#bring-in}
 
 To try something without touching the study, use **File > Save As**. The new file has the same history up to that point. When the work is
@@ -764,6 +766,69 @@ For a study with 3,000 buses and no relays, 1,000 saves with small changes made 
 578 KB, because the description and the difference of each save weigh more there.
 
 > **Limitation:** The history is a record, not proof. Anyone can change a text file, and the name is the user name in Windows.
+
+## Issue a study {#issue}
+
+An export is only a model. The results that you see after opening it come from the version of Vail that you use at that time. An **issued
+study** also holds its results, so it shows years later what you sent out. It can also tell whether the study still holds in a newer model.
+
+To issue a study, do the following:
+
+1. Save the study.
+2. Click **File > Issue Study...** Vail solves every power flow study, every coordination study, and every other pair that has cases. If something isn't
+   ready, such as a pair without worst cases or a result that nobody accepted, Vail lists it. You can cancel, or issue the study anyway.
+3. Choose a name. Vail suggests one with the date.
+
+The file then holds the model, the results, the search settings, the version of Vail, your user name, and the time. Vail never writes over an
+issued study. To correct one, change the study that it came from, and issue that under another name. Both files remain.
+
+> **Limitation:** Only studies, coordination pairs, and the reach of relays have stored results. Single power flow and fault cases outside a study
+> don't.
+
+### Open an issued study
+
+The **Issued Results** panel opens with the file. The column **As Issued** has the stored results. In the background, Vail solves the study again
+and says below the list whether the results are the same. If a later version of Vail gets something else, then the column beside it shows that,
+and the panel names both versions.
+
+**Save Report...** writes the results as a PDF. Results in bold need a look.
+
+If someone changed the model or the results in the file after it was issued, the panel says so. If the results are damaged, the study still opens.
+
+### Check it against a newer model {#check-issued}
+
+A setting can be right on the day when you issue it, and wrong two years later, because a source became stronger or a line was added. To check,
+do the following:
+
+1. Open the issued study.
+2. In the **Issued Results** panel, click **Check Against a Model...** and choose the model of today.
+3. Read the column that has the name of the model. **Only Differences** hides all results that are still the same.
+4. Click **Search Again**.
+
+![The main window with the Issued Results panel at the bottom. For each pair of relays it lists the checks with the issued result, the result in north.json, and the conditions.](images/14-issued.png "An issued study beside the model of today. Seven results of the first pair are different.")
+
+Steps 3 and 4 answer two questions:
+
+| What Vail does | What it tells |
+|---|---|
+| It solves the issued cases in the other model | Whether the conditions that were the worst ones then still come out well |
+| **Search Again** looks for the worst cases in the other model | Whether another outage is the worst one now |
+
+> **Important:** The first answer alone can look better than it is. A fault that was the worst one can become harmless because another outage
+> took its place. The panel says which of the two was done.
+
+The equipment and the relay settings are those of the newer model. The cases, the required margins, and the search settings are those of the
+issued study. Vail recognizes equipment by its [identity](#identities), so new numbers and names don't matter. If something is no longer in the
+model, the panel names it. A pair that the issued study didn't have is listed as new.
+
+**Show Differences** lists what changed in the model itself.
+
+### How the results are stored
+
+An issued file has the key `issued` where other files have `history`. It holds who issued the study, when, with which version of Vail, and the results.
+The `sha256` covers the study and the results together. That is how Vail notices a later change.
+
+> **Limitation:** This finds mistakes, and not fraud. Someone who changes a file on purpose can also write a new fingerprint.
 
 ## The same text inside the program
 
@@ -948,6 +1013,8 @@ The following table lists the files behind this chapter.
 | `src/app/review_panel.cpp` | The **Review** panel |
 | `src/project/history.cpp`, `src/project/delta.cpp` | The versions in a file, and the differences between texts |
 | `src/app/history_panel.cpp` | The **Version History** panel |
+| `src/project/issued.cpp` | Issued studies: their results in a file, and the check in another model |
+| `src/app/issued_panel.cpp` | The **Issued Results** panel and its report |
 | `src/study/search_common.cpp` | The fingerprint of the network and the relays |
 | `src/app/document.cpp` | Opening and saving in the window, and the undo history |
 | `tests/test_study_file.cpp` | Round trips, old versions, and damaged files |
@@ -955,6 +1022,7 @@ The following table lists the files behind this chapter.
 | `tests/test_compare.cpp` | Identities, and 300 random pairs of studies that are compared and then made equal |
 | `tests/test_merge.cpp` | Each row of the table of results, and 600 random rounds of edits on two sides |
 | `tests/test_history.cpp` | Every version after 150 random saves, damage at random places, and copies that find their common version |
+| `tests/test_issued.cpp` | Issued files, later changes to them, and checks against models with other numbers, missing equipment, and 40 random sets of edits |
 | `tests/test_exchange.cpp` | PSS/E data by hand and in round trips, equipment text, and waveforms |
 
 ## What to remember
@@ -968,6 +1036,7 @@ The following table lists the files behind this chapter.
 - A save never replaces a version that you haven't seen. If someone else saved the file, you review the changes of both.
 - Unsaved work is kept on your computer, so it survives a crash.
 - Every save stays in the file as a version. Export a study to send it out without them.
+- An issued study holds its results too. Check it against the model of today, and search again for the worst cases.
 - The exchange formats are partial. Read the messages of an import before you rely on it.
 
 The next chapter, [The desktop app](15-desktop-app.md), shows how the window is built around this study.

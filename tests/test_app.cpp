@@ -3263,6 +3263,147 @@ private slots:
         QVERIFY(Document::read(path).network.buses()[0].name == "THEIRS 2");
     }
 
+    void issued_studies() {
+        QTemporaryDir folder;
+        const QString path = folder.filePath("north.json"), sent = folder.filePath("north - issued.json");
+        Pairs w;
+        w.window.resize(1500, 950);
+        w.window.show();
+        auto& doc = w.window.document();
+        auto* panel = w.window.findChild<IssuedPanel*>();
+        auto* runner = w.window.findChild<IssuedRunner*>();
+        auto* dock = w.window.findChild<QDockWidget*>("issued");
+        auto* tree = panel->findChild<QTreeWidget*>();
+        const auto button = [&](const QString& text) -> QPushButton* {
+            for (auto* b : panel->findChildren<QPushButton*>()) if (b->text() == text) return b;
+            return nullptr;
+        };
+        const auto note = [&] { return panel->findChild<QLabel*>("strip")->text(); };
+        QString said;
+        const auto answer = [&](const QString& text) {
+            said.clear();
+            QTimer::singleShot(0, &w.window, [&said, text] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                said = box->text() + "\n" + box->informativeText();
+                for (auto* b : box->buttons()) if (b->text().remove('&') == text) return b->click();
+                box->reject();
+            });
+        };
+
+        Study s = w.study();
+        study::CaseStudy relays, flows;
+        relays.id = 1;
+        relays.name = "Line 1 upgrade";
+        for (const auto& rg : s.relay_groups) relays.terminals.push_back({rg.branch, rg.end});
+        flows.id = 2;
+        flows.name = "Summer";
+        flows.type = study::StudyType::PowerFlow;
+        study::Contingency normal;
+        normal.id = 1;
+        normal.study_id = 2;
+        normal.name = "Normal";
+        s.cases.studies = {relays, flows};
+        s.cases.contingencies = {normal};
+        for (const auto& f : study::find_worst(s, study::pairs_of(s))) study::store_worst(s, f);
+        doc.commit("Studies", s);
+        doc.save(path);
+
+        // It says what isn't ready. Nothing is written unless that is fine.
+        answer("Cancel");
+        QVERIFY(!w.window.issue_study(sent) && said.contains("Nobody accepted") && !QFileInfo::exists(sent));
+        s = w.study();
+        study::accept(s.cases, study::evaluate(s));
+        std::vector<int> ids;
+        for (const auto& rg : s.relay_groups) ids.push_back(rg.id);
+        for (const auto& f : study::find_coverage(s, ids)) if (f.problem.empty()) study::store_coverage(s, f);
+        doc.commit("Accept", s);
+        answer("Save"); // only a saved version can be issued
+        QVERIFY(w.window.issue_study(sent) && said.contains("Save the study first") && !doc.modified());
+        answer("OK");
+        QVERIFY(!w.window.issue_study(sent) && said.contains("stays as it is"));
+        answer("OK");
+        QVERIFY(!w.window.issue_study(path) && said.contains("file that is open"));
+        QVERIFY(dock->isHidden());
+
+        // The model goes on.
+        s = w.study();
+        for (auto& g : s.network.generators_mut()) g.xd_sub_pu *= 1.6, g.x2_pu *= 1.6;
+        doc.commit("Weaker", s);
+        doc.save(path);
+
+        // The issued study shows what was sent out, and that it still comes out the same.
+        QVERIFY(w.window.open_file(sent) && w.window.windowTitle().contains("(issued"));
+        QVERIFY(!dock->isHidden() && tree->topLevelItemCount() > 2);
+        QTRY_VERIFY_WITH_TIMEOUT(!runner->busy(), 60000);
+        QVERIFY(note().contains("gives the same results"));
+        QVERIFY(!button("Search Again")->isVisible() && button("Save Report...")->isEnabled());
+        answer("OK");
+        QVERIFY(!w.window.issue_study(folder.filePath("again.json")) && said.contains("issued already"));
+
+        // Against the model of today, first as it was solved, then with a new search.
+        QVERIFY(w.window.check_issued(path));
+        QTRY_VERIFY_WITH_TIMEOUT(!runner->busy(), 60000);
+        QVERIFY(note().contains("different in north.json") && note().contains("search again"));
+        QVERIFY(tree->headerItem()->text(2).contains("north.json"));
+        auto* only = panel->findChild<QCheckBox*>();
+        const auto shown = [&] {
+            int n = 0;
+            for (QTreeWidgetItemIterator it(tree, QTreeWidgetItemIterator::NotHidden); *it; ++it) n += (*it)->parent() != nullptr;
+            return n;
+        };
+        const int all = shown();
+        only->setChecked(true);
+        QVERIFY(shown() > 0 && shown() < all);
+        if (qEnvironmentVariableIsSet("VAIL_SHOTS")) {
+            QTest::qWait(100);
+            w.window.grab().save(qEnvironmentVariable("VAIL_SHOTS") + "/issued.png");
+        }
+        for (QTreeWidgetItemIterator it(tree); *it; ++it) tree->setCurrentItem(*it);
+        button("Search Again")->click();
+        QVERIFY(button("Stop")->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(!runner->busy(), 120000);
+        QVERIFY(note().contains("searched for again") && !button("Search Again")->isEnabled());
+        button("Show Differences")->click();
+        QVERIFY(!w.window.findChild<QDockWidget*>("changes")->isHidden());
+
+        // The report has the issued numbers.
+        const QString pdf = qEnvironmentVariableIsSet("VAIL_SHOTS") ? qEnvironmentVariable("VAIL_SHOTS") + "/report.pdf" : folder.filePath("report.pdf");
+        QVERIFY(w.window.save_report(pdf) && QFileInfo(pdf).size() > 5000);
+        QVERIFY(panel->report("North").contains("Line 1 upgrade") && panel->report("North").contains("In north.json"));
+
+        // It stays as it was, and work goes on in another file.
+        s = w.study();
+        s.network.buses_mut()[0].name = "LATER";
+        doc.commit("Edit", s);
+        answer("Cancel");
+        trigger(w.window, "Save");
+        QVERIFY(said.contains("issued study") && doc.modified());
+        doc.save(folder.filePath("next.json"));
+        QVERIFY(dock->isHidden() && !w.window.windowTitle().contains("issued") && Document::read(sent).network.buses()[0].name != "LATER");
+
+        // Stopping a check, and closing in the middle of one.
+        QVERIFY(w.window.open_file(sent));
+        QVERIFY(w.window.check_issued(path, true));
+        button("Stop")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!runner->busy(), 60000);
+        QVERIFY(!button("Stop")->isVisible() && button("Save Report...")->isEnabled());
+
+        // Damaged results don't keep the study from opening.
+        QFile file(sent);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray bytes = file.readAll();
+        file.close();
+        QFile cut(folder.filePath("cut.json"));
+        QVERIFY(cut.open(QIODevice::WriteOnly));
+        cut.write(bytes.left(bytes.size() - 100));
+        cut.close();
+        QVERIFY(w.window.open_file(cut.fileName()) && note().contains("damaged") && w.study().network.buses().size() == 6);
+        QVERIFY(!button("Check Against a Model...")->isEnabled());
+        QVERIFY(w.window.open_file(sent));
+        QVERIFY(w.window.check_issued(path, true));
+    }
+
     void version_history() {
         QTemporaryDir folder;
         const QString path = folder.filePath("north.json");

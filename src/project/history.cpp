@@ -1,4 +1,5 @@
 #include <vail/project/history.hpp>
+#include <vail/project/issued.hpp>
 
 #include "delta.hpp"
 
@@ -334,6 +335,7 @@ std::string describe(const Comparison& changes) {
 ModelText save_version(const std::string& path, const Study& study, const ModelText* before, const Study* shown, bool own, const Pending& pending) {
     const bool exported = before && !before->state.stamp.exported.empty();
     if (own && exported) throw std::runtime_error("This file is an exported version, which stays as it was sent out. Save under another name.");
+    if (!own) keep_issued(path);
     const std::string text = io::JsonModelIO::to_json_string(study);
     ModelText source = before ? *before : ModelText{};
     const Study parsed = before && !shown ? io::JsonModelIO::from_json_string(source.text) : Study{};
@@ -381,6 +383,7 @@ ModelText save_version(const std::string& path, const Study& study, const ModelT
 }
 
 void export_version(const std::string& path, const Version& version, const std::string& text) {
+    keep_issued(path);
     Stamp stamp = version.stamp;
     if (stamp.id.empty()) stamp = new_stamp();
     stamp.exported = new_stamp().at;

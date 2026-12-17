@@ -354,6 +354,49 @@ The function `vail.bring_in` finds the last version that both files have in comm
 takes the argument `choose`. `study.export(path)` writes the saved version without its history, and `study.clear_history()` removes the earlier
 versions with the next save.
 
+### Issued studies {#issued}
+
+The method `study.issue(path)` writes the saved version [with its results](14-study-files.md#issue), and returns the reasons to look at it again. Later,
+`check_issued` solves the same cases in another model:
+
+```python
+import tempfile
+from pathlib import Path
+
+import vail
+
+folder = Path(tempfile.mkdtemp())
+study = vail.sample("6-bus")
+study.pairs.find_worst()
+study.pairs.accept()
+study.save(folder / "north.json")
+print(study.issue(folder / "north - issued.json"))
+
+for source in study.generators:
+    source.xd_sub_pu *= 1.6
+    source.x2_pu *= 1.6
+study.save()
+
+issued = vail.open(folder / "north - issued.json")
+print(len(issued.issued.results), "results, solved again:", issued.check_issued().same)
+
+check = issued.check_issued(folder / "north.json", search=True)
+for result in check.changed()[:3]:
+    print(result.item, "|", result.issued, "|", result.now)
+```
+
+The output is as follows:
+
+```output
+()
+76 results, solved again: True
+Phase overcurrent, 3LG | The primary does not operate | -0.715 s, margin too short
+Phase overcurrent, LL B-C | The primary does not operate | -2.360 s, margin too short
+Phase overcurrent, 2LG B-C | The primary does not operate | -0.475 s, margin too short
+```
+
+Without `search=True`, only the issued cases are solved. If `check.search_again` is true, then another outage can be the worst one now.
+
 ## Seven tasks
 
 The first six of the following scripts are complete. They use the sample studies, so you can run them as they are. In the window, replace

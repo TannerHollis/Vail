@@ -1896,6 +1896,41 @@ class Merge(unittest.TestCase):
             with open(path, encoding="utf-8") as file:
                 self.assertNotIn("As sent out", file.read())
 
+    def test_issued(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path, sent = (os.path.join(folder, f) for f in ("north.json", "north - issued.json"))
+            study = vail.sample("6-bus")
+            study.pairs.find_worst()
+            with self.assertRaisesRegex(vail.StudyError, "Save"):
+                study.issue(sent)
+            study.save(path)
+            self.assertIsNone(study.issued)
+            with self.assertRaisesRegex(vail.StudyError, "not an issued"):
+                study.check_issued()
+            self.assertIn("Nobody accepted", " ".join(study.issue(sent)))
+            with self.assertRaisesRegex(vail.StudyError, "another name"):
+                study.issue(sent)
+
+            out = vail.open(sent)
+            self.assertTrue(out.issued.intact and out.issued.vail and out.issued.at.tzinfo)
+            self.assertEqual(len(out.issued.table()), len(out.issued.results))
+            check = out.check_issued()
+            self.assertTrue(check.same and not check.searched and len(check) == len(out.issued.results))
+            self.assertEqual(str(check), "All results are the same.")
+            with self.assertRaisesRegex(vail.StudyError, "exported"):
+                out.buses[1].name = "OTHER"
+                out.save()
+
+            for g in study.generators:
+                g.xd_sub_pu *= 2
+            study.save()
+            for model in (study, path):
+                check = out.check_issued(model)
+                self.assertTrue(check.search_again and check.changed() and not check.same)
+            self.assertTrue(all(r.issued and r.now and r.issued != r.now for r in check.changed() if r.state == "changed"))
+            self.assertTrue(out.check_issued(study, search=True).searched)
+
+
 class Generated(unittest.TestCase):
     def test_equipment_classes_are_up_to_date(self):
         spec = importlib.util.spec_from_file_location("generate_equipment", TOOLS / "generate_equipment.py")

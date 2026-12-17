@@ -3,6 +3,7 @@
 #include <vail/core/network.hpp>
 #include <vail/protection/stepped_event.hpp>
 #include <vail/shortcircuit/short_circuit_solver.hpp>
+#include <vail/io/json.hpp>
 #include <vail/study/cases.hpp>
 
 #include <chrono>
@@ -19,6 +20,14 @@ struct SystemStudyBundle {
     study::Cases cases;
 };
 
+} // namespace vail::io
+
+namespace vail::study {
+struct StudyResults;
+}
+
+namespace vail::io {
+
 /// Lossless, human-readable JSON study files (one piece of equipment per line).
 /// Reading throws std::runtime_error on malformed files, duplicate IDs or references to missing equipment.
 /// File paths are UTF-8.
@@ -32,7 +41,7 @@ public:
         const study::Cases& cases = {});
 
     [[nodiscard]] static SystemStudyBundle from_json_string(const std::string& json_text);
-    /// The text of a file without the history at its end, so that damage there can't keep the study from opening.
+    /// The text of a file without the history or the issued results at its end, so that damage there can't keep the study from opening.
     [[nodiscard]] static std::string study_text(const std::string& file_text);
 
     static bool save_file(
@@ -43,6 +52,11 @@ public:
 
     /// Cases on their own, written as in a study file. Does not check that the equipment they name exists.
     [[nodiscard]] static study::Cases cases_from_json_string(const std::string& json_text);
+
+    /// Results as an issued study stores them. What changed since they were accepted is left out.
+    [[nodiscard]] static json::Value results_to_json(const study::StudyResults& results);
+    /// Throws std::runtime_error if they are not such results.
+    [[nodiscard]] static study::StudyResults results_from_json(const json::Value& value);
 
     [[nodiscard]] static SystemStudyBundle load_file(const std::string& filepath);
 

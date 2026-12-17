@@ -53,6 +53,9 @@ int main(int argc, char** argv) {
         std::cout << "Running history tests...\n";
         vail::tests::run_history_tests();
 
+        std::cout << "Running issued study tests...\n";
+        vail::tests::run_issued_tests();
+
         std::cout << "Running Model file unit tests...\n";
         vail::tests::run_model_file_tests(program.c_str());
 

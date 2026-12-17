@@ -13,6 +13,7 @@
 #include <vail/edit/study_edit.hpp>
 #include <vail/project/compare.hpp>
 #include <vail/project/history.hpp>
+#include <vail/project/issued.hpp>
 #include <vail/project/merge.hpp>
 #include <vail/project/model_file.hpp>
 #include <vail/powerflow/power_flow_solver.hpp>
@@ -2163,6 +2164,64 @@ PyObject* study_export(PyObject* self, PyObject* args) {
     });
 }
 
+// --- Issued studies -----------------------------------------------------------
+
+/// [(about, state, subject, item, conditions, was, now, was_bad, now_bad, [notes])]
+Owned lines_to_py(const std::vector<project::ResultLine>& lines) {
+    static constexpr const char* kAbout[] = {"power flow", "pair", "coverage", "load"};
+    static constexpr const char* kState[] = {"same", "changed", "worse", "gone", "new"};
+    return list_of(lines, [](const project::ResultLine& l) {
+        return tuple(std::string(kAbout[static_cast<int>(l.about)]), std::string(kState[static_cast<int>(l.state)]), l.subject, l.item, l.conditions, l.was, l.now,
+                     bool{l.was_bad}, bool{l.now_bad}, list_of(l.notes, [](const std::string& n) { return to_py(n); }));
+    });
+}
+
+/// Write the saved version with its results. Returns reasons to look at it again.
+PyObject* study_issue(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        const char* path = nullptr;
+        parse(args, "s", &path);
+        const Model& m = model(self);
+        const Study copy = settled(self);
+        const std::string text = io::JsonModelIO::to_json_string(copy);
+        const project::History h(m.file.text);
+        if (h.versions().empty() || h.text() != text) throw StudyError("Save the study first. Only a saved version can be issued.");
+        if (same_file(m.path, path)) throw StudyError("This is the file of the study itself. Issue to another one.");
+        project::keep_issued(path);
+        study::StudyResults r;
+        unlocked([&] { r = study::evaluate(copy); });
+        project::issue_version(path, h.versions().front(), text, r);
+        return list_of(project::issue_warnings(copy, r), [](const std::string& w) { return to_py(w); });
+    });
+}
+
+/// (by, at, version of Vail, intact, lines), or None
+PyObject* study_issued(PyObject* self, PyObject*) {
+    return guarded([&] {
+        const std::string& text = model(self).file.text;
+        const auto issued = project::issued_of(text);
+        if (!issued) return none();
+        return tuple(issued->by, issued->at, issued->vail, bool{issued->intact}, lines_to_py(project::lines_of(io::JsonModelIO::from_json_string(text), issued->results)));
+    });
+}
+
+/// (lines, searched, search_again). Without another model, the issued study itself is solved again.
+PyObject* study_check_issued(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        PyObject* other = nullptr;
+        int search = 0;
+        parse(args, "Op", &other, &search);
+        const std::string& text = model(self).file.text;
+        const auto issued = project::issued_of(text);
+        if (!issued) throw StudyError("This is not an issued study.");
+        const Study own = io::JsonModelIO::from_json_string(text);
+        const Study in = other == Py_None ? own : settled(other);
+        std::optional<project::IssuedCheck> check;
+        unlocked([&] { check = project::check_issued(own, issued->results, in, search != 0); });
+        return tuple(lines_to_py(check->lines), bool{check->searched}, bool{check->search_again});
+    });
+}
+
 PyObject* study_clear_history(PyObject* self, PyObject*) {
     return guarded([&] {
         model(self).pending.clear = true;
@@ -2210,6 +2269,9 @@ PyMethodDef study_methods[] = {
     {"version", study_version, METH_VARARGS, nullptr},
     {"export", study_export, METH_VARARGS, nullptr},
     {"clear_history", study_clear_history, METH_NOARGS, nullptr},
+    {"issue", study_issue, METH_VARARGS, nullptr},
+    {"issued", study_issued, METH_NOARGS, nullptr},
+    {"check_issued", study_check_issued, METH_VARARGS, nullptr},
     {"place_missing", study_place_missing, METH_NOARGS, nullptr},
     {"to_text", study_to_text, METH_NOARGS, nullptr},
     {"save", study_save, METH_VARARGS, nullptr},

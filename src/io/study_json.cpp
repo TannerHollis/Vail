@@ -6,8 +6,10 @@
 #include <vail/io/json.hpp>
 #include <vail/io/model_io.hpp>
 #include <vail/protection/coordination.hpp>
+#include <vail/study/results.hpp>
 #include <vail/study/run.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -414,8 +416,19 @@ study::Cases JsonModelIO::cases_from_json_string(const std::string& json_text) {
     return cases;
 }
 
+json::Value JsonModelIO::results_to_json(const study::StudyResults& results) { return Writer::describe(results); }
+
+study::StudyResults JsonModelIO::results_from_json(const json::Value& value) {
+    if (!value.object()) throw std::runtime_error("These are not results.");
+    Reader r{*value.object(), ""};
+    study::StudyResults out;
+    fields(r, out);
+    return out;
+}
+
 std::string JsonModelIO::study_text(const std::string& file_text) {
-    auto at = file_text.find("\n  \"history\": ["); // a line break in a name is written as \n, so this is the key itself
+    // A line break in a name is written as \n, so these are the keys themselves.
+    auto at = std::min(file_text.find("\n  \"history\": ["), file_text.find("\n  \"issued\": {"));
     if (at == std::string::npos) return file_text;
     while (at > 0 && (file_text[at - 1] == '\r' || file_text[at - 1] == ',')) --at;
     return file_text.substr(0, at) + "\n}\n";

@@ -4,6 +4,7 @@
 #include "compare_panel.hpp"
 #include "coordination_panel.hpp"
 #include "history_panel.hpp"
+#include "issued_panel.hpp"
 #include "one_line_scene.hpp"
 #include "pair_cases.hpp"
 #include "panels.hpp"
@@ -48,6 +49,11 @@ public:
     bool start_bringing_in(const QString& path);
     /// Write one version as a file without the history. Asks where to, without a path.
     bool export_version(const QString& id, QString path = {});
+    /// Write the saved version with the results of its studies. Asks where to, without a path.
+    bool issue_study(QString path = {});
+    /// Solve the cases of the open issued study in the model of another file, in the background.
+    bool check_issued(const QString& path, bool search = false);
+    bool save_report(QString path = {});
     /// Ask about work that a crash left behind. True if it is open now.
     bool offer_recovery();
     void load_sample(Study study);
@@ -110,6 +116,12 @@ private:
     void open_version(const QString& id);
     void export_study();
     void name_version(const QString& id);
+    /// Only a saved version can be sent out. False if the user does not save.
+    bool saved_first(const QString& title);
+    // Issued studies: main_window_issued.cpp
+    void build_issued_panel();
+    void update_issued();
+    void choose_model_to_check();
     void clear_history();
     void update_review();
     void show_review();
@@ -273,6 +285,14 @@ private:
     HistoryPanel* history_;
     QDockWidget* history_dock_;
     QToolButton* copies_;
+    IssuedRunner* issued_runner_;
+    IssuedPanel* issued_panel_;
+    QDockWidget* issued_dock_;
+    std::shared_ptr<const project::Issued> issued_; // what came with the open file; null if it isn't an issued study
+    std::shared_ptr<const Study> issued_study_;     // as it was issued
+    std::shared_ptr<const Study> issued_model_;     // the other one it is checked against
+    QString issued_path_;
+    int issued_open_{-1}; // see Document::opened()
     QTimer review_wait_;
     std::shared_ptr<const Study> theirs_; // the version to review; null without a review
     project::ModelText theirs_file_;
@@ -326,6 +346,7 @@ private:
     QAction* compare_saved_{nullptr};
     QAction* history_action_{nullptr};
     QAction* bring_in_{nullptr};
+    QAction* issued_action_{nullptr};
     QAction* delete_{nullptr};
     QAction* rotate_{nullptr};
     QAction* unbend_{nullptr};

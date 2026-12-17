@@ -18,7 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PACKAGE = HERE.parents[1] / "python" / "vail"
 TARGET = HERE / "B-scripting-reference.md"
-FILES = ("__init__", "_base", "equipment", "_study", "_pairs", "results", "table", "_compare", "_merge", "_history", "_live")
+FILES = ("__init__", "_base", "equipment", "_study", "_pairs", "results", "table", "_compare", "_merge", "_history", "_issued", "_live")
 
 # Described once, not again in each class that has them.
 COMMON = {"Equipment", "Generic", "object", "NamedTuple", "Collection", "Elements"}
@@ -114,6 +114,9 @@ GROUPS = [
     ("Versions", "versions",
      "Every `study.save()` adds a version to the file. [Scripting with Python](16-python.md#history) has an example.",
      [("Version", "From `study.history()`.")]),
+    ("Issued studies", "issued-studies",
+     "`study.issue(path)` writes a study with its results. [Scripting with Python](16-python.md#issued) has an example.",
+     [("Issued", "From `study.issued`."), ("IssuedCheck", "From `study.check_issued()`."), ("IssuedResult", "One result of either.")]),
     ("Tables and the window", "tables", "Tables hold rows for printing and export. The object `vail.view` exists in scripts that run in the window.",
      [("Table", "From the `table` methods, or `vail.Table(columns, rows)`."), ("View", "This is `vail.view`.")]),
 ]

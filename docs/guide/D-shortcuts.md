@@ -23,6 +23,8 @@ The following table lists the keys of the **File** and **Edit** menus.
 | **File > Version History** | | Lists every saved version, to compare, open, export, or name it |
 | **File > Bring In Changes...** | | Reviews the changes of a copy, and puts them into the open study |
 | **File > Export Study...** | | Writes the saved version to another file, without the history |
+| **File > Issue Study...** | | Writes the saved version to another file, together with its results |
+| **File > Issued Results** | | Shows the panel with the results of an issued study again |
 | **File > Exit** | **Alt+F4** | |
 | **Edit > Undo** | **Ctrl+Z** | |
 | **Edit > Redo** | **Ctrl+Y**, **Ctrl+Shift+Z** | |

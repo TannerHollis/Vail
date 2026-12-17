@@ -254,12 +254,7 @@ void MainWindow::open_version(const QString& id) {
 }
 
 void MainWindow::export_study() {
-    if (doc_.modified() || doc_.path().isEmpty() || doc_.history().versions().empty()) {
-        QMessageBox box(QMessageBox::Information, tr("Export Study"), tr("Save the study first, so that you can find this version in its history later."), QMessageBox::Save | QMessageBox::Cancel, this);
-        box.setDefaultButton(QMessageBox::Save);
-        if (box.exec() != QMessageBox::Save || !save()) return;
-    }
-    if (doc_.history().versions().empty()) return;
+    if (!saved_first(tr("Export Study"))) return;
     export_version(QString::fromStdString(doc_.history().versions().front().stamp.id));
 }
 

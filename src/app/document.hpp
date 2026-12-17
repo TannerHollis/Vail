@@ -72,6 +72,8 @@ public:
 
     /// The versions in the open file, as it was opened or last saved here.
     [[nodiscard]] const project::History& history() const;
+    /// The whole text of that file, or null.
+    [[nodiscard]] const std::string* text() const { return text_.get(); }
     [[nodiscard]] const project::Pending& pending() const { return pending_; }
     /// With what the next save adds to them, to find out what another file has in common with this study.
     [[nodiscard]] project::History history_to_come() const;

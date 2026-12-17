@@ -827,6 +827,7 @@ The following table lists the main files of this chapter. [Source map](C-source-
 | `src/app/study_results.cpp`, `pair_cases.cpp` | `StudyRunner`, `SearchRunner`, and the tables with their results |
 | `src/app/compare_panel.cpp` | The list of changes, and what to mark for it |
 | `src/app/history_panel.cpp` | The versions in the file |
+| `src/app/main_window_issued.cpp`, `src/app/issued_panel.cpp` | Issuing a study, and checking an issued one against another model |
 | `src/app/main_window_versions.cpp` | What the window does with versions: review, export, bring in, and clear |
 | `src/app/review_panel.cpp` | Your changes and those of someone else, with the choice between them |
 | `src/app/script_host.cpp`, `script_editor.cpp` | The Python process, and the editor |

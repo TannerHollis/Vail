@@ -1,7 +1,7 @@
 # Versions of a model
 
-**Status: steps 1 to 5 are built: permanent identities, the comparison, safe saving, the review of changes, and the history in the file.
-Step 6, issued studies, is a plan.**
+**Status: all six steps are built: permanent identities, the comparison, safe saving, the review of changes, the history in the file, and
+issued studies.**
 
 Vail keeps the history of every model, lets people work on copies, and brings their changes together again. It does this behind the
 commands that everybody knows: **Open**, **Save**, **Save As**, and **Export**. Nobody has to learn a new system.
@@ -58,13 +58,11 @@ If both had changed the same rating, the list would show both values, and Ana wo
 2. Select the one from May. Vail marks on the diagram what is different today.
 3. **Open** it to look at it, or **Export** it again.
 
-## What is there today, and what is missing
+### Do the settings from 2026 still hold?
 
-| Today | What it means for this plan |
-| --- | --- |
-| Every version of a model is in its file | An issued study can say which version it came from |
-| An export is one version without its history, and can't be saved over | It is the base for an issued study |
-| An export has no results beside the ones that were accepted | Step 6 has to add the numbers, the settings, and the report |
+1. Open the issued study. It shows the results as they were sent out.
+2. Click **Check Against a Model**, and choose the model of today. The panel lists the results that are different.
+3. Click **Search Again**, because another outage may be the worst one now.
 
 ## Step 1: Permanent identities (built)
 
@@ -225,7 +223,7 @@ Saving over it asks for another name, so the copy that you sent out stays as it 
 or says what is wrong; a cleared history leaves its entry and nothing of the old versions in the file; and copies that were renamed,
 moved, and exchanged by mail find their common version.
 
-## Step 6: Issued studies
+## Step 6: Issued studies (built)
 
 An issued study is an export with its results: the numbers, the settings of the study, the version of Vail, and the report.
 
@@ -234,7 +232,22 @@ An issued study is an export with its results: the numbers, the settings of the 
   versions they come from.
 - **Check Against a Model** solves the study on the model of today. There are two levels: solving the accepted worst cases again, and a new
   search, because another outage may be the worst one now. The result says which of the two was done.
-- A correction is a new issue. The old one stays.
+- A correction is a new issue. The old one stays, because Vail refuses to write over an issued study.
+
+**How it is built.** Both questions, "does this version of Vail still get the same?" and "does it hold in this model?", are one operation: take
+the issued cases into a model and solve them there. For the first question, that model is the issued study itself. The cases find their
+equipment by its identity, also after it got another number or name.
+
+**Whose settings count?** The equipment and relay settings are those of the model of today, because that is what is in service. The cases, the
+margins, and the search settings are those of the issued study.
+
+**The report** isn't stored as a document. It is made from the stored results, so it always has the issued numbers.
+
+**Before issuing**, Vail lists what isn't ready: pairs that were never searched, searches from before a change, cases without a solution, and
+results that nobody accepted. None of them prevents it.
+
+**What is left out:** single cases outside a study have no stored results. The version number of Vail tells versions apart only if it goes up
+with each change of the solver.
 
 **Done when:** an issued study opens with the same numbers after the model has changed; and a changed source impedance is reported with the
 pairs that it affects.
@@ -247,6 +260,7 @@ pairs that it affects.
 | Review of three models | `src/project/merge.cpp` | Built. No Qt, so that scripts and tests can use it |
 | History in the file | `src/project/history.cpp`, `src/project/delta.cpp` | Built. Version 7 of the file |
 | Check before saving, copies on your computer | `src/project/model_file.cpp`, `src/app/local_copies.cpp` | Built |
+| Issued studies | `src/project/issued.cpp`, `src/app/issued_panel.cpp` | Built |
 | Review, history | `src/app/review_panel.cpp`, `src/app/history_panel.cpp` | Built |
 | Scripts | `python/vail` | `study.save()` follows the same rule: it refuses to overwrite a file that changed, and says so |
 

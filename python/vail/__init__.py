@@ -24,12 +24,13 @@ from ._pairs import Pair, Pairs, Terminal
 from .results import Coordination, Fault, FaultPoint, PairResult, Phasors, PowerFlow, StudyFlowResult, StudyResults, Sweep, angle, polar
 from ._compare import Change, Comparison, FieldChange, compare
 from ._history import Version
+from ._issued import Issued, IssuedCheck, IssuedResult
 from ._merge import Merged, MergedChange, MergedValue, bring_in, merge
 from ._live import View, view
 from ._study import Problem, Study
 from .table import Table
 
-__all__ = ["open", "new", "sample", "from_text", "to_excel", "compare", "Comparison", "Change", "FieldChange", "merge", "bring_in", "Version", "Merged", "MergedChange", "MergedValue", "Study", "StudyError", "Problem", "Table", "PowerFlow", "Fault", "FaultPoint", "Sweep",
+__all__ = ["open", "new", "sample", "from_text", "to_excel", "compare", "Comparison", "Change", "FieldChange", "merge", "bring_in", "Version", "Issued", "IssuedCheck", "IssuedResult", "Merged", "MergedChange", "MergedValue", "Study", "StudyError", "Problem", "Table", "PowerFlow", "Fault", "FaultPoint", "Sweep",
            "Phasors", "angle", "polar", "LinePoint", "Equipment", "Collection", "Bus", "Line", "Transformer", "Transformer3",
            "Generator", "Inverter", "Load", "Shunt", "GroundingBank", "MutualCoupling", "Substation",
            "Relay", "RelayDevice", "OvercurrentElement", "DistanceZone", "DifferentialElement", "PilotScheme", "Coordination",

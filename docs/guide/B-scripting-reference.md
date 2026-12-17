@@ -77,6 +77,7 @@ The following table lists the properties of a `Study`.
 | <span style="white-space:nowrap">`warnings`</span> | <span style="white-space:nowrap">`list[str]`</span> | Anything to know about the file it was opened from. |
 | <span style="white-space:nowrap">`base_mva`</span> | <span style="white-space:nowrap">`float`</span> | System MVA base. Changing it converts every impedance, so the equipment stays the same. |
 | <span style="white-space:nowrap">`frequency_hz`</span> | <span style="white-space:nowrap">`float`</span> | System frequency, Hz. |
+| <span style="white-space:nowrap">`issued`</span> | <span style="white-space:nowrap">`Issued \| None`</span> | The results that came with the file, or None if it isn't an issued study. *Read only.* |
 
 The following table lists the methods of a `Study`.
 
@@ -87,6 +88,8 @@ The following table lists the methods of a `Study`.
 | <span style="white-space:nowrap">`save(path=None, name="")`</span> |  | Save to a file, or to the file it was opened from. The window opens the same files. Each save adds a version to the history in the file, unless nothing changed. The version can get a name, such as "As sent out". |
 | <span style="white-space:nowrap">`history()`</span> | <span style="white-space:nowrap">`tuple[Version,`</span><br><span style="white-space:nowrap">`...]`</span> | The versions in the file, as it was opened or last saved here. The newest comes first. |
 | <span style="white-space:nowrap">`export(path)`</span> |  | Write the saved version to another file without its history, to send it out. |
+| <span style="white-space:nowrap">`issue(path)`</span> | <span style="white-space:nowrap">`tuple[str, ...]`</span> | Write the saved version to another file together with the results of its studies, to send it out. Returns reasons to look at it again, such as pairs without worst cases. An issued study is never replaced, so a correction needs another name. |
+| <span style="white-space:nowrap">`check_issued(model=None,`</span><br><span style="white-space:nowrap">`search=False)`</span> | <span style="white-space:nowrap">`IssuedCheck`</span> | Solve the cases of an issued study again, and compare the results with the issued ones. With another model, such as the one of today, this tells whether the study still holds there. The equipment and the relay settings are then those of that model. search=True also searches for the worst cases again, which takes longer. |
 | <span style="white-space:nowrap">`clear_history()`</span> |  | Remove the earlier versions with the next save. The history then says who cleared it, and how many versions it had. |
 | <span style="white-space:nowrap">`find(text)`</span> | <span style="white-space:nowrap">`list[Equipment]`</span> | Equipment of any kind whose name contains the text. `*` and ? match anything. |
 | <span style="white-space:nowrap">`check(what="power flow")`</span> | <span style="white-space:nowrap">`list[Problem]`</span> | Look for missing or doubtful data. |
@@ -1554,6 +1557,68 @@ The following table lists the methods of a `Version`.
 | Method | Returns | Description |
 |---|---|---|
 | <span style="white-space:nowrap">`study()`</span> | <span style="white-space:nowrap">`Study`</span> | The study exactly as it was saved. Raises StudyError if the history in the file is damaged. |
+
+## Issued studies {#issued-studies}
+
+`study.issue(path)` writes a study with its results. [Scripting with Python](16-python.md#issued) has an example.
+
+### Issued {#issued}
+
+What an issued study holds besides the model, from study.issued. From `study.issued`.
+
+The following table lists the properties of an `Issued`.
+
+| Property | Type | Description |
+|---|---|---|
+| <span style="white-space:nowrap">`by`</span> | <span style="white-space:nowrap">`str`</span> | Who issued it, as the name of the user in Windows. |
+| <span style="white-space:nowrap">`at`</span> | <span style="white-space:nowrap">`datetime \| None`</span> | When, with the time zone UTC. |
+| <span style="white-space:nowrap">`vail`</span> | <span style="white-space:nowrap">`str`</span> | The version of Vail that solved it. |
+| <span style="white-space:nowrap">`intact`</span> | <span style="white-space:nowrap">`bool`</span> | False if someone changed the study or the results in the file afterwards. |
+| <span style="white-space:nowrap">`results`</span> | <span style="white-space:nowrap">`tuple[IssuedResult,`</span><br><span style="white-space:nowrap">`...]`</span> | The results as they were issued. |
+
+The following table lists the methods of an `Issued`.
+
+| Method | Returns | Description |
+|---|---|---|
+| <span style="white-space:nowrap">`table()`</span> | <span style="white-space:nowrap">`Table`</span> | One row for each result. |
+
+### IssuedCheck {#issuedcheck}
+
+The results of an issued study beside those of now, from study.check_issued(). From `study.check_issued()`.
+
+The following table lists the properties of an `IssuedCheck`.
+
+| Property | Type | Description |
+|---|---|---|
+| <span style="white-space:nowrap">`searched`</span> | <span style="white-space:nowrap">`bool`</span> | True if the worst cases were searched for again. |
+| <span style="white-space:nowrap">`search_again`</span> | <span style="white-space:nowrap">`bool`</span> | True if the model changed, so that another outage can be the worst one now. Then use search=True. |
+| <span style="white-space:nowrap">`same`</span> | <span style="white-space:nowrap">`bool`</span> | True if every result is still the same. *Read only.* |
+
+The following table lists the methods of an `IssuedCheck`.
+
+| Method | Returns | Description |
+|---|---|---|
+| <span style="white-space:nowrap">`changed()`</span> | <span style="white-space:nowrap">`IssuedCheck`</span> | Only the results that aren't the same. |
+| <span style="white-space:nowrap">`table()`</span> | <span style="white-space:nowrap">`Table`</span> | One row for each result. |
+
+### IssuedResult {#issuedresult}
+
+One result of an issued study, in words. One result of either.
+
+The following table lists the properties of an `IssuedResult`.
+
+| Property | Type | Description |
+|---|---|---|
+| <span style="white-space:nowrap">`about`</span> | <span style="white-space:nowrap">`str`</span> | "coverage" for how far an element sees along a line, "load" for how close the maximum load comes to it. One of "power flow", "pair", "coverage", "load". |
+| <span style="white-space:nowrap">`state`</span> | <span style="white-space:nowrap">`str`</span> | What became of it. "worse" was good and needs a look now, "gone" can't be solved any more, "new" wasn't in the issued study. Always "same" before a check. One of "same", "changed", "worse", "gone", "new". |
+| <span style="white-space:nowrap">`subject`</span> | <span style="white-space:nowrap">`str`</span> | The study, the pair of relays, or the relay. |
+| <span style="white-space:nowrap">`item`</span> | <span style="white-space:nowrap">`str`</span> | The contingency, the check with its type of fault, or the element with its line. |
+| <span style="white-space:nowrap">`conditions`</span> | <span style="white-space:nowrap">`str`</span> | What is out, and where the fault is. |
+| <span style="white-space:nowrap">`issued`</span> | <span style="white-space:nowrap">`str`</span> | The result as it was issued. Empty if it is new. |
+| <span style="white-space:nowrap">`now`</span> | <span style="white-space:nowrap">`str`</span> | The result of the check. Empty if there is none. |
+| <span style="white-space:nowrap">`issued_bad`</span> | <span style="white-space:nowrap">`bool`</span> | True if the issued result needs a look. |
+| <span style="white-space:nowrap">`now_bad`</span> | <span style="white-space:nowrap">`bool`</span> |  |
+| <span style="white-space:nowrap">`notes`</span> | <span style="white-space:nowrap">`tuple[str, ...]`</span> | What changed, or why there is nothing to compare. |
 
 ## Tables and the window {#tables}
 

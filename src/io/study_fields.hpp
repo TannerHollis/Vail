@@ -3,6 +3,7 @@
 #include <vail/core/network.hpp>
 #include <vail/protection/relay_models.hpp>
 #include <vail/study/cases.hpp>
+#include <vail/study/results.hpp>
 
 namespace vail::io {
 
@@ -302,5 +303,45 @@ template <class V> void fields(V& v, study::CoordinationSetup& o) {
     v("far_end_open", o.far_end_open); v("ground_r_ohm", o.ground_r_ohm); v("check_load", o.check_load); v("fault_types", o.fault_types);
     v("from_power_flow", o.from_power_flow);
 }
+
+// --- Results, for issued studies ---
+
+template <class V> void fields(V& v, study::PairKey& o) {
+    v("primary_id", o.primary_id); v("backup_id", o.backup_id); v("kind", o.kind, protection::PairKind::Blocking);
+}
+
+template <class V> void fields(V& v, study::FlowOutcome& o) {
+    v("contingency_id", o.contingency_id); v("problem", o.problem); v("numbers", o.numbers);
+    v("low", o.low); v("high", o.high); v("overloaded", o.overloaded); v("swing_over", o.swing_over);
+}
+
+template <class V> void fields(V& v, study::PairCaseOutcome& o) {
+    v("case_id", o.case_id); v("check_primary", o.check.primary); v("check_backup", o.check.backup);
+    v("problem", o.problem); v("result", o.result); v("share", o.share);
+}
+
+template <class V> void fields(V& v, study::PairOutcome& o) {
+    v("key", o.key); v("problem", o.problem); v("cases", o.cases);
+    v("searched", o.searched); v("unsolved", o.unsolved); v("search_again", o.search_again);
+}
+
+template <class V> void fields(V& v, study::CoveredLine& o) { v("line", o.line); v("from_near", o.from_near); v("own", o.own); }
+
+template <class V> void fields(V& v, study::Reach& o) {
+    v("outages", o.outages); v("percent", o.percent); v("fault", o.fault); v("verdict", o.verdict, study::CoverageVerdict::Beyond);
+}
+
+template <class V> void fields(V& v, study::CoverageRow& o) {
+    v("element", o.element); v("high_set", o.high_set); v("line", o.line); v("worst", o.worst); v("zone", o.zone);
+}
+
+template <class V> void fields(V& v, study::LoadRow& o) { v("element", o.element); v("percent", o.percent); v("amps", o.amps); }
+
+template <class V> void fields(V& v, study::CoverageOutcome& o) {
+    v("relay_id", o.relay_id); v("problem", o.problem); v("rows", o.rows); v("load", o.load);
+    v("searched", o.searched); v("unsolved", o.unsolved); v("search_again", o.search_again);
+}
+
+template <class V> void fields(V& v, study::StudyResults& o) { v("flows", o.flows); v("pairs", o.pairs); v("coverage", o.coverage); }
 
 } // namespace vail::io

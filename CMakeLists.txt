@@ -49,6 +49,7 @@ set(VAIL_CORE_SOURCES
     src/project/delta.cpp
     src/project/field_names.cpp
     src/project/history.cpp
+    src/project/issued.cpp
     src/project/merge.cpp
     src/project/model_file.cpp
     src/project/words.cpp
@@ -69,6 +70,7 @@ target_include_directories(vail_core PUBLIC
     $<INSTALL_INTERFACE:include>
 )
 target_link_libraries(vail_core PUBLIC Threads::Threads)
+set_source_files_properties(src/project/issued.cpp PROPERTIES COMPILE_DEFINITIONS "VAIL_VERSION=\"${PROJECT_VERSION}\"")
 
 if(VAIL_ENABLE_GPU)
     target_compile_definitions(vail_core PUBLIC VAIL_ENABLE_GPU=1)
@@ -137,6 +139,7 @@ if(VAIL_BUILD_APP)
             src/app/compare_panel.cpp src/app/compare_panel.hpp
             src/app/review_panel.cpp src/app/review_panel.hpp
             src/app/history_panel.cpp src/app/history_panel.hpp
+            src/app/issued_panel.cpp src/app/issued_panel.hpp
             src/app/coordination_panel.cpp src/app/coordination_panel.hpp
             src/app/curve_plot.cpp src/app/curve_plot.hpp
             src/app/document.cpp src/app/document.hpp
@@ -149,6 +152,7 @@ if(VAIL_BUILD_APP)
             src/app/local_copies.cpp src/app/local_copies.hpp
             src/app/main_window.cpp src/app/main_window.hpp
             src/app/main_window_cases.cpp
+            src/app/main_window_issued.cpp
             src/app/main_window_versions.cpp
             src/app/panels.cpp src/app/panels.hpp
             src/app/message_pipe.hpp
@@ -220,6 +224,7 @@ if(VAIL_BUILD_TESTS)
         tests/test_compare.cpp
         tests/test_merge.cpp
         tests/test_history.cpp
+        tests/test_issued.cpp
         tests/test_model_file.cpp
         tests/test_exchange.cpp
     )

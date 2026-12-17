@@ -13,6 +13,7 @@ from ._base import (CHANGEABLE, USUAL_PHASES, CaseBase, Changes, Collection, Dis
                     RelayBase, RelayElement)
 from ._core import StudyError
 from ._history import Version
+from ._issued import Issued, IssuedCheck, _check, _issued
 from ._pairs import Pairs
 from .results import (Asked, BranchFault, BranchFlow, BusFault, BusFlow, Coordination, Coverage, ElementFault, Fault, FaultPoint, NeutralFault, Phasors, PowerFlow,
                       RelayFault, Results, SourceFault, StudyFlowResult, StudyResults, Sweep)
@@ -226,6 +227,28 @@ class Study:
     def export(self, path: str | os.PathLike[str]) -> None:
         """Write the saved version to another file without its history, to send it out."""
         self._core.export(os.fspath(path))
+
+    def issue(self, path: str | os.PathLike[str]) -> tuple[str, ...]:
+        """Write the saved version to another file together with the results of its studies, to send it out.
+
+        Returns reasons to look at it again, such as pairs without worst cases. An issued study is never replaced, so a correction needs
+        another name.
+        """
+        return tuple(self._core.issue(os.fspath(path)))
+
+    @property
+    def issued(self) -> Issued | None:
+        """The results that came with the file, or None if it isn't an issued study."""
+        return _issued(self._core.issued())
+
+    def check_issued(self, model: Study | str | os.PathLike[str] | None = None, search: bool = False) -> IssuedCheck:
+        """Solve the cases of an issued study again, and compare the results with the issued ones.
+
+        With another model, such as the one of today, this tells whether the study still holds there. The equipment and the relay settings
+        are then those of that model. search=True also searches for the worst cases again, which takes longer.
+        """
+        other = None if model is None else model._core if isinstance(model, Study) else _core.Study("file", os.fspath(model))
+        return _check(self._core.check_issued(other, search))
 
     def clear_history(self) -> None:
         """Remove the earlier versions with the next save. The history then says who cleared it, and how many versions it had."""

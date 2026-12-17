@@ -44,7 +44,7 @@ namespace vail::app {
 namespace {
 
 constexpr int kMaxRecent = 8;
-constexpr int kLayoutVersion = 11; // raise when panels are added, so an older saved layout does not misplace them
+constexpr int kLayoutVersion = 12; // raise when panels are added, so an older saved layout does not misplace them
 
 } // namespace
 
@@ -94,6 +94,7 @@ MainWindow::MainWindow(QWidget* parent) : Window(parent) {
     compare_dock_->hide();
     review_dock_->hide();
     history_dock_->hide();
+    issued_dock_->hide();
 
     connect(split_, &SplitView::context_menu_requested, this, [this](OneLineView* view, const QPoint& at) {
         if (scene_->tool() != OneLineScene::Tool::Select) return;
@@ -183,7 +184,7 @@ MainWindow::~MainWindow() {
     // The views and scene refer to doc_, which is destroyed before child widgets would be.
     doc_.undo_stack().disconnect(this);
     doc_.disconnect(this);
-    for (QDockWidget* d : {compare_dock_, review_dock_, history_dock_}) d->disconnect(this); // they hide when they are destroyed
+    for (QDockWidget* d : {compare_dock_, review_dock_, history_dock_, issued_dock_}) d->disconnect(this); // they hide when they are destroyed
     delete host_; // ends any script first
     delete assist_;
     delete runner_;
@@ -311,6 +312,7 @@ void MainWindow::build_panels() {
     connect(history_dock_, &QDockWidget::visibilityChanged, this, &MainWindow::update_history);
     connect(&doc_, &Document::path_changed, this, &MainWindow::update_history);
     connect(&doc_.undo_stack(), &QUndoStack::indexChanged, this, &MainWindow::update_history);
+    build_issued_panel();
     study_results_ = new StudyResultsPanel;
     connect(study_results_, &StudyResultsPanel::run_requested, this, [this](CaseRef ref) {
         cases_->select(ref);
@@ -364,7 +366,7 @@ void MainWindow::build_panels() {
     build_pair_panel();
     for (StudyWindow* w : {coordination_window_, flow_window_}) w->restore_layout();
     pair_cases_dock_->hide(); // until there are cases to show
-    for (QDockWidget* d : {issues_dock_, levels_dock_, compare_dock_, review_dock_, history_dock_, scripts_dock_, output_dock_, results_dock_}) d->hide();
+    for (QDockWidget* d : {issues_dock_, levels_dock_, compare_dock_, review_dock_, history_dock_, issued_dock_, scripts_dock_, output_dock_, results_dock_}) d->hide();
     resizeDocks({equipment_dock_, scripts_dock_, inspector_dock_}, {230, 520, 320}, Qt::Horizontal);
     resizeDocks({levels_dock_}, {230}, Qt::Vertical);
     resizeDocks({equipment_dock_, cases_dock_}, {400, 380}, Qt::Vertical);
@@ -473,6 +475,12 @@ void MainWindow::build_actions() {
     });
     file->addSeparator();
     add(file, tr("&Export Study..."), {}, [this] { export_study(); });
+    add(file, tr("&Issue Study..."), {}, [this] { issue_study(); });
+    issued_action_ = add(file, tr("Issued &Results"), {}, [this] {
+        issued_dock_->show();
+        issued_dock_->raise();
+    });
+    issued_action_->setEnabled(false);
     with_icon(add(file, tr("Export Diagram as &PDF..."), {}, [this] { export_pdf(); }), "pdf");
     file->addSeparator();
     add(file, tr("E&xit"), QKeySequence("Alt+F4"), [this] { close(); });
@@ -703,7 +711,7 @@ void MainWindow::build_actions() {
 
 void MainWindow::update_title() {
     QString name = doc_.path().isEmpty() ? tr("Untitled") : QFileInfo(doc_.path()).completeBaseName();
-    if (const auto& sent = doc_.file().stamp.exported; !sent.empty()) name = tr("%1 (exported %2)").arg(name, time_text(sent));
+    if (const auto& sent = doc_.file().stamp.exported; !sent.empty()) name = (issued_open_ == doc_.opened() ? tr("%1 (issued %2)") : tr("%1 (exported %2)")).arg(name, time_text(sent));
     setWindowTitle(QString("%1[*] - Vail").arg(name));
     setWindowModified(doc_.modified());
     coordination_window_->setWindowTitle(tr("Coordination Study - %1 - Vail").arg(name));
@@ -863,7 +871,7 @@ bool MainWindow::ready_to_replace() {
 bool MainWindow::save() {
     if (doc_.path().isEmpty()) return save_as();
     if (doc_.file().stamp.exported.empty() || !doc_.modified()) return save_to(doc_.path());
-    QMessageBox box(QMessageBox::Information, tr("Exported Version"), tr("This file is an exported version, which stays as it was sent out."), QMessageBox::Cancel, this);
+    QMessageBox box(QMessageBox::Information, tr("Exported Version"), issued_ ? tr("This is an issued study, which stays as it was sent out.") : tr("This file is an exported version, which stays as it was sent out."), QMessageBox::Cancel, this);
     box.setInformativeText(tr("Save your changes as another file. They can still be brought into the study that it came from."));
     auto* other = box.addButton(tr("Save As..."), QMessageBox::AcceptRole);
     box.setDefaultButton(other);
