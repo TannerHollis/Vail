@@ -2563,6 +2563,70 @@ private slots:
         QCOMPARE(e.quantity, protection::OCQuantity::NeutralResidual3I0);
     }
 
+    void each_winding_has_the_color_of_its_voltage() {
+        // A picture of the scene at a zoom, and whether a color is somewhere near a place.
+        const auto near = [](QGraphicsScene& scene, QPointF at, Real half, Real zoom, const QColor& color) {
+            QImage image(QSize(qRound(2.0 * half * zoom), qRound(2.0 * half * zoom)), QImage::Format_RGB32);
+            image.fill(Qt::white);
+            QPainter p(&image);
+            p.scale(zoom, zoom);
+            p.translate(QPointF(half, half) - at);
+            for (QGraphicsItem* it : scene.items()) {
+                if (!dynamic_cast<EquipmentItem*>(it)) continue;
+                p.save();
+                p.translate(it->pos());
+                it->paint(&p, nullptr, nullptr);
+                p.restore();
+            }
+            p.end();
+            for (int y = 0; y < image.height(); ++y) {
+                for (int x = 0; x < image.width(); ++x) {
+                    const QColor c = image.pixelColor(x, y);
+                    if (std::abs(c.red() - color.red()) + std::abs(c.green() - color.green()) + std::abs(c.blue() - color.blue()) < 12) return true;
+                }
+            }
+            return false;
+        };
+        Coordination c;
+        c.scene->clearSelection();
+        const auto& colors = ThemeManager::instance().current().diagram;
+        const Ref gsu{Kind::Transformer2W, 1}; // grounded wye at 138 kV, delta at 13.8 kV
+        const auto& x = c.doc().network().transformers_2w()[0];
+        const QColor high = colors.voltage_color(c.doc().network().bus_by_id(x.bus_primary).base_kv);
+        const QColor low = colors.voltage_color(c.doc().network().bus_by_id(x.bus_secondary).base_kv);
+        QVERIFY(low != high);
+        const study::StudyTerminal neutral{gsu, End::FirstNeutral};
+        DrawContext ctx;
+        ctx.network = &c.doc().network();
+        for (const auto& [id, lane] : diagram::choose_lanes(*ctx.network).transformers) ctx.lanes[{Kind::Transformer2W, id}] = lane;
+        const auto first = mark_place(ctx, {gsu, End::First}), second = mark_place(ctx, {gsu, End::Second}), ground = mark_place(ctx, neutral);
+        QVERIFY(first && second && ground);
+        for (const auto& [end, own, other] : {std::tuple{first, high, low}, {second, low, high}}) {
+            const QPointF at = end->at + end->out * 8.0; // clear of the bus
+            QVERIFY(near(*c.scene, at, 4.0, 4.0, own) && !near(*c.scene, at, 4.0, 4.0, other));
+        }
+
+        // The neutral is there without a relay, and hidden from far away. With a relay, it stays.
+        QVERIFY(near(*c.scene, ground->at, 3.0, 4.0, high));
+        QVERIFY(c.scene->item(gsu)->contains(ground->at));
+        const auto at_it = c.scene->end_near(gsu, ground->at);
+        QVERIFY(at_it && *at_it == neutral);
+        QVERIFY(!near(*c.scene, ground->at, 4.0, 0.5, high));
+        c.relays->add_relay(gsu, End::FirstNeutral);
+        c.scene->clearSelection();
+        QVERIFY(c.scene->mark(neutral));
+        QImage far(8, 8, QImage::Format_RGB32);
+        far.fill(Qt::white);
+        QPainter p(&far);
+        p.scale(0.5, 0.5);
+        p.translate(QPointF(8, 8) - ground->at);
+        c.scene->item(gsu)->paint(&p, nullptr, nullptr);
+        p.end();
+        bool drawn = false;
+        for (int i = 0; i < 64; ++i) drawn = drawn || far.pixelColor(i % 8, i / 8) != QColor(Qt::white);
+        QVERIFY(drawn);
+    }
+
     void relays_can_be_added_and_deleted() {
         Coordination c;
         const auto& groups = [&]() -> const std::vector<protection::RelayGroup>& { return c.doc().study().relay_groups; };
@@ -2782,6 +2846,20 @@ private slots:
         QCOMPARE(edit::breaker_closed(c.doc().network(), line, End::Second), std::optional(true));
         (void)menu_at(c.scene->mark(here)->pos(), "Delete RG5_");
         QCOMPARE(groups().size(), 4u);
+
+        // The neutral of a grounded winding is on the diagram, and has a menu before there is a relay.
+        DrawContext drawn;
+        drawn.network = &c.doc().network();
+        for (const auto& [id, lane] : diagram::choose_lanes(*drawn.network).transformers) drawn.lanes[{Kind::Transformer2W, id}] = lane;
+        const Ref gsu{Kind::Transformer2W, 1};
+        const auto neutral = mark_place(drawn, {gsu, End::FirstNeutral});
+        QVERIFY(neutral && view->items(view->mapFromScene(neutral->at)).contains(c.scene->item(gsu)));
+        in_group([&](RelayGroupDialog& d) { add(d, "Ground"); }, true);
+        texts = menu_at(neutral->at, "Add Relay Group to");
+        QCOMPARE(texts.filter("Add Relay Group to").size(), 1);
+        QVERIFY(texts.filter("Add Relay Group to").first().contains("neutral"));
+        QCOMPARE(groups().size(), 5u);
+        QVERIFY(groups().back().branch == gsu && groups().back().end == End::FirstNeutral);
     }
 
     void relays_of_a_group_are_switched_and_removed() {

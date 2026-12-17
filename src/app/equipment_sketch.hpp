@@ -3,9 +3,11 @@
 #include "theme.hpp"
 
 #include <vail/core/equipment_ref.hpp>
+#include <vail/core/network.hpp>
 
 #include <QWidget>
 
+#include <optional>
 #include <vector>
 
 namespace vail::app {
@@ -18,6 +20,7 @@ public:
         Real kv{0.0};
         QString note;             // such as how the winding is connected
         bool breaker_open{false}; // drawn for lines and transformers
+        std::optional<WindingConnection> winding; // of a transformer
     };
     struct Contents {
         Kind kind{Kind::Bus};

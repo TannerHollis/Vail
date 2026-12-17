@@ -472,6 +472,31 @@ Fault current 3888 A at -87.9 degrees
   LINE_2_3_CKT2 at bus 3     544   -87.6   1.000  away from the bus
 ```
 
+### Transformers {#transformer-symbol}
+
+Every winding has its own circle, in the color of its voltage, and so does the conductor from there to the bus. The circles are linked like
+a chain: at one crossing the first passes over the second, and at the other the second passes over the first.
+
+![A transformer near and from far away. Near, the gray circle has a triangle, and the blue circle has a Y and a line to ground. From far away, only the two circles are left.](images/15-transformer.png "The same transformer at 150% zoom and at 50%")
+
+The sign in each circle is the connection of the winding:
+
+| Sign | Connection |
+| --- | --- |
+| Y | Wye |
+| Triangle | Delta, leading or lagging |
+| Coil with a tap | Autotransformer |
+
+A line from the winding to ground is its neutral. A wye without one isn't grounded. The two windings of an autotransformer share one neutral,
+which starts where their circles cross. To put a relay group in a neutral, right-click the line, and choose **Add Relay Group to** the
+neutral.
+
+From far away, the signs are too small to read, so they fade out between 80% and 55% zoom, together with the neutrals. A neutral with a relay
+group stays.
+
+A three-winding transformer has no fixed order of circles. `three_windings()` in `one_line_items.cpp` tries four ways to turn the
+symbol and every order of the windings, and takes the one where each conductor reaches its own circle without touching another.
+
 ### Drag in a working copy {#dragging}
 
 Moving a bus must look smooth and must be one step in undo. A drag therefore doesn't touch the document until it ends:

@@ -52,6 +52,7 @@ struct DrawContext {
     FaultQuantity quantity{FaultQuantity::PhaseA};
     DiagramColors colors;
     Differences differences;
+    std::set<study::StudyTerminal> relays; // places with a relay group
     std::map<Ref, int> lanes; // separates parallel branches between the same two buses
 
     /// What the base model says about equipment, unless the case on screen says otherwise.
@@ -97,7 +98,10 @@ private:
     [[nodiscard]] bool live(bool in_service) const { return ctx_.live(ref_, in_service); }
     void paint_arrows(QPainter* p) const;
     void refresh_bus(const Bus& bus);
-    void refresh_branch(const std::string& name, int from, int to, bool in_service, bool transformer);
+    void refresh_branch(const std::string& name, int from, int to, bool in_service, const Transformer2W* transformer);
+    /// Draw the windings. `leads` go from each bus to its winding.
+    void set_windings(const std::vector<QPointF>& at, const std::vector<WindingConnection>& connections, const std::vector<int>& buses,
+                      const std::vector<std::vector<DiagramPoint>>& leads);
     void refresh_transformer3(const Transformer3W& x);
     void refresh_hanging();
     /// An arrow on a path, for a current that leaves the bus at its start.
@@ -114,6 +118,16 @@ private:
     QPainterPath strokes_;  // conductor and symbol outlines
     QPainterPath outlines_; // symbols filled with the page color, so conductors do not show through
     QPainterPath solids_;   // filled with the line color
+    /// Of a transformer, on the side of one bus and in the color of its voltage.
+    struct Winding {
+        QPainterPath lead;
+        QPainterPath symbol;
+        QPainterPath connection;
+        QPainterPath neutral; // to ground
+        bool relay_there{false}; // in the neutral
+        QColor color;
+    };
+    std::vector<Winding> windings_;
     std::optional<Difference> difference_;
     QPointF badge_; // where that is told
     std::vector<Arrow> arrows_;
@@ -137,12 +151,11 @@ public:
     void set_look(Look look, bool in_service, bool chosen);
     [[nodiscard]] Look look() const { return look_; }
 
-    [[nodiscard]] QRectF boundingRect() const override { return is_neutral(at_.end) ? QRectF(-30, -30, 60, 60) : QRectF(-19, -19, 38, 38); }
+    [[nodiscard]] QRectF boundingRect() const override { return {-19, -19, 38, 38}; }
     void paint(QPainter* p, const QStyleOptionGraphicsItem* option, QWidget* widget) override;
 
 private:
     study::StudyTerminal at_;
-    QPointF out_; // from the winding to ground, for a neutral
     const DrawContext& ctx_;
     QColor color_;
     Look look_{Look::Plain};

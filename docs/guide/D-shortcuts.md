@@ -111,6 +111,7 @@ The following actions work with the **Select** tool.
 | Double-click a relay mark | Opens the relay group, with its breaker and relays |
 | Right-click a relay mark | Opens a menu for the relay group and its breaker |
 | Right-click a branch next to a bus | Opens a menu that can add a relay group there |
+| Right-click the neutral of a transformer | Opens a menu that can add a relay group there |
 | Drag a bus | Moves it in steps of 10 units |
 | Drag the end of a selected bus bar | Changes the length of the bar |
 | Drag equipment on a bus | Slides it along the bar, or to the other side |

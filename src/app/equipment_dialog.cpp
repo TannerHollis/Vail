@@ -585,7 +585,9 @@ void EquipmentDialog::build_transformer2(Transformer2W& x) {
         c.note = quantity(nameplate, "MVA");
         c.ends = {end_at(x.bus_primary), end_at(x.bus_secondary)};
         c.ends[0].note = primary->currentText();
+        c.ends[0].winding = static_cast<WindingConnection>(primary->currentData().toInt());
         c.ends[1].note = secondary->currentText();
+        c.ends[1].winding = static_cast<WindingConnection>(secondary->currentData().toInt());
         c.ends[0].breaker_open = !primary_closed->isChecked();
         c.ends[1].breaker_open = !secondary_closed->isChecked();
     };
@@ -698,8 +700,11 @@ void EquipmentDialog::build_transformer3(Transformer3W& x) {
         c.ends[1].breaker_open = !secondary_closed->isChecked();
         c.ends[2].breaker_open = !tertiary_closed->isChecked();
         c.ends[0].note = primary->currentText();
+        c.ends[0].winding = static_cast<WindingConnection>(primary->currentData().toInt());
         c.ends[1].note = secondary->currentText();
+        c.ends[1].winding = static_cast<WindingConnection>(secondary->currentData().toInt());
         c.ends[2].note = tertiary->currentText();
+        c.ends[2].winding = static_cast<WindingConnection>(tertiary->currentData().toInt());
     };
 
     // Test reports give impedances between pairs of windings; the model stores the equivalent star.

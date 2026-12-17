@@ -296,6 +296,8 @@ void OneLineScene::rebuild() {
         ctx_.results = results_ ? &*results_ : nullptr;
         ctx_.fault = fault_ ? &*fault_ : nullptr;
         compute_lanes();
+        ctx_.relays.clear();
+        for (const auto& rg : doc_.study().relay_groups) ctx_.relays.insert({rg.branch, rg.end});
 
         const auto add = [this](Kind kind, const auto& equipment) {
             for (const auto& e : equipment) {

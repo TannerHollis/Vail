@@ -53,7 +53,7 @@ struct RelayGroup {
 To add a relay group, follow these steps:
 
 1. On the diagram, right-click a line or transformer next to a bus, and choose **Add Relay Group to** that end. If you right-click the
-   middle of the branch, the menu offers every end.
+   middle of the branch, the menu offers every end. For a neutral, right-click the line from the winding to ground.
 2. In the dialog, click **Add** for each relay, and then click **OK**.
 
 A square mark appears on the branch, and the **Relays** panel lists the group under **By breaker**. Double-click the mark to open the

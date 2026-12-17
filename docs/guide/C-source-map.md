@@ -277,13 +277,13 @@ The following files are in `src/app`. A row with two names has a header and a so
 | `main_window_cases.cpp` | 541 | The part of the main window for contingencies, cases, and power flow studies |
 | `main_window_pairs.cpp` | 581 | The part of the main window for coordination pairs and their searches |
 | `case_tools.hpp` | 37 | Small helpers for lists of cases |
-| `one_line_scene.hpp`, `.cpp` | 1,997 | The diagram: mouse, keys, dragging, placing, and the clipboard. Also the view with zoom and pan |
-| `one_line_items.hpp`, `.cpp` | 867 | Draws equipment, results, arrows, and relay marks |
+| `one_line_scene.hpp`, `.cpp` | 1,999 | The diagram: mouse, keys, dragging, placing, and the clipboard. Also the view with zoom and pan |
+| `one_line_items.hpp`, `.cpp` | 1,081 | Draws equipment, results, arrows, and relay marks |
 | `split_view.hpp`, `.cpp` | 248 | One or two views of the diagram, and the handles that open the second |
 | `coupling_editor.hpp`, `.cpp` | 504 | The table of mutual couplings in the dialog of a line |
-| `equipment_dialog.hpp`, `.cpp` | 1,120 | Properties dialogs of all equipment, system settings, and `NumberField` |
-| `equipment_sketch.hpp`, `.cpp` | 194 | The small drawing at the top of a properties dialog |
-| `symbols.hpp`, `.cpp` | 118 | The symbols of sources, loads, shunts, and grounding banks, for the diagram and the dialogs |
+| `equipment_dialog.hpp`, `.cpp` | 1,125 | Properties dialogs of all equipment, system settings, and `NumberField` |
+| `equipment_sketch.hpp`, `.cpp` | 229 | The small drawing at the top of a properties dialog |
+| `symbols.hpp`, `.cpp` | 212 | The symbols of transformers, sources, loads, shunts, and grounding banks, for the diagram and the dialogs |
 | `file_type.hpp`, `.cpp` | 50 | On Windows, opens `.vail` files with Vail |
 | `form_kit.hpp` | 120 | Common parts of the forms: headings, widths, and fields with a unit |
 | `panels.hpp`, `.cpp` | 975 | Equipment list, properties, fault panel, and fault levels |
@@ -387,7 +387,7 @@ The following tests are in C++, in the folder `tests`.
 | --- | ---: | --- |
 | `test_main.cpp` | 71 | Runs all groups of core tests, and counts failures |
 | `test_harness.hpp` | 52 | `VAIL_CHECK` and the other checks that the core tests use |
-| `test_app.cpp` | 4,063 | The window, with mouse and keyboard events |
+| `test_app.cpp` | 4,141 | The window, with mouse and keyboard events |
 | `test_gzip.cpp` | 195 | Compressed files, and what happens when they are damaged |
 | `test_model_file.cpp` | 272 | Newer versions, copies, and several programs that save one file at once |
 | `test_compare.cpp` | 360 | Identities, and random pairs of studies that are compared and made equal |
