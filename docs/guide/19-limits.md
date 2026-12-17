@@ -76,7 +76,7 @@ The numbers in this guide come from three kinds of checks:
 
 1. **Formulas by hand.** Each worked example calculates a value step by step, and a script compares it with Vail.
 2. **A second calculation.** Several scripts build the matrices again with `numpy`, from the data of the equipment, and never use the solver of Vail. Chapter 18 does this for a complete line fault.
-3. **Automatic tests.** Every change to the code runs against tests for the solvers, the relays, the files, and the window. They include the IEEE 14-bus test system. [Build, test, and extend](17-build-test-extend.md) describes them.
+3. **Automatic tests.** Every change to the code runs against tests for the solvers, the relays, the files, and the window. They include the power flow of the IEEE test systems with 14, 39, 118, and 300 buses. [Build, test, and extend](17-build-test-extend.md) describes them.
 
 The following things haven't been checked:
 

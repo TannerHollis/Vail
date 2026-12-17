@@ -4,34 +4,38 @@
 <path d="M335 46 L335 69" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
 <path d="M335 74 L331.74 66.7 L338.26 66.7 Z" fill="#5f6368"/>
 <rect x="40" y="58" width="590" height="372" rx="9" fill="none" stroke="#7627bb" stroke-width="1.1" stroke-dasharray="5 4"/>
-<text x="51" y="75.67" font-size="10.5" fill="#7627bb" text-anchor="start" font-weight="600">Tap loop, at most 10 rounds</text>
+<text x="51" y="75.67" font-size="10.5" fill="#7627bb" text-anchor="start" font-weight="600">Tap loop, at most 40 rounds</text>
 <rect x="220" y="76" width="230" height="40" rx="6" fill="#f3e8fd" stroke="#7627bb" stroke-width="1.3"/>
 <text x="335" y="100.38" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Build Y for the taps</text>
 <path d="M335 116 L335 137" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
 <path d="M335 142 L331.74 134.7 L338.26 134.7 Z" fill="#5f6368"/>
 <rect x="60" y="126" width="550" height="212" rx="9" fill="none" stroke="#1a73e8" stroke-width="1.1" stroke-dasharray="5 4"/>
-<text x="71" y="143.68" font-size="10.5" fill="#1a73e8" text-anchor="start" font-weight="600">At most 50 iterations</text>
+<text x="71" y="143.68" font-size="10.5" fill="#1a73e8" text-anchor="start" font-weight="600">50 iterations a round</text>
 <rect x="200" y="144" width="270" height="40" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
 <text x="335" y="168.38" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Power at each bus, from the voltages</text>
 <path d="M335 184 L335 195" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
 <path d="M335 200 L331.74 192.7 L338.26 192.7 Z" fill="#5f6368"/>
-<rect x="200" y="201" width="270" height="40" rx="6" fill="#fef3e0" stroke="#e37400" stroke-width="1.3"/>
-<text x="335" y="225.38" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">From iteration 2: check Mvar limits</text>
-<path d="M335 241 L335 252" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
-<path d="M335 257 L331.74 249.7 L338.26 249.7 Z" fill="#5f6368"/>
-<rect x="200" y="258" width="270" height="44" rx="6" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/>
-<text x="335" y="284.38" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Mismatch small enough?</text>
-<path d="M470 280 L485 280" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
-<path d="M490 280 L482.7 283.26 L482.7 276.74 Z" fill="#5f6368"/>
-<rect x="492" y="258" width="106" height="44" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
-<text x="545" y="277.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Solve, then</text>
-<text x="545" y="291.83" font-size="10.3" fill="#5f6368" text-anchor="middle">correct θ and V</text>
-<text x="481" y="271.68" font-size="10.5" fill="#5f6368" text-anchor="middle">no</text>
-<path d="M545 258 L545 164 L475 164" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="200" y="201" width="270" height="40" rx="6" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/>
+<text x="335" y="225.38" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Mismatch small enough?</text>
+<path d="M470 221 L485 221" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M490 221 L482.7 224.26 L482.7 217.74 Z" fill="#5f6368"/>
+<rect x="492" y="199" width="106" height="44" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+<text x="545" y="218.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Solve, then</text>
+<text x="545" y="232.83" font-size="10.3" fill="#5f6368" text-anchor="middle">correct θ and V</text>
+<text x="481" y="212.68" font-size="10.5" fill="#5f6368" text-anchor="middle">no</text>
+<path d="M545 199 L545 164 L475 164" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
 <path d="M470 164 L477.3 160.74 L477.3 167.26 Z" fill="#5f6368"/>
-<path d="M335 302 L335 349" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M335 241 L335 262" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M335 267 L331.74 259.7 L338.26 259.7 Z" fill="#5f6368"/>
+<text x="343" y="257.68" font-size="10.5" fill="#5f6368" text-anchor="start">yes</text>
+<rect x="200" y="268" width="270" height="44" rx="6" fill="#fef3e0" stroke="#e37400" stroke-width="1.3"/>
+<text x="335" y="294.38" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Every source within its limits?</text>
+<path d="M200 290 L130 290 L130 164 L195 164" fill="none" stroke="#e37400" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M200 164 L192.7 167.26 L192.7 160.74 Z" fill="#e37400"/>
+<text x="128" y="307.68" font-size="10.5" fill="#5f6368" text-anchor="middle">no: hold or release</text>
+<path d="M335 312 L335 349" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linejoin="round"/>
 <path d="M335 354 L331.74 346.7 L338.26 346.7 Z" fill="#5f6368"/>
-<text x="343" y="327.68" font-size="10.5" fill="#5f6368" text-anchor="start">yes</text>
+<text x="343" y="330.68" font-size="10.5" fill="#5f6368" text-anchor="start">yes</text>
 <rect x="200" y="355" width="270" height="44" rx="6" fill="#f3e8fd" stroke="#7627bb" stroke-width="1.3"/>
 <text x="335" y="381.38" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Every controlled voltage in its band?</text>
 <path d="M200 377 L50 377 L50 96 L215 96" fill="none" stroke="#7627bb" stroke-width="1.5" stroke-linejoin="round"/>

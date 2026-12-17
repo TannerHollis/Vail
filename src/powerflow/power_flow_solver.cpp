@@ -286,37 +286,48 @@ PowerFlowResult PowerFlowSolver::solve(
         std::vector<Real> q_clamped_gen(n, 0.0);
         for (std::size_t i = 0; i < n; ++i) q_clamped_gen[i] = specs[i].q_gen_pu;
 
-        // Which limit a bus is held at: 1 the upper, -1 the lower, 0 none. A bus may only come back to regulation a few times,
-        // so that two buses cannot keep each other switching.
+        // Which limit a bus is held at: 1 the upper, -1 the lower, 0 none.
         std::vector<int> at_limit(n, 0);
         std::vector<int> returns(n, 0);
-        const auto q_needed = [&](std::size_t i, const std::vector<Real>& q_calc) { return q_calc[i] + specs[i].q_load.at(v_mag[i]); };
-        const auto enforce_limits = [&](const std::vector<Real>& q_calc) {
-            bool changed = false;
-            for (std::size_t i = 0; i < n; ++i) {
-                if (eff_type[i] != BusType::PV) continue;
-                const Real q = q_needed(i, q_calc);
-                at_limit[i] = q > specs[i].q_max_pu + 1e-6 ? 1 : q < specs[i].q_min_pu - 1e-6 ? -1 : 0;
-                if (at_limit[i] == 0) continue;
-                eff_type[i] = BusType::PQ;
-                q_clamped_gen[i] = at_limit[i] > 0 ? specs[i].q_max_pu : specs[i].q_min_pu;
-                changed = true;
-            }
-            return changed;
+        constexpr int kMostReturns = 20;
+        bool one_at_a_time = false;
+        enum class Limits { Settled, Changed, Unsettled };
+        const auto hold = [&](std::size_t i, int limit) {
+            at_limit[i] = limit;
+            eff_type[i] = BusType::PQ;
+            q_clamped_gen[i] = limit > 0 ? specs[i].q_max_pu : specs[i].q_min_pu;
         };
-        // A source at its upper limit with the voltage above the set point has more than it needs. The same the other way around.
-        const auto release_limits = [&] {
-            bool changed = false;
+        const auto let_go = [&](std::size_t i) {
+            at_limit[i] = 0;
+            eff_type[i] = BusType::PV;
+            v_mag[i] = specs[i].v_set_pu;
+            ++returns[i];
+        };
+        // With a solution: sources beyond a limit are held there. A source at its upper limit with the voltage above the set point has
+        // more than it needs, so it regulates again, and the same the other way around. Sources near each other share the work: if all
+        // of them change at once, they can overshoot and come back forever. So after the first return, only the worst one changes.
+        const auto check_limits = [&](const std::vector<Real>& q_calc) {
+            std::vector<std::pair<Real, std::size_t>> beyond, spare;
             for (std::size_t i = 0; i < n; ++i) {
-                if (at_limit[i] == 0 || returns[i] >= 4) continue;
-                if ((v_mag[i] - specs[i].v_set_pu) * at_limit[i] <= 1e-6) continue;
-                eff_type[i] = BusType::PV;
-                v_mag[i] = specs[i].v_set_pu;
-                at_limit[i] = 0;
-                ++returns[i];
-                changed = true;
+                if (eff_type[i] == BusType::PV) {
+                    const Real q = q_calc[i] + specs[i].q_load.at(v_mag[i]);
+                    const Real over = std::max(q - specs[i].q_max_pu, specs[i].q_min_pu - q);
+                    if (over > 1e-6) beyond.emplace_back(q > specs[i].q_max_pu ? over : -over, i);
+                } else if (at_limit[i] != 0) {
+                    const Real extra = (v_mag[i] - specs[i].v_set_pu) * at_limit[i];
+                    if (extra > 1e-6) spare.emplace_back(extra, i);
+                }
             }
-            return changed;
+            const auto smaller = [](const auto& a, const auto& b) { return std::abs(a.first) < std::abs(b.first); };
+            if (one_at_a_time && beyond.size() > 1) beyond = {*std::max_element(beyond.begin(), beyond.end(), smaller)};
+            for (const auto& [over, i] : beyond) hold(i, over > 0.0 ? 1 : -1);
+            if (!beyond.empty()) return Limits::Changed;
+            if (spare.empty()) return Limits::Settled;
+            one_at_a_time = true;
+            const std::size_t most = std::max_element(spare.begin(), spare.end(), smaller)->second;
+            if (returns[most] >= kMostReturns) return Limits::Unsettled;
+            let_go(most);
+            return Limits::Changed;
         };
         std::map<int, int> tap_direction; // by transformer: the way it has moved so far
 
@@ -328,9 +339,6 @@ PowerFlowResult PowerFlowSolver::solve(
             for (int iter = 1; iter <= options.max_iterations; ++iter) {
                 result.iterations += 1;
                 compute_power_injections(ybus, v_mag, v_ang_rad, p_calc, q_calc);
-
-                // The first voltages are only a guess, and say little about the limits.
-                if (options.enforce_q_limits && iter >= 2) enforce_limits(q_calc);
 
                 // Identify active non-slack angle equations and PQ voltage equations
                 std::vector<std::size_t> p_buses;
@@ -376,9 +384,15 @@ PowerFlowResult PowerFlowSolver::solve(
                 result.max_p_mismatch_mw = max_dp * s_base;
                 result.max_q_mismatch_mvar = max_dq * s_base;
 
+                // Only a solution says which sources are at a limit. Voltages on the way to it can ask for far too many Mvar, and sources
+                // that are held at a limit because of them can leave the network without a solution.
                 if (std::max(max_dp, max_dq) <= options.tolerance_pu) {
-                    if (options.enforce_q_limits && (enforce_limits(q_calc) || release_limits())) continue;
-                    result.converged = true;
+                    const Limits limits = options.enforce_q_limits ? check_limits(q_calc) : Limits::Settled;
+                    if (limits == Limits::Changed) {
+                        iter = 0; // another network to solve. It ends, because the number of returns is limited
+                        continue;
+                    }
+                    result.converged = limits == Limits::Settled;
                     break;
                 }
 

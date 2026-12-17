@@ -4,6 +4,7 @@ What is known to be missing or wrong, and not fixed yet. The [guide](guide/19-li
 
 ## Solvers and relays
 
+- The fast decoupled power flow doesn't solve the IEEE networks with 39, 118, and 300 buses at the default settings. Newton-Raphson does.
 - The breaker of a line opens all three poles. One open pole can be studied as an open conductor, but not in the power flow.
 - An open conductor and a ground fault at the same place can't be solved together.
 - With a start from the power flow, an outage that splits the network has no solution, because only one part has a swing bus.

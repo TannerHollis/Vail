@@ -165,7 +165,7 @@ changed, not that it was right. The following table shows the kinds of compariso
 |---|---|
 | Published results | The voltages and angles of the IEEE 14-bus power flow, within 0.002 pu and 0.03° |
 | A calculation by hand | Two coupled parallel lines with $Z_0 = j0.45$, and a ground fault of $3/0.85$ pu |
-| Physical laws | The currents into every bus add up to zero, for every fault type |
+| Physical laws | The currents into every bus add up to zero, for every fault type. The same for the power in the IEEE networks with 39, 118, and 300 buses |
 | A different model of the same thing | A grounding bank, and a transformer with an unloaded delta |
 | The same thing on another way | Graphics processor and main processor, or two power flow methods |
 | A round trip | A study that is saved and opened again is the same |

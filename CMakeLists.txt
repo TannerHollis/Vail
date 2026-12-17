@@ -221,6 +221,7 @@ if(VAIL_BUILD_TESTS)
     add_executable(vail_tests
         tests/test_main.cpp
         tests/test_powerflow.cpp
+        tests/test_ieee_cases.cpp
         tests/test_shortcircuit.cpp
         tests/test_gpu_compute.cpp
         tests/test_protection.cpp

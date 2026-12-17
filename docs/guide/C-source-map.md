@@ -105,7 +105,7 @@ The following files are in `src/powerflow`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `power_flow_solver.cpp` | 699 | The iterations of the power flow, limits, and branch flows |
+| `power_flow_solver.cpp` | 713 | The iterations of the power flow, limits, and branch flows |
 
 ### shortcircuit: faults
 
@@ -403,6 +403,8 @@ The following tests are in C++, in the folder `tests`.
 | `test_open_conductors.cpp` | 322 | Open conductors, breakers of transformers, inverters at low voltage, and pilot roles |
 | `test_pairs.cpp` | 910 | Pairs, verdicts, searches, coverage, and renaming |
 | `test_powerflow.cpp` | 191 | Power flow |
+| `test_ieee_cases.cpp` | 149 | Power flow of larger networks, checked without the solver |
+| `ieee_cases.hpp` | 461 | Data of the IEEE systems with 39, 118, and 300 buses |
 | `test_protection.cpp` | 362 | Relay operation, stepped events, breaker duty, and the C interface |
 | `test_sparse.cpp` | 158 | The sparse solver against elimination on full matrices |
 | `test_exchange.cpp` | 466 | PSS/E data, equipment text, COMTRADE, and fault sweeps with inverters |

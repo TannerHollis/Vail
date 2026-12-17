@@ -156,7 +156,7 @@ Vail gives the same voltage after each iteration. The [script at the end of this
 The following figure shows the whole calculation for the two methods that iterate. The inner loop searches for the voltages. The outer
 loop moves taps.
 
-![A flow chart. Start voltages lead to the tap loop, which builds Y. Inside, iterations compute powers, check Mvar limits, test the mismatch, and solve. After convergence, controlled voltages are tested.](figures/08-loops.svg "Two loops: iterations inside, tap changes outside")
+![A flow chart. Start voltages lead to the tap loop, which builds Y. Inside, iterations compute powers, test the mismatch, and solve. When the mismatch is small enough, the Mvar limits are checked, and then the controlled voltages.](figures/08-loops.svg "Two loops: iterations inside, tap changes outside")
 
 The following excerpt tests the mismatch. The iteration that finds it small enough still counts. So a result with four iterations has
 solved equation (8.4) three times.
@@ -166,10 +166,17 @@ result.max_p_mismatch_mw = max_dp * s_base;
 result.max_q_mismatch_mvar = max_dq * s_base;
 
 if (std::max(max_dp, max_dq) <= options.tolerance_pu) {
-    result.converged = true;
+    const Limits limits = options.enforce_q_limits ? check_limits(q_calc) : Limits::Settled;
+    if (limits == Limits::Changed) {
+        iter = 0; // another network to solve. It ends, because the number of returns is limited
+        continue;
+    }
+    result.converged = limits == Limits::Settled;
     break;
 }
 ```
+
+The section [Mvar limits of sources](#limits) explains the check in the middle.
 
 Far from the solution, a tangent can point to a useless place. So Vail limits each correction:
 
@@ -208,7 +215,7 @@ The following table explains them, with the matching argument of `study.power_fl
 | **Load** | `load_scale` | Multiplies the MW and Mvar of all loads. Default: `1` |
 | **Generation** | `generation_scale` | Multiplies the MW of all sources. Default: `1` |
 | **Method** | `method` | See [Three methods](#methods). Default: `"newton"` |
-| **Most iterations** | `max_iterations` | The limit for each round of the tap loop. Default: `50` |
+| **Most iterations** | `max_iterations` | The limit for each round, which ends when a tap moves or a source reaches or leaves a limit. Default: `50` |
 | **Tolerance** | `tolerance_pu` | The largest mismatch allowed. Default: `1e-6` |
 | **Keep generators within their Mvar limits** | `q_limits` | See [Mvar limits of sources](#limits). Default: `True` |
 | **Let transformers change taps** | `tap_changers` | See [Transformers that change their tap](#taps). Default: `True` |
@@ -246,7 +253,8 @@ figure compares the two methods on the sample network, from a flat start.
 ![Mismatch on a logarithmic scale against the iteration. Newton-Raphson falls below the tolerance at iteration 4, and fast decoupled at iteration 6.](figures/08-convergence.svg "Newton's curve bends down, because each step is more precise than the last")
 
 > **Limitation:** Vail builds and factors both matrices again in each iteration, although they change only when a bus changes its type or a
-> tap moves. So the method doesn't save the time that its name suggests. Use it as a second opinion.
+> tap moves. So the method doesn't save the time that its name suggests. It also fails on the IEEE networks with 39, 118, and 300 buses at
+> the default settings, while Newton-Raphson solves them. Use it as a second opinion on small networks.
 
 ### DC power flow {#dc}
 
@@ -295,33 +303,34 @@ bus 3 delivers $25 \cdot 0.98115 = 24.53$ Mvar.
 ## Mvar limits of sources {#limits}
 
 A generator can hold its voltage only while it has reactive power to give. With **Keep generators within their Mvar limits**, Vail tests
-each regulated bus from the third iteration on, and once more when the mismatch is small enough. It compares the Mvar that the source would need with the sum of the limits at the bus:
+each regulated bus when the mismatch is small enough. It waits for that, because the voltages on the way to a solution can ask for far too
+many Mvar. Vail compares what the source would need with the sum of the limits at the bus:
 
 ```cpp src/powerflow/power_flow_solver.cpp
-const Real q = q_needed(i, q_calc);
-at_limit[i] = q > specs[i].q_max_pu + 1e-6 ? 1 : q < specs[i].q_min_pu - 1e-6 ? -1 : 0;
-if (at_limit[i] == 0) continue;
-eff_type[i] = BusType::PQ;
-q_clamped_gen[i] = at_limit[i] > 0 ? specs[i].q_max_pu : specs[i].q_min_pu;
-changed = true;
+const Real q = q_calc[i] + specs[i].q_load.at(v_mag[i]);
+const Real over = std::max(q - specs[i].q_max_pu, specs[i].q_min_pu - q);
+if (over > 1e-6) beyond.emplace_back(q > specs[i].q_max_pu ? over : -over, i);
 ```
 
 Beyond a limit, the bus becomes a load bus. Its source delivers the Mvar of the limit, and the voltage becomes an unknown. The Jacobian
-grows by one row and one column.
+grows by one row and one column, and the iterations start to count again.
 
 In the sample network, the inverter at bus 6 holds 1.0 per unit with 18.66 Mvar. If you reduce its highest Mvar to 10, it delivers
 10.00 Mvar, and the voltage at bus 6 drops to 0.99224 per unit.
 
 A bus can also come back. Suppose that its source is held at the upper limit, and the voltage ends up *above* the set point. Then the source
 has more than it needs, and Vail makes the bus a regulated one again. At the lower limit, the same holds for a voltage below the set point.
-A bus may return four times at most, so that two sources can't keep each other switching.
+
+Sources near each other share the work. If all of them change at once, they can overshoot, return, and overshoot again without end. So after
+the first return, only the source that is farthest off changes in each round. If the limits still don't settle, then Vail reports that the
+case has no solution. A result that converged has every source within its limits, or at the one that explains its voltage.
 
 The swing bus is different. It has to keep its voltage, because it is the reference for all others. If its sources give more or less Mvar than
 their limits allow, then Vail doesn't change the solution, and warns you. The warning is in the list below the diagram, in the results of a
 power flow study, and in `flow.warnings` in a script. To fix it, add Mvar support or lower the set point.
 
 > **Try it:** Solve the sample network with a load of 10%. The inverter at bus 6 holds 1.0 per unit with −18.4 Mvar, which is well within its
-> limits. During the first iterations, it can touch its lowest value of −35 Mvar. The return to regulation is what makes the result right.
+> limits. Then set its lowest Mvar to −10. It holds that value, and the voltage at bus 6 rises above 1.0 per unit.
 
 ## Transformers: taps and phase shifts {#transformers}
 
@@ -576,6 +585,15 @@ Phase shift of 2 degrees on one of two transformers: about 34.9 MW around the lo
 The tests of the program go further. They solve a standard 14-bus network and compare every voltage with the published solution.
 The magnitudes agree within 0.002 per unit, and the angles within 0.03°.
 
+They also solve the IEEE networks with 39, 118, and 300 buses, with and without Mvar limits, and from both starts. The test doesn't use the
+solver to judge the result. It puts the voltages into the equations of every branch, written a second time, and requires the following:
+
+- At every bus, the power into the network matches the loads and sources within 0.00001 MW and Mvar.
+- Every source holds its voltage within its limits, or is at the limit that explains why it doesn't.
+- Both starts lead to the same voltages.
+
+For the 39-bus network, MATPOWER has published a precise solution. Without limits, Vail agrees with it within 0.0000001 per unit.
+
 ## Where to find it in the code
 
 The following table lists the files of this chapter. Headers (`.hpp`) are in `include/vail/`, and sources (`.cpp`) are in `src/`. Tests are in
@@ -591,6 +609,7 @@ The following table lists the files of this chapter. Headers (`.hpp`) are in `in
 | `edit/study_edit.cpp` | The checks, with the search for buses that aren't connected |
 | `study/results.cpp` | Numbers for power flow studies, with the loading at the larger end |
 | `tests/test_powerflow.cpp` | The 14-bus network, a comparison of methods, and loads |
+| `tests/test_ieee_cases.cpp` | The networks with 39, 118, and 300 buses, with their own equations |
 
 ## What to remember
 

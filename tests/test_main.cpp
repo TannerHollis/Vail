@@ -12,6 +12,7 @@ int main(int argc, char** argv) {
         const std::string program = std::filesystem::absolute(argv[0]).string();
         std::cout << "Running Power Flow unit tests...\n";
         vail::tests::run_powerflow_tests();
+        vail::tests::run_ieee_case_tests();
 
         std::cout << "Running Short-Circuit & Mutual Coupling unit tests...\n";
         vail::tests::run_shortcircuit_tests();

@@ -62,3 +62,6 @@ The manuals of PSS/E are sold with the program. Vail's reader follows open-sourc
 
 The IEEE 14-bus system in **File > Open Sample** is a public test case that the literature uses widely, so you can compare its power flow with published values. The 6-bus system was made for Vail. Its data are realistic, and they
 don't describe a real place.
+
+The tests of the power flow also use the IEEE systems with 39, 118, and 300 buses. The data are those of
+[MATPOWER](https://matpower.org), taken from the [DCOPF](https://github.com/abodh/DCOPF) repository. They have no data for faults.

@@ -123,7 +123,7 @@ void test_saving_over_others() {
     VAIL_CHECK(!changed_since(path, mine.state));
     // Someone edits a number in a text editor: the stamp is still there.
     std::string edited = mine.text;
-    edited.replace(edited.find("160"), 3, "161");
+    edited.replace(edited.find(": 160"), 5, ": 161"); // with the colon, because the random letters of the stamp can have a 160 too
     overwrite(path, edited);
     VAIL_CHECK(changed_since(path, mine.state));
     // Even with the same time and size, a thorough look finds it.

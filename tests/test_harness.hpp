@@ -28,6 +28,7 @@
 
 namespace vail::tests {
 void run_powerflow_tests();
+void run_ieee_case_tests();
 void run_shortcircuit_tests();
 void run_gpu_compute_tests();
 void run_protection_and_io_tests();
