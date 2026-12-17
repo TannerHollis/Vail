@@ -49,6 +49,7 @@ int duplicate_contingency(Cases& cases, int id) {
     if (!from) return 0;
     Contingency copy = *from;
     copy.id = next_id(cases.contingencies);
+    copy.uid = new_identity();
     copy.name = free_contingency_name(cases, copy.study_id, copy.name + " copy");
     const int added = copy.id;
     cases.contingencies.push_back(std::move(copy));
@@ -60,6 +61,7 @@ int duplicate_study(Cases& cases, int id) {
     if (!from) return 0;
     CaseStudy copy = *from;
     copy.id = next_id(cases.studies);
+    copy.uid = new_identity();
     copy.name = free_study_name(cases, copy.name + " copy");
     const int added = copy.id;
     cases.studies.push_back(std::move(copy));
@@ -68,6 +70,7 @@ int duplicate_study(Cases& cases, int id) {
         if (cases.contingencies[i].study_id != id) continue;
         Contingency c = cases.contingencies[i];
         c.id = next_id(cases.contingencies);
+        c.uid = new_identity();
         c.study_id = added;
         cases.contingencies.push_back(std::move(c));
     }
@@ -85,6 +88,7 @@ int add_outages(edit::Study& study, int from_contingency, const std::vector<Ref>
         if (!can_be_out(ref.kind) || !in_service(net, ref)) continue;
         Contingency c = from;
         c.id = next_id(cases.contingencies);
+        c.uid = new_identity();
         c.name = free_contingency_name(cases, c.study_id, name_of(net, ref) + " out");
         c.notes.clear();
         c.accepted.reset();

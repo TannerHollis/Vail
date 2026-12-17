@@ -35,15 +35,15 @@ The following table counts all lines, with comments and blank lines. Icons and o
 
 | Folder | What it is | Files | Lines |
 | --- | --- | ---: | ---: |
-| `include/vail` | Declarations of the core library | 30 | 3,986 |
-| `src` without `src/app`, `src/python`, `src/c_api`, `src/cli` | The core library | 28 | 11,693 |
-| `src/app` | The desktop application | 64 | 19,942 |
-| `src/python` | The compiled Python module | 1 | 2,081 |
+| `include/vail` | Declarations of the core library | 33 | 4,149 |
+| `src` without `src/app`, `src/python`, `src/c_api`, `src/cli` | The core library | 34 | 12,988 |
+| `src/app` | The desktop application | 66 | 20,598 |
+| `src/python` | The compiled Python module | 1 | 2,136 |
 | `src/c_api`, `src/cli` | C interface and command-line program | 2 | 777 |
-| `python/vail` | The Python package | 13 | 8,292 |
+| `python/vail` | The Python package | 14 | 8,396 |
 | `python/pyvail`, `python/tools` | Older package, and a tool | 3 | 1,391 |
-| `tests`, `python/tests`, `python/test_pyvail.py` | Tests | 19 | 9,344 |
-| **All** | | | **57,506** |
+| `tests`, `python/tests`, `python/test_pyvail.py` | Tests | 21 | 9,998 |
+| **All** | | | **60,433** |
 
 ## Core library {#core}
 
@@ -60,7 +60,8 @@ The following headers are in `include/vail/core`.
 | --- | ---: | --- |
 | `benchmarks.hpp` | 311 | The sample networks: the 6-bus system with its relays, and IEEE 14-bus |
 | `equipment_ref.hpp` | 27 | `Kind` and `Ref`: how the code names one piece of equipment, by kind and number |
-| `network.hpp` | 516 | Every equipment type with its data, and `NetworkModel`, which holds them |
+| `identity.hpp` | 22 | `Identity`: what tells an item apart from every other one in any version of a study |
+| `network.hpp` | 528 | Every equipment type with its data, and `NetworkModel`, which holds them |
 | `parallel.hpp` | 35 | `in_parallel`: shares work over the processor cores |
 | `schematic_layout.hpp` | 192 | Places the buses of a network that was never drawn |
 | `types.hpp` | 195 | `Real`, `Complex`, and the change between phase and sequence values |
@@ -132,7 +133,7 @@ The following headers are in `include/vail/protection`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `relay_models.hpp` | 380 | Overcurrent elements, distance zones, pilot schemes, relays, and relay groups |
+| `relay_models.hpp` | 385 | Overcurrent elements, distance zones, pilot schemes, relays, and relay groups |
 | `stepped_event.hpp` | 69 | `ProtectionEngine`: which elements operate for a fault, and events in steps |
 | `coordination.hpp` | 64 | What the charts draw: curve points, zone outlines, and operating times |
 | `damage.hpp` | 47 | Damage curves of transformers and conductors |
@@ -155,7 +156,7 @@ The following headers are in `include/vail/study`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `cases.hpp` | 216 | Saved conditions, cases, studies, contingencies, and accepted results |
+| `cases.hpp` | 218 | Saved conditions, cases, studies, contingencies, and accepted results |
 | `run.hpp` | 69 | Solves one case under its conditions |
 | `results.hpp` | 69 | Solves all studies, compares with accepted results, and duplicates or removes studies |
 | `pairs.hpp` | 171 | Pairs in a study, and the search for their worst outages |
@@ -167,7 +168,7 @@ The following files are in `src/study`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `building.cpp` | 108 | Adds, duplicates, names, and removes studies and contingencies |
+| `building.cpp` | 112 | Adds, duplicates, names, and removes studies and contingencies |
 | `coverage.cpp` | 443 | Reach of one relay, coverage verdicts, and the maximum load check |
 | `pairs.cpp` | 977 | Pairs of a study, the search for their worst cases, and the results kept with the study |
 | `results.cpp` | 189 | Solves studies, finds differences, and accepts results |
@@ -185,6 +186,7 @@ The following headers are in `include/vail/edit`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
+| `records.hpp` | 39 | Visits every record and every reference in a study, gives out identities, and changes numbers |
 | `diagram.hpp` | 51 | Geometry of the diagram: routes, lanes, and free places |
 | `relay_edit.hpp` | 74 | Adds, renames, removes, and checks relays and their elements |
 | `study_edit.hpp` | 57 | Deletes, renumbers, pastes, and checks equipment in a whole study |
@@ -193,9 +195,30 @@ The following files are in `src/edit`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
+| `records.cpp` | 272 | The lists of records and references, and what happens to identities and numbers |
 | `diagram.cpp` | 346 | Routes, the choice of lanes, and `place_missing` |
 | `relay_edit.cpp` | 406 | Relay edits, and checks of a relay's settings |
-| `study_edit.cpp` | 455 | Study edits, change of base power, and the model check |
+| `study_edit.cpp` | 461 | Study edits, change of base power, and the model check |
+
+### project: versions of a model
+
+These files compare two versions of a study.
+
+The following headers are in `include/vail/project`.
+
+| File | Lines | What it holds |
+| --- | ---: | --- |
+| `compare.hpp` | 76 | What differs between two versions of a study, and how to apply it |
+
+The following files are in `src/project`.
+
+| File | Lines | What it holds |
+| --- | ---: | --- |
+| `compare.cpp` | 530 | Matches items by identity, lists what differs, and applies such a list |
+| `words.cpp` | 215 | Writes values as the dialogs show them |
+| `words.hpp` | 20 | Its functions |
+| `field_names.cpp` | 175 | The label and unit of every field |
+| `field_names.hpp` | 38 | The type of that list |
 
 ### io: files
 
@@ -206,7 +229,7 @@ The following headers are in `include/vail/io`.
 | File | Lines | What it holds |
 | --- | ---: | --- |
 | `json.hpp` | 31 | A small JSON reader and writer that keeps every digit |
-| `model_io.hpp` | 108 | Study files, equipment text, PSS/E data, and COMTRADE |
+| `model_io.hpp` | 115 | Study files, equipment text, PSS/E data, and COMTRADE |
 
 The following files are in `src/io`.
 
@@ -214,9 +237,9 @@ The following files are in `src/io`.
 | --- | ---: | --- |
 | `json.cpp` | 238 | The JSON reader and writer |
 | `study_fields.hpp` | 306 | The list of fields of every type, written once for the study file and for Python |
-| `study_json.cpp` | 489 | Reads and writes study files, with checks of numbers and references |
-| `model_io.cpp` | 311 | Equipment text and COMTRADE |
-| `psse.cpp` | 848 | PSS/E raw and sequence data |
+| `study_json.cpp` | 509 | Reads and writes study files, with checks of numbers and references |
+| `model_io.cpp` | 313 | Equipment text and COMTRADE |
+| `psse.cpp` | 861 | PSS/E raw and sequence data |
 | `records.hpp` | 88 | Lines of text with fields in them |
 
 ## Desktop application {#app}
@@ -226,14 +249,15 @@ The following files are in `src/app`. A row with two names has a header and a so
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
+| `compare_panel.hpp`, `.cpp` | 385 | The **Changes** panel, and what it marks on the diagram |
 | `main.cpp` | 30 | Start of the program |
-| `document.hpp`, `.cpp` | 139 | The open study, undo, opening, and saving |
-| `main_window.hpp`, `.cpp` | 1,557 | Main window: panels, menus, files, faults, and requests from scripts |
-| `main_window_cases.cpp` | 540 | The part of the main window for contingencies, cases, and power flow studies |
+| `document.hpp`, `.cpp` | 148 | The open study, undo, opening, and saving |
+| `main_window.hpp`, `.cpp` | 1,648 | Main window: panels, menus, files, faults, and requests from scripts |
+| `main_window_cases.cpp` | 541 | The part of the main window for contingencies, cases, and power flow studies |
 | `main_window_pairs.cpp` | 581 | The part of the main window for coordination pairs and their searches |
 | `case_tools.hpp` | 37 | Small helpers for lists of cases |
-| `one_line_scene.hpp`, `.cpp` | 1,679 | The diagram: mouse, keys, dragging, placing, and the clipboard. Also the view with zoom and pan |
-| `one_line_items.hpp`, `.cpp` | 784 | Draws equipment, results, arrows, and relay marks |
+| `one_line_scene.hpp`, `.cpp` | 1,752 | The diagram: mouse, keys, dragging, placing, and the clipboard. Also the view with zoom and pan |
+| `one_line_items.hpp`, `.cpp` | 866 | Draws equipment, results, arrows, and relay marks |
 | `split_view.hpp`, `.cpp` | 248 | One or two views of the diagram, and the handles that open the second |
 | `equipment_dialog.hpp`, `.cpp` | 1,093 | Properties dialogs of all equipment, system settings, and `NumberField` |
 | `equipment_sketch.hpp`, `.cpp` | 194 | The small drawing at the top of a properties dialog |
@@ -259,8 +283,8 @@ The following files are in `src/app`. A row with two names has a header and a so
 | `script_assist.hpp`, `.cpp` | 751 | Completion, hints, and checks in the editor, and the process that answers them |
 | `script_host.hpp`, `.cpp` | 326 | Finds Python, runs scripts in a process, and passes on their requests |
 | `message_pipe.hpp` | 32 | The format of messages to and from Python |
-| `results_panel.hpp`, `.cpp` | 538 | Plots and tables from scripts |
-| `theme.hpp`, `.cpp` | 396 | Themes, all colors, the style sheet, and icons |
+| `results_panel.hpp`, `.cpp` | 549 | Plots and tables from scripts |
+| `theme.hpp`, `.cpp` | 400 | Themes, all colors, the style sheet, and icons |
 | `title_bar.hpp`, `.cpp` | 530 | The title bar of a window, with its menus and buttons |
 | `vail.rc` | 1 | Gives the program file its icon |
 | `resources/` |  | 49 icons as SVG files, the program icon, and `vail.qrc`, which lists what goes into the program |
@@ -271,21 +295,22 @@ The compiled module is one file in `src/python`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `core_module.cpp` | 2,081 | The compiled module `vail._core`: the calculations and edits that the Python package calls |
+| `core_module.cpp` | 2,136 | The compiled module `vail._core`: the calculations and edits that the Python package calls |
 
 The package `vail` in `python/vail` is what scripts import. Names with an underscore are internal: scripts reach them through `vail`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `__init__.py` | 74 | The names that `import vail` gives you |
+| `__init__.py` | 75 | The names that `import vail` gives you |
 | `_study.py` | 436 | `Study`: opening, saving, editing, and running power flows and faults |
-| `_base.py` | 1,090 | What every kind of equipment, and every list of equipment, can do |
+| `_base.py` | 1,096 | What every kind of equipment, and every list of equipment, can do |
 | `equipment.py` | 3,548 | One class for each kind of equipment. A tool writes this file |
 | `_pairs.py` | 591 | Coordination pairs and their cases |
 | `results.py` | 877 | Results of power flows, faults, and studies |
 | `table.py` | 96 | `Table`: results that print, sort, and save |
 | `_xlsx.py` | 99 | Writes Excel files |
 | `_plots.py` | 401 | Ready-made plots, with matplotlib |
+| `_compare.py` | 97 | What differs between two studies |
 | `_live.py` | 252 | The study and the diagram in the window, for scripts that run there |
 | `_host.py` | 329 | Runs your script for the window, and exchanges messages with it |
 | `_assist.py` | 452 | Answers the questions of the editor, with the library Jedi |
@@ -334,29 +359,31 @@ The following tests are in C++, in the folder `tests`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `test_main.cpp` | 48 | Runs all groups of core tests, and counts failures |
-| `test_harness.hpp` | 44 | `VAIL_CHECK` and the other checks that the core tests use |
-| `test_app.cpp` | 3,063 | The window, with mouse and keyboard events |
-| `test_cases.cpp` | 140 | Cases: file, editing, and solving |
+| `test_main.cpp` | 50 | Runs all groups of core tests, and counts failures |
+| `test_harness.hpp` | 45 | `VAIL_CHECK` and the other checks that the core tests use |
+| `test_app.cpp` | 3,155 | The window, with mouse and keyboard events |
+| `test_compare.cpp` | 355 | Identities, and random pairs of studies that are compared and made equal |
+| `test_cases.cpp` | 142 | Cases: file, editing, and solving |
 | `test_coordination.cpp` | 516 | Curves, zones, load blocking, enabling conditions, and damage curves |
 | `test_edit.cpp` | 195 | Edits of a whole study, and the diagram geometry |
 | `test_gpu_compute.cpp` | 64 | Batched faults against the ordinary solver |
 | `test_open_conductors.cpp` | 322 | Open conductors, breakers of transformers, inverters at low voltage, and pilot roles |
-| `test_pairs.cpp` | 907 | Pairs, verdicts, searches, coverage, and renaming |
+| `test_pairs.cpp` | 910 | Pairs, verdicts, searches, coverage, and renaming |
 | `test_powerflow.cpp` | 191 | Power flow |
 | `test_protection.cpp` | 362 | Relay operation, stepped events, breaker duty, and the C interface |
 | `test_sparse.cpp` | 158 | The sparse solver against elimination on full matrices |
 | `test_exchange.cpp` | 466 | PSS/E data, equipment text, COMTRADE, and fault sweeps with inverters |
 | `test_shortcircuit.cpp` | 256 | Faults, checked with the laws of circuits |
-| `test_studies.cpp` | 284 | Studies: conditions, file, results, building, and trip times |
-| `test_study_file.cpp` | 149 | Study files keep every value |
+| `test_studies.cpp` | 286 | Studies: conditions, file, results, building, and trip times |
+| `test_study_file.cpp` | 152 | Study files keep every value |
 | `test_transformers.cpp` | 341 | Winding connections, neutrals, grounding banks, and three windings |
 
 The following tests are in Python. The first is in `python/tests`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `test_vail.py` | 1,714 | Tests of the package `vail` |
+| `test_vail.py` | 1,779 | Tests of the package `vail` |
+| `data/version_5.json` | 129 | A study that an earlier version saved |
 
 The second is in `python`.
 

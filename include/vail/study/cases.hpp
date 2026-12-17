@@ -34,6 +34,7 @@ struct Case {
     std::vector<Ref> outages;      // anything but buses
     std::vector<Ref> restored;     // put in service, although out of service in the model
     std::vector<Setting> settings; // not scaled
+    Identity uid;
     bool operator==(const Case&) const = default;
 };
 
@@ -94,6 +95,7 @@ struct CaseStudy : FlowSetup { // the setup is for power flow studies
     StudyType type{StudyType::Coordination};
     std::vector<StudyTerminal> terminals; // for coordination studies
     std::string notes;
+    Identity uid;
     bool operator==(const CaseStudy&) const = default;
 };
 

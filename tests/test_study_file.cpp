@@ -1,6 +1,7 @@
 #include "test_harness.hpp"
 
 #include <vail/core/benchmarks.hpp>
+#include <vail/edit/records.hpp>
 #include <vail/io/model_io.hpp>
 #include <vail/powerflow/power_flow_solver.hpp>
 #include <vail/protection/stepped_event.hpp>
@@ -45,7 +46,9 @@ void run_study_file_tests() {
     relays[0].distance_zones[1].enabled_by = relays[0].oc_elements[0].id;
     relays[0].distance_zones[1].trips = false;
 
-    const std::string text = io::JsonModelIO::to_json_string(net, relays);
+    io::SystemStudyBundle whole{net, relays, {}, {}};
+    edit::derive_identities(whole); // reading gives them to what has none
+    const std::string text = io::JsonModelIO::to_json_string(whole);
     const auto back = io::JsonModelIO::from_json_string(text);
     const auto& n = back.network;
     VAIL_CHECK(back.warnings.empty());
@@ -138,9 +141,9 @@ void run_study_file_tests() {
     VAIL_CHECK(net.renumber_bus(3, 300));
     VAIL_CHECK(!net.bus_index(3) && net.bus_by_id(300).name == "SUBB_138");
     VAIL_CHECK(net.transformers_3w()[0].bus_secondary == 300);
-    VAIL_CHECK(io::JsonModelIO::to_json_string(
+    VAIL_CHECK(io::JsonModelIO::fingerprint_text(
         io::JsonModelIO::from_json_string(io::JsonModelIO::to_json_string(net)).network) ==
-        io::JsonModelIO::to_json_string(net));
+        io::JsonModelIO::fingerprint_text(net));
     VAIL_CHECK(net.remove_bus(300));
     VAIL_CHECK(net.transformers_3w().empty() && net.mutuals().empty());
     (void)io::JsonModelIO::from_json_string(io::JsonModelIO::to_json_string(net));

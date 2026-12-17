@@ -1,80 +1,79 @@
-# Projects, branches, and snapshots
+# Versions of a model
 
-**Status: plan. Nothing on this page is built yet.**
+**Status: steps 1 and 2 are built: every item has a permanent identity, and Vail can compare two versions of a model. The rest is a plan.**
 
-A project keeps one approved model, and lets people work on copies of it without affecting each other. Each copy can be compared with the
-approved model and merged into it. Studies stay tied to the exact model that they were made with.
+Vail keeps the history of every model, lets people work on copies, and brings their changes together again. It does this behind the
+commands that everybody knows: **Open**, **Save**, **Save As**, and **Export**. Nobody has to learn a new system.
 
-## Words
+## Who this is for
 
-| Word | Meaning |
-| --- | --- |
-| **Project** | Everything together: the model, its branches and snapshots, and the studies |
-| **Model** | The network and its relay settings |
-| **Main** | The branch with the approved model. It changes only through merges |
-| **Branch** | A working copy, for one piece of work |
-| **Snapshot** | A frozen version of a branch, with a name, note, author, and time. It never changes |
-| **Study** | A coordination or power flow study. It belongs to a branch |
-| **Issued study** | A study frozen together with its snapshot and results |
+Power engineers keep models as files on OneDrive or on a company server, and few of them have used version control. So the rule for
+every part of this plan is: **someone who knows nothing about it must be able to work as they do today, and lose nothing.**
 
-Two words need care, because Vail already uses them for something else:
+| What you do | What you notice | What Vail does |
+| --- | --- | --- |
+| **Open** a model | It opens | Works on a copy on your computer. The file on the server stays free for others |
+| **Save** | It is saved | Adds a version to the history, with a description that it writes itself |
+| **Save As** | A new file | The new file remembers which version it came from, so its changes can go back later |
+| **Export** | A file to send out | Writes one frozen version, without the history |
+| **Save**, and someone else saved first | Vail asks: review their changes, or save as another file | Compares both with the version that you opened |
 
-- **Study** is now also the name of the whole file, as in **File > Open Study**. With projects, the file becomes a *model file*.
-- **Branch** is also the power engineering word for a line or transformer. In the window, "branch" will only mean a working copy, and
-  the few labels that use the other meaning will say "line or transformer". The guide will say "network branch" for that.
+These words of version control never appear in the window: commit, branch, merge, conflict, repository, main. The window says
+*version*, *copy*, *review changes*, and *bring in changes*.
 
 ## Rules
 
-1. **Nothing changes main without a merge.** The first edit on main offers to start a branch.
-2. **A branch doesn't change by itself.** Changes to main arrive only when you choose **Update from Main**.
-3. **A snapshot never changes.** To go back to one, you start a branch from it, or make it the next version of your branch.
-4. **A study follows its branch until it is issued.** After that it is frozen.
-5. **A merge never guesses.** If both sides changed the same thing, you choose. Every merge can be undone.
-6. **Vail compares equipment, not text.** A merge that would leave a broken model is refused, with the reason.
-7. **Projects are optional.** A single model file still opens, saves, and works as it does today.
+1. **Saving is never harder than today**, unless someone else changed the same file. Vail asks for no names or notes.
+2. **Nobody's work is overwritten in silence.** If the file changed since you opened it, you review the changes or save another file.
+3. **Vail never guesses.** If two people changed the same value, you choose.
+4. **A version never changes.** To go back to one, you open it, and saving makes it the newest version.
+5. **You can always get out.** Cancel and **Save As** always work, also without a network, and your own copy is safe in the meantime.
+6. **Vail compares equipment, not text.** A result that would be a broken model is refused, with the reason.
+7. **A model is one file.** You can copy, rename, move, or mail it, and nothing that belongs to it stays behind.
 
 ## How it is used
 
-### Planning a new line
+### Two people, one file
 
-1. Start the branch "Line 5" from main.
-2. Add the line, and run power flow studies on it. Take snapshots on the way.
-3. Choose **Merge into Main**. Vail lists the new line, two changed ratings, and six trial contingencies.
-4. Leave the trial contingencies out. The line and the ratings go to main.
+1. Ana and Ben both open `North.json` from the server.
+2. Ben changes a rating and saves. The file now has his version.
+3. Ana adds a line and saves. The file isn't the one that she opened, so Vail shows: *Ben saved this model at 10:32, after you opened it.*
+4. Ana chooses **Review Changes**. The list shows his rating and her line. Nothing overlaps, so everything is already ticked.
+5. She clicks **Save Both**. The file has the line and the rating.
 
-### Coordinating relays
+If both had changed the same rating, the list would show both values, and Ana would have to choose one before she can save.
 
-1. Start the branch "Line 5 coordination" from main. The fault levels now hold still.
-2. Set the relays and accept the worst cases.
-3. Main has changed in the meantime. Choose **Update from Main**. Vail shows which pairs no longer have enough margin.
-4. Fix them, and issue the study. The report names the snapshot.
-5. Merge the relay settings and the decisions about the pairs.
+### A study that must not affect the model
 
-### A year later
+1. Open `North.json`, and choose **Save As** with the name `North - Line 5.json`.
+2. Work on it for as long as you like. `North.json` doesn't change.
+3. To finish, open `North.json` and choose **File > Bring In Changes** with the name of the copy. Vail lists what is new in the copy.
+4. Leave out what was only a trial, and save.
 
-1. Open the issued study. It shows the model, settings, and results as they were.
-2. Choose **Check Against Main**. Vail solves the study on the model of today, and lists the fault levels and margins that changed.
+### What did we send them in May?
+
+1. Choose **File > Version History**. The list has every saved version with its time, its author, and what changed.
+2. Select the one from May. Vail marks on the diagram what is different today.
+3. **Open** it to look at it, or **Export** it again.
 
 ## What is there today, and what is missing
 
 | Today | What it means for this plan |
 | --- | --- |
-| Every item is a record with its fields listed in one place (`src/io/study_fields.hpp`) | Comparing can walk the same list, so a new field is never forgotten |
-| Undo keeps whole copies of the study | Snapshots fit in well |
-| A new item gets the highest number plus one | Two branches give the same number to different equipment. A number is also used again after its item is deleted |
-| Items refer to each other by number | If a merge changes a number, every reference has to follow |
-| `edit::paste` gives copies new numbers, and `edit::renumber_bus` changes one everywhere | There is code to build on |
-| A search for worst cases stores a fingerprint of the whole network and the relays | After a merge, Vail already knows that a search is out of date. But any change of the network marks every search |
-| That fingerprint includes the version of the file format | Raising the version would mark every saved search as out of date, although nothing changed. Step 1 has to prevent that |
-| Pairs and their cases belong to the model, not to a study | They merge with the relays, and not with the study that shows them |
+| Vail reads the whole file when it opens one, and then closes it | It already blocks nobody. But it doesn't notice that the file changed, so the last one to save wins, and the other work is lost |
+| A save swaps a finished file into place | A failed save can't damage the file |
+| There is no automatic saving | The copy on your computer can also recover work after a crash |
+| The comparison lists what differs, and can apply the list to a model | Reviewing changes needs two comparisons with the version that you opened |
+| A made-up model with 3,000 buses and no relays is 4.2 MB of text, or 0.2 MB compressed | A thousand whole versions would be over 200 MB, so the history has to store differences |
 
-## Step 1: Permanent identities
+## Step 1: Permanent identities (built)
 
 Every record gets a hidden identity (`uid`) that never changes and is never used again. The numbers stay as they are: they are what
 you see, and what records use to refer to each other.
 
 - **What gets one:** equipment, substations, mutual couplings, relay groups, the devices and elements in them, studies, contingencies,
-  saved cases, pairs, and custom pair cases.
+  saved cases, and custom pair cases. A pair has none: its two relays and its type say which one it is. The same holds for the cases that
+  a search found, and for the coverage of a relay.
 - **New items** get a random one. Pasted copies also get new ones. Renaming or renumbering keeps it.
 - **Older files** have none. Vail derives them from the type and number of each item, so that the same old file always gets the same
   ones. Two old files that were changed separately may have the same number for different equipment. Comparing them can then match the
@@ -85,9 +84,9 @@ you see, and what records use to refer to each other.
 **Done when:** identities survive saving, undo, copy and paste, scripts, and import; every old test file opens; and no saved search goes
 out of date from opening an old file in the new version.
 
-## Step 2: Compare
+## Step 2: Compare (built)
 
-Compare any two models, also without a project: two files, or the open model and its saved version.
+Compare any two models: two files, or the open model and its saved version.
 
 **The result** is a list of added, deleted, and changed items, with each changed value before and after, in the units of the dialogs.
 
@@ -103,154 +102,148 @@ click in the list shows the equipment. The list can be saved as a table.
 **Done when:** comparing a model with itself is empty, also after saving and opening it; and for random edits, applying the list to the
 first model gives exactly the second one.
 
-## Step 3: Projects, snapshots, and branches
+## Step 3: Safe saving, without a history yet
 
-### Storage
+This is the part that protects people, so it comes first and works by itself.
 
-A project is a folder:
+**Opening** copies the file to a folder of Vail on your computer. Vail keeps two things there: the model *as opened*, and your work. The work
+is written every few moments, so after a crash Vail offers to continue. Both are deleted when you close the model without unsaved work.
 
-```
-Western System/
-  project.vail            name, format version, settings
-  branches/               one small file per branch: its name, purpose, owner, and latest snapshot
-  snapshots/              one file per snapshot: its parents, name, note, author, time, and version of Vail
-  models/                 the models of the snapshots, as ordinary model files
-  results/                the results of issued studies
-  work/                   the unfinished work on each branch
-```
+**Saving** then does the following:
 
-- **Files for snapshots and models are written once.** Only the small branch files change. A save that fails, or a sync that stops
-  halfway, therefore can't damage the history.
-- **Models are ordinary model files.** You can open one without the project, or in 20 years.
-- **The name of a model file is a fingerprint of its contents.** Equal models are stored once, and Vail can tell if a file was damaged. This
-  needs a strong hash such as SHA-256. The short one that searches use isn't enough.
-- **Size:** each snapshot stores the whole model. Measure this with a large model before making it any smarter.
+1. Read the file again, and compare its contents with the model as opened. The time of the file isn't enough: servers have clocks of their
+   own, and OneDrive changes times.
+2. If it is the same, swap the new version into place. This is the normal case, and nothing looks different from today.
+3. If it changed, ask: **Review Changes**, **Save As**, or **Cancel**. The file stores who saved it and when, so the
+   question can say so. Until step 4 is built, **Review Changes** only shows the differences.
+4. Between the check and the swap, someone else could save. A small lock file closes that gap for the moment of the save. On a server this
+   is enough. OneDrive can't do it, as the next section explains.
 
-**Why not one file?** Every save would have to write the whole history again, and two people could not work at once. A project can be
-exported to a single file to send it to someone.
+**While you work**, Vail looks at the file now and then. If somebody saved it, the status bar says so, and you can review at once or ignore
+it. Finding out early makes for shorter reviews.
 
-**Why not Git underneath?** It would bring history and sharing, but it merges lines of text, and it would have to be installed and
-understood. The folder can still be kept in Git by those who want that.
+### OneDrive {#onedrive}
 
-### Saving
+OneDrive copies files between computers with a delay. If two people save within that delay, both saves succeed, and OneDrive later keeps
+one of them under another name, such as `North-ANA-PC.json`. No program can prevent this. Vail can notice it: if such a file appears beside
+the model and has the same origin, then Vail offers to bring in its changes. The same holds for people who were offline.
 
-- **Save** (Ctrl+S) keeps your work on the branch, as today. It makes no snapshot.
-- **Take Snapshot** asks for a name and a note.
-- Vail takes one by itself before each merge and each update, so that you can go back.
-- Changing to another branch saves the work on this one first. The undo history starts over.
+**Done when:** a test with two programs that save the same file over and over never loses a change that was reported as saved; another one
+stops the program at every write and recovers; and a file that OneDrive renamed is recognized.
 
-### In the window
+## Step 4: Review changes
 
-- The name of the branch is in the title bar, next to the name of the project. Main is marked as approved and not editable.
-- A **History** panel shows the snapshots and branches as a graph. From it you open, compare, or name a snapshot, or start a branch.
-- **File > New Project from Model** turns a model file into the first snapshot of main.
-
-**Done when:** a project survives a program that is stopped in the middle of every write, in a test that tries each of them; and every
-snapshot opens to exactly the model that was saved.
-
-## Step 4: Merge
-
-A merge looks at three models: yours, the other one, and the **last one that both had in common**. The third one is what tells "you
-deleted this line" from "someone else added it".
+The review looks at three models: the one that both sides started from, yours, and theirs. The first one is what tells "you deleted this
+line" from "someone else added it". After opening, it is the model as opened.
 
 | You | The other side | Result |
 | --- | --- | --- |
 | Changed | Not changed | Yours |
 | Not changed | Changed | Theirs |
 | Same change | Same change | That change |
-| Changed | Changed differently | **Conflict**: you choose |
-| Deleted | Changed | **Conflict**: you choose |
-| Deleted something | Added something that needs it, such as a relay group on the deleted line | **Conflict**: keep both, or delete both |
+| Changed | Changed differently | You choose |
+| Deleted | Changed | You choose |
+| Deleted something | Added something that needs it, such as a relay group on the deleted line | Keep both, or delete both |
 
-**Values that belong together merge together.** If you change R1 of a line and someone else changes X1, each change is fine, but the
-result is a line that nobody entered. So the unit of a merge is a group of fields: the impedances, the ratings, the connection, the
-position on the diagram. For relays it is one element.
+**In the window**, this is the **Changes** panel of today with a tick for each item and a column for each side. Choices that are open are
+at the top, and everything else is already ticked. The diagram marks both sides.
+
+**Values that belong together stay together.** If you change R1 of a line and someone else changes X1, each change is fine, but the
+result is a line that nobody entered. So you choose between groups of fields: the impedances, the ratings, the connection, the position
+on the diagram. For relays the unit is one element.
 
 **Numbers.** If two different items have the same number, one of them gets a new one, and every reference to it follows. For buses,
 Vail asks, because bus numbers are used outside Vail.
 
-**Leaving changes out.** You can leave out anything that nothing else needs. If you leave out a line, its relays stay out too. Vail
-remembers what was left out: a later merge offers it again, and Update from Main doesn't delete it from your branch. Without that, the
-branch would seem to have a line that main had removed.
+**Leaving changes out.** You can leave out anything that nothing else needs. If you leave out a line, its relays stay out too.
 
-**Positions on the diagram** never cause a conflict. If both sides moved something, main's position stays, and the list says so.
+**Positions on the diagram** never need a choice. If both sides moved something, theirs stays, and the list says so.
 
-**Pairs.** If two branches each made decisions about the same two relays, those are compared as one pair, although each branch made its
-own record.
+**Before the result is saved**, it goes through the same checks as a file that is opened, and through the model check. Problems that were
+there before don't stop you. New ones do. Searches for worst cases that no longer fit are marked, as they are today.
 
-**Before a merge is accepted**, the result goes through the same checks as a file that is opened, and through the model checks for power
-flow and fault data. Problems that main already had don't stop a merge. New ones do.
+**Done when:** for random edits on two sides, the result doesn't depend on who reviews, apart from numbers and positions; nothing refers
+to a missing item; a second review without new changes is empty; and each case in the table has a test.
 
-**Afterwards**, the searches for worst cases that no longer fit are marked, and the accepted numbers show what changed, as they do now.
+## Step 5: History
 
-**Update from Main** is the same operation in the other direction.
+Every save adds a version. The history is **in the model file itself**.
 
-**Done when:** for random edits on two sides, the result doesn't depend on which side is merged into which, apart from numbers and
-positions; nothing refers to a missing item; a second merge without new changes does nothing; and the cases above each have a test,
-including a partial merge followed by an update.
+**Why in the file?** People copy, rename, move, and mail files. A folder beside the file would be left behind the first time, and then
+neither the history nor the common starting point of two copies could be found. In the file, **Save As** makes a working copy without any
+further step: the new file has the same history up to that point, so Vail finds where the two parted. This also works years later, and
+for a file that came back by mail.
 
-## Step 5: Issued studies
+What this costs, and how to limit it:
 
-**Issue Study** takes a snapshot and stores the results with it: the numbers, the settings of the study, the version of Vail, and
-the report.
+- **Size.** A version is stored as its differences from the next one, compressed, with a whole model now and then. The model of today is
+  stored whole, so that opening is as fast as now. Measure this with a large model and a thousand saves before the format is fixed.
+- **Damage.** Each version has a fingerprint (SHA-256). If a part of the history is damaged, the model of today still opens.
+- **Reading it elsewhere.** The model of today stays readable text, as it is now. Only the history is compressed.
+- **Things you didn't mean to send.** A file with its history also contains what you deleted. This is why **Export** exists, and why
+  attaching a model to a mail is worth a hint in the guide.
+
+**Descriptions write themselves.** The comparison gives them: *Line 5 added, 2 ratings changed*. You can add a note or a name to a version
+at any time afterwards, such as "As sent to the utility". Saves that change nothing add nothing. Nothing is ever thrown away by itself.
+
+**Version History** is a panel with one row for each version: time, author, and description. A filter shows only named ones. From a row you
+compare, open, or export it. A graph of copies isn't needed: a version that brought in changes says from which file.
+
+**Bring In Changes** takes another file and finds the last version that both have in common. Then it is the review of step 4. Vail
+remembers what you left out, and doesn't offer it again as if it were new. Two files without common history can only be compared.
+
+**Export** writes one version without the history, marked as exported, with the version it came from. Opened in Vail, it says what it is.
+Saving over it asks for another name, so the copy that you sent out stays as it was.
+
+**Done when:** every version opens to exactly the model that was saved; a file cut off or changed at any place still opens its model of today
+or says what is wrong; and copies that were renamed, moved, and exchanged by mail find their common version.
+
+## Step 6: Issued studies
+
+An issued study is an export with its results: the numbers, the settings of the study, the version of Vail, and the report.
 
 - **Why store the results?** The same model gives the same answer only with the same version of Vail. A later version can have a corrected
   solver. Opening an issued study shows the stored results. If solving it again gives something else, Vail shows both and says which
   versions they come from.
-- **Check Against Main** solves the study on today's main. There are two levels: solving the accepted worst cases again, and a new search,
-  because another outage may be the worst one now. The result says which of the two was done.
-- A list of issued studies shows which ones were made with a model that has changed since, and whether the last check found a problem.
-- A correction is a new issue. The old one stays, and points to the new one.
+- **Check Against a Model** solves the study on the model of today. There are two levels: solving the accepted worst cases again, and a new
+  search, because another outage may be the worst one now. The result says which of the two was done.
+- A correction is a new issue. The old one stays.
 
-**Done when:** an issued study opens with the same numbers after main has changed and the branch is deleted; and a changed source impedance
-in main is reported with the pairs that it affects.
-
-## Step 6: Working together
-
-This step depends on how a team shares the project. See the open questions.
-
-- **Names:** snapshots and merges record who made them. In a shared folder this is the name of the Windows user. It is a record, not
-  proof.
-- **One person at a time on a branch.** Opening a branch that someone has open shows who, and opens it to read only.
-- **Review:** a branch can be offered for a merge. Someone else sees the comparison, leaves notes, and accepts or returns it.
-- **Who may merge into main** is a setting of the project. In a shared folder, anyone who can write to the files can get around it.
-  Enforcing it takes a server.
-
-**Done when:** two programs that work on one shared project at the same time never lose a snapshot or a merge, in a test that runs them
-against each other.
+**Done when:** an issued study opens with the same numbers after the model has changed; and a changed source impedance is reported with the
+pairs that it affects.
 
 ## Where the code goes
 
 | Part | Place | Notes |
 | --- | --- | --- |
-| Identities | `include/vail/core`, `src/io` | Raises the file version to 6 |
-| Compare and merge | `include/vail/project`, `src/project` | No Qt, so that scripts and tests can use it |
-| Storage | `src/project` | No Qt. All writes through one function that swaps finished files into place |
-| Branch that is open | `src/app/document.*` | Already the only way to change a study |
-| History, comparison, merge | New panels and dialogs in `src/app` | |
-| Scripts | `python/vail` | Read history, compare, take snapshots, start branches. Merging into main from a script asks first in the window |
+| Identities, comparison | `src/edit/records.cpp`, `src/project/compare.cpp` | Built |
+| Review of three models | `src/project` | No Qt, so that scripts and tests can use it |
+| History in the file | `src/project`, `src/io` | Raises the version of the file |
+| Copy on your computer, check before saving | `src/app/document.*` | Already the only way to open and save |
+| Review, history | `src/app` | The **Changes** panel is the base for both |
+| Scripts | `python/vail` | `study.save()` follows the same rule: it refuses to overwrite a file that changed, and says so |
 
 Each step works by itself, and comes with its tests and its part of the guide.
 
 ## Risks
 
-- **A wrong merge is worse than no merge.** It could put wrong settings in an approved model without anyone noticing. This is why merges ask
-  rather than guess, why the checks come first, and why step 4 has the most tests.
-- **Too much ceremony for one person.** Someone who works alone shouldn't have to merge to fix a typo. Rule 7 covers this, and the first
-  open question.
-- **Shared folders with sync**, such as OneDrive, can deliver files late or make "conflicted copies" of them. Files that never change are safe.
-  The branch files are the weak point, and need a test with such copies.
+- **A wrong review is worse than none.** It could put wrong settings in a model without anyone noticing. This is why Vail asks rather than
+  guesses, why the checks come first, and why step 4 has the most tests.
+- **People click through questions.** The question must therefore be rare, short, and name the person and the changes. The safe
+  choice is the default.
+- **Versions of Vail.** An older Vail would write the file without its history. The raised file version prevents it from opening the file.
+- **Names are a record, not proof.** The author is the name of the Windows user.
 
 ## Not planned
 
-- Two people editing the same branch at the same moment.
-- Branches of branches in the window. The history can hold them, so they can come later.
-- Merging models that came from different files and share no history. Compare them instead.
+- Two people editing the same model at the same moment, live.
+- A server of our own. Files on OneDrive and company servers are enough.
+- An approval step before a model may change. Use the permissions of the folder for that: if you can't write to the file, then
+  **Save As** still works, and someone with permission brings in your changes.
 
 ## Open questions
 
-1. **May main be edited directly in a project that only one person uses?** Suggested: yes, as a setting that is off at first.
-2. **How will teams share a project?** A shared folder works with steps 1 to 5 as they are. A server adds real permissions, and is a
-   much larger piece of work. Suggested: a shared folder first.
-3. **Do approvals need to hold up in an audit**, for example for protection settings under NERC standards? Then names have to be proven, and
+1. **Is a file that grows acceptable?** The other way is a history folder beside the model, which keeps the file small but is lost when
+   someone moves or mails the file. Suggested: in the file, once the measured size is acceptable.
+2. **Do approvals need to hold up in an audit**, for example for protection settings under NERC standards? Then names have to be proven, and
    that requires a server or signatures.

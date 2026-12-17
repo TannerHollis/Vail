@@ -114,7 +114,7 @@ There are three suites, and the following table shows what each one covers.
 | Name in CTest | Program | What it tests |
 |---|---|---|
 | `vail_unit_tests` | `vail_tests.exe` | Solvers, protection, studies, files, editing, and the C interface |
-| `vail_python_tests` | `python/tests/test_vail.py` | The `vail` package, with 87 tests |
+| `vail_python_tests` | `python/tests/test_vail.py` | The `vail` package, with 90 tests |
 | `vail_app_tests` | `vail_app_tests.exe` | The window, driven with a simulated mouse and keyboard |
 
 The window tests run without showing anything on the screen. They need the Qt files on the search path and a few environment
@@ -298,12 +298,14 @@ Follow these steps:
 
 5. If the value is in per unit, then add it to `rebase_mva` in `src/edit/study_edit.cpp`. Otherwise it is wrong after somebody changes
    the system base.
-6. Use it where it matters, and write a test.
+6. Give it a label and a unit in `src/project/field_names.cpp`, for the list of changes between two versions.
+7. Use it where it matters, and write a test.
 
 > **Caution:** The compiler doesn't remind you of steps 4 and 5. A per-unit field that is missing from `rebase_mva` gives wrong results
 > only after a change of base, which can be months later. Put a check of the rebased value into your test.
 
-The Python tests catch step 3. They compare `equipment.py` with the present list, and they fail if a field has no description.
+The tests catch steps 3 and 6. The Python tests compare `equipment.py` with the present list, and they fail if a field has no
+description. The comparison tests in `tests/test_compare.cpp` fail if a field has no label.
 
 ## Add a relay curve
 

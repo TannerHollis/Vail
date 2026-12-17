@@ -56,7 +56,8 @@ PlotColors plot_colors(const Theme& t) {
 }
 
 DiagramColors dark_diagram(const char* canvas, const char* grid, const char* text, const char* accent) {
-    return {QColor(canvas), QColor(grid), QColor(text), QColor("#56c8b0"), QColor("#ff5f57"), QColor("#6b7280"), QColor(accent), dark_voltages()};
+    return {QColor(canvas), QColor(grid), QColor(text), QColor("#56c8b0"), QColor("#ff5f57"), QColor("#6b7280"), QColor(accent), dark_voltages(),
+            QColor("#3fb950"), QColor("#f85149"), QColor("#d9a520")};
 }
 
 QString style_sheet(const Theme& t) {
@@ -190,7 +191,7 @@ QColor DiagramColors::voltage_color(Real kv) const {
 
 DiagramColors DiagramColors::print() {
     return {Qt::white, QColor("#c5ccd6"), QColor("#1f2937"), QColor("#0b6b53"), QColor("#c62828"), QColor("#9ca3af"), QColor("#2563eb"),
-            light_voltages()};
+            light_voltages(), QColor("#1a7f37"), QColor("#cf222e"), QColor("#b07a00")};
 }
 
 PlotColors PlotColors::print() {

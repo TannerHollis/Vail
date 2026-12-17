@@ -22,11 +22,12 @@ from .equipment import (Bus, CaseStudy, Contingency, DifferentialElement, Distan
                         Load, MutualCoupling, OvercurrentElement, PairCase, PilotScheme, PowerFlowCase, Relay, RelayDevice, Shunt, Substation, Transformer, Transformer3)
 from ._pairs import Pair, Pairs, Terminal
 from .results import Coordination, Fault, FaultPoint, PairResult, Phasors, PowerFlow, StudyFlowResult, StudyResults, Sweep, angle, polar
+from ._compare import Change, Comparison, FieldChange, compare
 from ._live import View, view
 from ._study import Problem, Study
 from .table import Table
 
-__all__ = ["open", "new", "sample", "from_text", "to_excel", "Study", "StudyError", "Problem", "Table", "PowerFlow", "Fault", "FaultPoint", "Sweep",
+__all__ = ["open", "new", "sample", "from_text", "to_excel", "compare", "Comparison", "Change", "FieldChange", "Study", "StudyError", "Problem", "Table", "PowerFlow", "Fault", "FaultPoint", "Sweep",
            "Phasors", "angle", "polar", "LinePoint", "Equipment", "Collection", "Bus", "Line", "Transformer", "Transformer3",
            "Generator", "Inverter", "Load", "Shunt", "GroundingBank", "MutualCoupling", "Substation",
            "Relay", "RelayDevice", "OvercurrentElement", "DistanceZone", "DifferentialElement", "PilotScheme", "Coordination",

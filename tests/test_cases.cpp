@@ -1,6 +1,7 @@
 #include "test_harness.hpp"
 
 #include <vail/core/benchmarks.hpp>
+#include <vail/edit/records.hpp>
 #include <vail/study/run.hpp>
 
 #include <algorithm>
@@ -36,6 +37,7 @@ edit::Study sample_with_cases() {
     bus.name = "Bus 3";
     bus.bus_id = 3;
     s.cases.fault.push_back(bus);
+    edit::derive_identities(s);
     return s;
 }
 
@@ -58,7 +60,7 @@ void check_file() {
 
     // Files from before cases existed still open.
     std::string older = io::JsonModelIO::to_json_string(s.network);
-    const auto version = older.find("\"version\": 5");
+    const auto version = older.find("\"version\": 6");
     VAIL_CHECK(version != std::string::npos);
     older.replace(version, 12, "\"version\": 2");
     older.replace(older.find("power_flow_cases"), 16, "unknown_to_vail_");

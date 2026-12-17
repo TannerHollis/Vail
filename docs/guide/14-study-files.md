@@ -21,16 +21,16 @@ following sample is the start of the file for the 6-bus study. Long records are 
 ```json six-bus.json
 {
   "format": "vail-study",
-  "version": 5,
+  "version": 6,
   "base_mva": 100,
   "frequency_hz": 60,
   "substations": [
-    {"id": 1, "name": "VAIL_GEN_STA", "latitude": 37.55, "longitude": -122.3},
+    {"id": 1, "uid": "substation-1", "name": "VAIL_GEN_STA", "latitude": 37.55, "longitude": -122.3},
     ...
   ],
   "buses": [
-    {"id": 1, "name": "GEN1_13.8", "base_kv": 13.8, "type": 2, "area": 1, "zone": 1, ...},
-    {"id": 2, "name": "SUBA_138", "base_kv": 138, "type": 0, "area": 1, "zone": 1, ...},
+    {"id": 1, "uid": "bus-1", "name": "GEN1_13.8", "base_kv": 13.8, "type": 2, ...},
+    {"id": 2, "uid": "bus-2", "name": "SUBA_138", "base_kv": 138, "type": 0, ...},
 ```
 
 Each record is one line of text. That choice matters when you keep studies under version control: a change of one time dial shows up
@@ -84,7 +84,7 @@ the following table, and it accepts them in any order.
 
 | Part | Holds | How others name a record |
 |---|---|---|
-| `format`, `version` | `"vail-study"` and 5 | |
+| `format`, `version` | `"vail-study"` and 6 | |
 | `base_mva`, `frequency_hz` | The base for every per-unit value, and the system frequency | |
 | `substations` | Name and coordinates | `substation_id` in a bus |
 | `buses` | Voltage level, type, voltage, limits, and place in the diagram | `bus_from`, `bus_id`, and similar keys, or kind 0 |
@@ -216,6 +216,21 @@ isn't. The following figure shows how a few records of the sample hang together.
 
 ![Boxes for relay, line, bus, mutual coupling, pair, and pair case records, with arrows from each number to the record that it names.](figures/14-references.svg "References between records. A relay names its branch by kind and number, because a transformer can have number 1 too.")
 
+### Identities {#identities}
+
+A number is not enough to recognize an item in another version of a study. You can change it, and after you delete line 5, the next new
+line gets the number 5 again. Each record therefore also has an *identity* under the key `uid`. It never changes and is never used
+again.
+
+- A new item gets a random identity, such as `k3v8x0q2m7d1t5p9r4wz`. So does a copy that you paste.
+- A name or number that you change leaves the identity as it is.
+- In a file from before version 6, Vail works the identities out from the kinds and numbers, such as `line-5`. The same file always
+  gets the same ones. The samples and imported files get theirs in a similar way.
+- A coordination pair has none, because its two relays already say which one it is.
+
+Records still refer to each other by number. Identities serve the comparison of two versions, which [the next section](#compare)
+explains. A script reads them with `line.uid`.
+
 ### What a file does not hold
 
 The following things are not in a study file:
@@ -277,7 +292,7 @@ The output is as follows:
 
 <!-- output: ch14_follow_line.py -->
 ```output
-27,513 characters, 63 lines, version 5
+28,579 characters, 63 lines, version 6
 
 Line 1, LINE_2_3_CKT1: bus 2 to bus 3, 25 miles
 Bus 2, SUBA_138: 138 kV, so 1 pu is 190.44 ohm
@@ -293,6 +308,33 @@ Opened and saved again: the same text
 
 The last line confirms the key idea of this chapter: the round trip through Vail changed nothing.
 
+## Compare two versions {#compare}
+
+Two versions of a study can differ in hundreds of places, and a text tool shows all of them, including the bus that you moved by one
+grid step. Vail compares the equipment instead. Choose one of the following commands:
+
+- **File > Compare with Saved Version** lists what you changed since the last save.
+- **File > Compare with File** lists what is different in the open study from another file.
+
+![The main window with the Changes panel. A line has a red halo because it was deleted, a generator a green one because it is new, and other items a yellow one.](images/14-changes.png "The **Changes** panel, and its marks on the diagram. What was deleted is drawn where it was.")
+
+The list follows every change that you make while the panel is open. It works as follows:
+
+- **Items are matched by their identity.** A line with another name and number is one changed line, not a deleted and a new one.
+- **Values have the units of the dialogs.** The reactance of a generator is on its own base, and a grounding bank has ohms.
+- **Moves and results are apart.** They appear only if you turn on **Drawing** or **Results**. Results are accepted numbers, and what
+  searches for worst cases found.
+- **Another base is one difference.** If the two studies have different system bases, then Vail converts the other values before it
+  compares them.
+- **A click on a row** shows the item on the diagram.
+
+**Save as Table** writes the list to a file for Excel. To end the comparison, click **Stop Comparing** or close the panel.
+
+> **Limitation:** Two files from before version 6 have no identities, so their items are matched by number. If both were changed since
+> they were copied, then line 12 can be a different line in each. The panel shows a message when this is possible.
+
+From Python, `vail.compare("north-may.json", "north.json")` returns the same list. [Python](16-python.md#compare) shows an example.
+
 ## One list of fields for everything
 
 A program that stores more than 40 types of records needs code that writes each field, code that reads each field, and code that shows
@@ -303,7 +345,8 @@ Vail lists the fields of each type once. The list is a C++ function template nam
 
 ```cpp src/io/study_fields.hpp
 template <class V> void fields(V& v, protection::RelayGroup& o) {
-    v("id", o.id); v("name", o.name); v("branch", o.branch); v("end", o.end, End::ThirdNeutral);
+    v("id", o.id); v("uid", o.uid); v("name", o.name);
+    v("branch", o.branch); v("end", o.end, End::ThirdNeutral);
     v("breaker_interrupt_time_sec", o.breaker_interrupt_time_sec);
     v("oc_elements", o.oc_elements); v("distance_zones", o.distance_zones);
     v("diff_elements", o.diff_elements);
@@ -324,7 +367,7 @@ number, a list, and a nested record each get their own treatment.
 
 The writer stores every field, also when it has its default. The file gets longer, but it doesn't depend on the defaults of the
 program. If the default time dial in the code changes one day, then your stored relays keep the one that you saw. The only exception
-is a value that can be absent, such as `accepted` or the margin of a pair, which is left out when there is none.
+is a value that can be absent, such as `accepted`, an identity, or the margin of a pair, which is left out when there is none.
 
 In the following excerpt, look for a test for default values. There is none:
 
@@ -480,7 +523,7 @@ unknown key. Each message after that says what is wrong and where, so you can fi
 
 ## Files from earlier versions
 
-The `version` says which parts a file can have. Vail opens versions 1 to 5, and always saves version 5. The following table lists what
+The `version` says which parts a file can have. Vail opens versions 1 to 6, and always saves version 6. The following table lists what
 each version brought and what Vail converts.
 
 | Version | What a file holds | What Vail does when it opens one |
@@ -489,7 +532,8 @@ each version brought and what Vail converts.
 | 2 | Everything in the model, with relays | Reads it, with the conversions that follow |
 | 3 | Also power flow and fault cases | Reads it, with the same conversions |
 | 4 | Also studies, contingencies, pairs, and coverage | Sets the role of each element in a pilot scheme from its name, as earlier versions of Vail did. Versions 2 and 3 get the same. |
-| 5 | Also roles in pilot schemes, breakers of transformers, and what an inverter does at low voltage | Reads it as it is |
+| 5 | Also roles in pilot schemes, breakers of transformers, and what an inverter does at low voltage | Works out an [identity](#identities) for each record. Versions 1 to 4 get the same. |
+| 6 | Also identities | Reads it as it is |
 
 Two more conversions don't depend on the version, but on the keys that are there:
 
@@ -516,9 +560,9 @@ The last line of the output in the previous section is a version 2 relay after b
 and both elements got the CT of 1200 to 5.
 
 A file can also have the format name `vale-study`, an older spelling, which opens the same way. A file without a `format` opens if it
-has `buses`. A file with a version above 5 is refused, because this version can't know what its fields mean.
+has `buses`. A file with a version above 6 is refused, because this version can't know what its fields mean.
 
-> **Important:** Opening an old file doesn't change it. Saving does: the file becomes version 5, and an earlier version of Vail can't
+> **Important:** Opening an old file doesn't change it. Saving does: the file becomes version 6, and an earlier version of Vail can't
 > open it any more. Use **File > Save As** if you need both.
 
 ## How saving protects your work
@@ -568,7 +612,8 @@ The study text does more than fill files. The program uses it wherever a study o
 - **Scripts.** The window sends the study to the Python process as text, and gets the changed study back as text. The text passes the
   same checks as a file. [Python](16-python.md) describes the exchange.
 - **Comparison.** The window compares the text before and after a dialog to find out whether you changed anything.
-- **Fingerprints.** The test for outdated worst cases uses it, as described earlier in this chapter.
+- **Fingerprints.** The test for outdated worst cases uses it, as described earlier in this chapter. It leaves out the
+  identities, so that searches from before version 6 still count.
 
 Because all of these use the one list of fields, a field that is stored in a file also survives copy and paste and a trip through a
 script.
@@ -732,14 +777,20 @@ The following table lists the files behind this chapter.
 | `include/vail/io/model_io.hpp` | The functions that the rest of the program calls |
 | `src/io/psse.cpp` | PSS/E raw and sequence data |
 | `src/io/model_io.cpp` | Equipment text and COMTRADE |
+| `include/vail/core/identity.hpp`, `src/edit/records.cpp` | Identities, and the list of every reference from one record to another |
+| `src/project/compare.cpp` | The comparison of two versions |
+| `src/project/field_names.cpp` | What each field is called in that list, and its unit |
+| `src/app/compare_panel.cpp` | The **Changes** panel |
 | `src/study/search_common.cpp` | The fingerprint of the network and the relays |
 | `src/app/document.cpp` | Opening and saving in the window, and the undo history |
 | `tests/test_study_file.cpp` | Round trips, old versions, and damaged files |
+| `tests/test_compare.cpp` | Identities, and 300 random pairs of studies that are compared and then made equal |
 | `tests/test_exchange.cpp` | PSS/E data by hand and in round trips, equipment text, and waveforms |
 
 ## What to remember
 
 - A study is one JSON file with one record in each line. Records name each other by number, or by kind and number.
+- An identity stays with an item through every version, so Vail can list what differs between two of them.
 - One list of fields drives the file, copy and paste, and Python, so a field can't be stored in one and missing in another.
 - Every field is written, also when it has its default. A missing key takes the default, and an unknown key is lost at the next save.
 - A file opens completely or not at all. Every reference is checked before the study replaces the one that is open.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cases.hpp"
+#include "compare_panel.hpp"
 #include "coordination_panel.hpp"
 #include "one_line_scene.hpp"
 #include "pair_cases.hpp"
@@ -16,6 +17,7 @@
 #include "title_bar.hpp"
 
 #include <QElapsedTimer>
+#include <QTimer>
 
 class QActionGroup;
 class QDockWidget;
@@ -74,6 +76,12 @@ private:
     /// List problems for the user. Returns false if any of them stops a solution.
     bool show_issues(const std::vector<edit::Issue>& found);
     void check_model();
+    /// List and mark what differs from the version in a file, until the user stops it or opens another study.
+    void compare_with(const QString& path);
+    void update_comparison();
+    void mark_differences();
+    void stop_comparing();
+    void show_change(const project::ItemChange& change);
     /// Returns what went wrong, or nothing. The user is told too, unless `quiet`.
     QString solve_power_flow(const study::PowerFlowCase& c = {}, bool quiet = false);
     QString run_case(CaseRef ref, bool quiet = false);
@@ -219,6 +227,13 @@ private:
     QDockWidget* issues_dock_;
     QDockWidget* levels_dock_;
     QListWidget* issues_;
+    ComparePanel* compare_;
+    QDockWidget* compare_dock_;
+    QTimer compare_wait_;
+    std::shared_ptr<const Study> compared_; // the other version; null when nothing is compared
+    QString compared_name_;
+    bool compared_file_{false}; // not the one that is open
+    int compared_open_{-1};     // see Document::opened()
     std::vector<std::vector<Ref>> issue_refs_;
     QToolBar* banner_row_;
     QFrame* banner_;
@@ -254,6 +269,7 @@ private:
     QMenu* recent_menu_{nullptr};
     QActionGroup* tool_group_{nullptr};
     QAction* copy_{nullptr};
+    QAction* compare_saved_{nullptr};
     QAction* delete_{nullptr};
     QAction* rotate_{nullptr};
     QAction* unbend_{nullptr};

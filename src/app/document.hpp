@@ -47,6 +47,8 @@ public:
     /// Start over with another study. Anything not yet drawn is given a position.
     void reset(Study study, const QString& path = {});
 
+    /// A study from a file, as open() would show it. Throws like the next two.
+    [[nodiscard]] static Study read(const QString& path);
     /// Both throw std::runtime_error with a message for the user, leaving the current study untouched.
     void open(const QString& path);
     void save(const QString& path);

@@ -197,8 +197,32 @@ public:
     int index;
 };
 
+/// What was deleted, drawn once. It is not equipment, so nothing reacts to it.
+class Gone : public QGraphicsItem {
+public:
+    Gone(const QPicture& picture, const QRectF& area) : picture_(picture), area_(area) {
+        setZValue(0.5);
+        setAcceptedMouseButtons(Qt::NoButton);
+    }
+    [[nodiscard]] QRectF boundingRect() const override { return area_; }
+    [[nodiscard]] QPainterPath shape() const override { return {}; }
+    void paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*) override { p->drawPicture(0, 0, picture_); }
+
+private:
+    QPicture picture_;
+    QRectF area_;
+};
+
 bool is_branch_tool(OneLineScene::Tool t) {
     return t == OneLineScene::Tool::Line || t == OneLineScene::Tool::Transformer2W || t == OneLineScene::Tool::Transformer3W;
+}
+
+/// Separate parallel branches of the network in a context.
+void choose_lanes(DrawContext& ctx) {
+    ctx.lanes.clear();
+    const auto chosen = diagram::choose_lanes(*ctx.network);
+    for (const auto& [id, lane] : chosen.lines) ctx.lanes[{Kind::Line, id}] = lane;
+    for (const auto& [id, lane] : chosen.transformers) ctx.lanes[{Kind::Transformer2W, id}] = lane;
 }
 
 } // namespace
@@ -270,6 +294,8 @@ void OneLineScene::rebuild() {
             addItem(marks_[at] = new RelayMark(at, ctx_));
         }
 
+        if (!gone_places_.empty()) addItem(new Gone(gone_picture_, gone_area_));
+
         marker_ = new QGraphicsPathItem;
         marker_->setZValue(8);
         marker_->setFlag(QGraphicsItem::ItemIgnoresTransformations); // easy to find at any zoom
@@ -289,11 +315,42 @@ void OneLineScene::rebuild() {
     select(keep);
 }
 
-void OneLineScene::compute_lanes() {
-    ctx_.lanes.clear();
-    const auto chosen = diagram::choose_lanes(*ctx_.network);
-    for (const auto& [id, lane] : chosen.lines) ctx_.lanes[{Kind::Line, id}] = lane;
-    for (const auto& [id, lane] : chosen.transformers) ctx_.lanes[{Kind::Transformer2W, id}] = lane;
+void OneLineScene::compute_lanes() { choose_lanes(ctx_); }
+
+void OneLineScene::set_differences(Differences differences) {
+    ctx_.differences = std::move(differences);
+    draw_gone();
+    rebuild();
+}
+
+/// Draw it with the same items as everything else, on a diagram of its own.
+void OneLineScene::draw_gone() {
+    gone_picture_ = QPicture();
+    gone_area_ = QRectF();
+    gone_places_.clear();
+    const Differences& d = ctx_.differences;
+    if (d.gone.empty()) return;
+    DrawContext then;
+    then.network = &d.before->network;
+    then.colors = ctx_.colors;
+    then.colors.text = then.colors.out_of_service = ctx_.colors.deleted;
+    for (QColor& c : then.colors.voltage) c = ctx_.colors.deleted;
+    for (const Ref& ref : d.gone) then.differences.equipment[ref] = Difference::Deleted;
+    choose_lanes(then);
+    QGraphicsScene scene;
+    for (const Ref& ref : d.gone) {
+        auto* it = new EquipmentItem(ref, then);
+        scene.addItem(it);
+        gone_places_[ref] = it->sceneBoundingRect().united(it->mapRectToScene(it->childrenBoundingRect()));
+    }
+    gone_area_ = scene.itemsBoundingRect();
+    QPainter p(&gone_picture_);
+    scene.render(&p, gone_area_, gone_area_);
+}
+
+std::optional<QRectF> OneLineScene::place_of_gone(Ref ref) const {
+    const auto it = gone_places_.find(ref);
+    return it == gone_places_.end() ? std::nullopt : std::optional(it->second);
 }
 
 void OneLineScene::refresh_all() {
@@ -569,9 +626,14 @@ void OneLineScene::set_quantity(FaultQuantity quantity) {
 
 void OneLineScene::set_colors(const DiagramColors& colors) {
     ctx_.colors = colors;
-    preview_->setPen(QPen(colors.accent, 1.5, Qt::DashLine));
-    refresh_all();
-    update();
+    if (ctx_.differences.gone.empty()) {
+        preview_->setPen(QPen(colors.accent, 1.5, Qt::DashLine));
+        refresh_all();
+        update();
+        return;
+    }
+    draw_gone();
+    rebuild();
 }
 
 void OneLineScene::set_grid_visible(bool visible) {

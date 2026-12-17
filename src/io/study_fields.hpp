@@ -29,11 +29,11 @@ template <class V> void fields(V& v, Xfmr3Graphic& o) {
 }
 
 template <class V> void fields(V& v, Substation& o) {
-    v("id", o.id); v("name", o.name); v("latitude", o.latitude); v("longitude", o.longitude);
+    v("id", o.id); v("uid", o.uid); v("name", o.name); v("latitude", o.latitude); v("longitude", o.longitude);
 }
 
 template <class V> void fields(V& v, Bus& o) {
-    v("id", o.id); v("name", o.name); v("base_kv", o.base_kv); v("type", o.type, BusType::Isolated);
+    v("id", o.id); v("uid", o.uid); v("name", o.name); v("base_kv", o.base_kv); v("type", o.type, BusType::Isolated);
     v("area", o.area); v("zone", o.zone); v("substation_id", o.substation_id);
     v("v_mag_pu", o.v_mag_pu); v("v_ang_deg", o.v_ang_deg); v("v_min_pu", o.v_min_pu); v("v_max_pu", o.v_max_pu);
     v("pos_x", o.pos_x); v("pos_y", o.pos_y); v("has_pos", o.has_position);
@@ -41,7 +41,7 @@ template <class V> void fields(V& v, Bus& o) {
 }
 
 template <class V> void fields(V& v, TransmissionLine& o) {
-    v("id", o.id); v("name", o.name); v("ckt", o.circuit_id); v("bus_from", o.bus_from); v("bus_to", o.bus_to);
+    v("id", o.id); v("uid", o.uid); v("name", o.name); v("ckt", o.circuit_id); v("bus_from", o.bus_from); v("bus_to", o.bus_to);
     v("r1_pu", o.r1_pu); v("x1_pu", o.x1_pu); v("b1_pu", o.b1_pu);
     v("r2_pu", o.r2_pu); v("x2_pu", o.x2_pu); v("b2_pu", o.b2_pu);
     v("r0_pu", o.r0_pu); v("x0_pu", o.x0_pu); v("b0_pu", o.b0_pu);
@@ -56,14 +56,14 @@ template <class V> void fields(V& v, TransmissionLine& o) {
 }
 
 template <class V> void fields(V& v, MutualCouplingPair& o) {
-    v("id", o.id); v("line1_id", o.line1_id); v("line2_id", o.line2_id);
+    v("id", o.id); v("uid", o.uid); v("line1_id", o.line1_id); v("line2_id", o.line2_id);
     v("from_pct_1", o.from_pct_1); v("to_pct_1", o.to_pct_1);
     v("from_pct_2", o.from_pct_2); v("to_pct_2", o.to_pct_2);
     v("rm0_pu", o.rm0_pu); v("xm0_pu", o.xm0_pu);
 }
 
 template <class V> void fields(V& v, Transformer2W& o) {
-    v("id", o.id); v("name", o.name); v("ckt", o.circuit_id);
+    v("id", o.id); v("uid", o.uid); v("name", o.name); v("ckt", o.circuit_id);
     v("bus_primary", o.bus_primary); v("bus_secondary", o.bus_secondary);
     v("r1_pu", o.r1_pu); v("x1_pu", o.x1_pu); v("r0_pu", o.r0_pu); v("x0_pu", o.x0_pu);
     v("g_mag_pu", o.g_mag_pu); v("b_mag_pu", o.b_mag_pu);
@@ -85,7 +85,7 @@ template <class V> void fields(V& v, Transformer2W& o) {
 }
 
 template <class V> void fields(V& v, Transformer3W& o) {
-    v("id", o.id); v("name", o.name);
+    v("id", o.id); v("uid", o.uid); v("name", o.name);
     v("bus_primary", o.bus_primary); v("bus_secondary", o.bus_secondary); v("bus_tertiary", o.bus_tertiary);
     v("z1_p_pu", o.z1_p_pu); v("z1_s_pu", o.z1_s_pu); v("z1_t_pu", o.z1_t_pu);
     v("z0_p_pu", o.z0_p_pu); v("z0_s_pu", o.z0_s_pu); v("z0_t_pu", o.z0_t_pu);
@@ -102,7 +102,7 @@ template <class V> void fields(V& v, Transformer3W& o) {
 }
 
 template <class V> void fields(V& v, Generator& o) {
-    v("id", o.id); v("name", o.name); v("bus_id", o.bus_id);
+    v("id", o.id); v("uid", o.uid); v("name", o.name); v("bus_id", o.bus_id);
     v("p_mw", o.p_mw); v("q_mvar", o.q_mvar); v("q_min_mvar", o.q_min_mvar); v("q_max_mvar", o.q_max_mvar);
     v("v_set_pu", o.v_set_pu); v("mva_base", o.mva_base);
     v("ra_pu", o.ra_pu); v("xd_sub_pu", o.xd_sub_pu); v("xd_tran_pu", o.xd_tran_pu); v("xd_sync_pu", o.xd_sync_pu);
@@ -112,7 +112,7 @@ template <class V> void fields(V& v, Generator& o) {
 }
 
 template <class V> void fields(V& v, InverterBasedResource& o) {
-    v("id", o.id); v("name", o.name); v("bus_id", o.bus_id);
+    v("id", o.id); v("uid", o.uid); v("name", o.name); v("bus_id", o.bus_id);
     v("p_mw", o.p_mw); v("q_mvar", o.q_mvar); v("v_set_pu", o.v_set_pu);
     v("q_min_mvar", o.q_min_mvar); v("q_max_mvar", o.q_max_mvar); v("mva_rating", o.mva_rating);
     v("i_max_pu", o.i_max_pu); v("k_v1", o.k_v1); v("k_v2", o.k_v2);
@@ -122,19 +122,19 @@ template <class V> void fields(V& v, InverterBasedResource& o) {
 }
 
 template <class V> void fields(V& v, Load& o) {
-    v("id", o.id); v("name", o.name); v("bus_id", o.bus_id); v("p_mw", o.p_mw); v("q_mvar", o.q_mvar);
+    v("id", o.id); v("uid", o.uid); v("name", o.name); v("bus_id", o.bus_id); v("p_mw", o.p_mw); v("q_mvar", o.q_mvar);
     v("zip_z_frac", o.zip_z_frac); v("zip_i_frac", o.zip_i_frac); v("zip_p_frac", o.zip_p_frac);
     v("include_in_short_circuit", o.include_in_short_circuit); v("grounded_wye", o.grounded_wye);
     v("in_service", o.in_service); v("graphic", o.graphic);
 }
 
 template <class V> void fields(V& v, Shunt& o) {
-    v("id", o.id); v("name", o.name); v("bus_id", o.bus_id); v("g_mw", o.g_mw); v("b_mvar", o.b_mvar);
+    v("id", o.id); v("uid", o.uid); v("name", o.name); v("bus_id", o.bus_id); v("g_mw", o.g_mw); v("b_mvar", o.b_mvar);
     v("grounded_wye", o.grounded_wye); v("in_service", o.in_service); v("graphic", o.graphic);
 }
 
 template <class V> void fields(V& v, GroundingBank& o) {
-    v("id", o.id); v("name", o.name); v("bus_id", o.bus_id);
+    v("id", o.id); v("uid", o.uid); v("name", o.name); v("bus_id", o.bus_id);
     v("r0_pu", o.r0_pu); v("x0_pu", o.x0_pu); v("rn_pu", o.rn_pu); v("xn_pu", o.xn_pu);
     v("in_service", o.in_service); v("graphic", o.graphic);
 }
@@ -145,7 +145,7 @@ template <class V> void fields(V& v, protection::InstrumentTransformers& o) {
 }
 
 template <class V> void fields(V& v, protection::OvercurrentElement& o) {
-    v("id", o.id); fields(v, o.transformers);
+    v("id", o.id); v("uid", o.uid); fields(v, o.transformers);
     v("quantity", o.quantity, protection::OCQuantity::PositiveSeqI1);
     v("curve", o.curve, protection::TCCCurveType::IEC_ShortTimeInverse);
     v("pickup_sec_amps", o.pickup_sec_amps); v("time_dial", o.time_dial);
@@ -162,7 +162,7 @@ template <class V> void fields(V& v, protection::OvercurrentElement& o) {
 }
 
 template <class V> void fields(V& v, protection::DistanceZone& o) {
-    v("id", o.id); fields(v, o.transformers);
+    v("id", o.id); v("uid", o.uid); fields(v, o.transformers);
     v("zone_number", o.zone_number);
     v("loop_type", o.loop_type, protection::DistanceLoopType::Ground21G);
     v("shape", o.shape, protection::DistanceZoneShape::Quadrilateral);
@@ -183,7 +183,7 @@ template <class V> void fields(V& v, protection::DistanceZone& o) {
 }
 
 template <class V> void fields(V& v, protection::DifferentialElement& o) {
-    v("id", o.id); fields(v, o.transformers);
+    v("id", o.id); v("uid", o.uid); fields(v, o.transformers);
     v("is_alpha_plane", o.is_alpha_plane); v("remote_relay_group_id", o.remote_relay_group_id);
     v("second_remote_relay_group_id", o.second_remote_relay_group_id);
     v("pickup_diff_sec_amps", o.pickup_diff_sec_amps);
@@ -201,7 +201,7 @@ template <class V> void fields(V& v, protection::PilotSchemeConfig& o) {
 }
 
 template <class V> void fields(V& v, protection::RelayDevice& o) {
-    v("id", o.id); v("role", o.role); v("manufacturer", o.manufacturer); v("model", o.model);
+    v("id", o.id); v("uid", o.uid); v("role", o.role); v("manufacturer", o.manufacturer); v("model", o.model);
     v("serial_number", o.serial_number); v("firmware", o.firmware); v("settings_date", o.settings_date);
     v("notes", o.notes); v("in_service", o.in_service);
 }
@@ -209,7 +209,7 @@ template <class V> void fields(V& v, protection::RelayDevice& o) {
 template <class V> void fields(V& v, Ref& o) { v("kind", o.kind, Kind::GroundingBank); v("id", o.id); }
 
 template <class V> void fields(V& v, protection::RelayGroup& o) {
-    v("id", o.id); v("name", o.name); v("branch", o.branch); v("end", o.end, End::ThirdNeutral);
+    v("id", o.id); v("uid", o.uid); v("name", o.name); v("branch", o.branch); v("end", o.end, End::ThirdNeutral);
     v("breaker_interrupt_time_sec", o.breaker_interrupt_time_sec);
     v("oc_elements", o.oc_elements); v("distance_zones", o.distance_zones); v("diff_elements", o.diff_elements);
     v("pilot_scheme", o.pilot_scheme); v("devices", o.devices); v("in_service", o.in_service);
@@ -220,7 +220,7 @@ template <class V> void fields(V& v, study::Setting& o) {
 }
 
 template <class V> void fields(V& v, study::Case& o) {
-    v("id", o.id); v("name", o.name); v("load_scale", o.load_scale); v("generation_scale", o.generation_scale);
+    v("id", o.id); v("uid", o.uid); v("name", o.name); v("load_scale", o.load_scale); v("generation_scale", o.generation_scale);
     v("outages", o.outages); v("restored", o.restored); v("settings", o.settings);
 }
 
@@ -256,7 +256,7 @@ template <class V> void fields(V& v, study::FlowNumbers& o) {
 template <class V> void fields(V& v, study::StudyTerminal& o) { v("branch", o.branch); v("end", o.end, End::ThirdNeutral); }
 
 template <class V> void fields(V& v, study::CaseStudy& o) {
-    v("id", o.id); v("name", o.name); v("type", o.type, study::StudyType::PowerFlow);
+    v("id", o.id); v("uid", o.uid); v("name", o.name); v("type", o.type, study::StudyType::PowerFlow);
     v("terminals", o.terminals); v("notes", o.notes);
     fields(v, static_cast<study::FlowSetup&>(o));
 }

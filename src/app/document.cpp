@@ -1,6 +1,7 @@
 #include "document.hpp"
 
 #include <vail/edit/diagram.hpp>
+#include <vail/edit/records.hpp>
 
 #include <QFile>
 #include <QSaveFile>
@@ -37,11 +38,13 @@ void Document::show(std::shared_ptr<const Study> study, Change change) {
 }
 
 void Document::commit(const QString& description, Study edited, Change change) {
+    edit::settle_identities(edited, study_.get());
     undo_.push(new StudyCommand(*this, description, std::make_shared<const Study>(std::move(edited)), change));
 }
 
 void Document::reset(Study study, const QString& path) {
     diagram::place_missing(study.network);
+    edit::derive_identities(study);
     undo_.clear();
     path_ = path;
     ++opened_;
@@ -49,11 +52,15 @@ void Document::reset(Study study, const QString& path) {
     emit path_changed();
 }
 
-void Document::open(const QString& path) {
+Study Document::read(const QString& path) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) throw std::runtime_error(file.errorString().toStdString());
-    reset(io::JsonModelIO::from_json_string(file.readAll().toStdString()), path);
+    Study study = io::JsonModelIO::from_json_string(file.readAll().toStdString());
+    diagram::place_missing(study.network);
+    return study;
 }
+
+void Document::open(const QString& path) { reset(read(path), path); }
 
 void Document::save(const QString& path) {
     const std::string text = io::JsonModelIO::to_json_string(*study_);

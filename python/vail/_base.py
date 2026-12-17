@@ -65,7 +65,7 @@ class Equipment:
         object.__setattr__(self, "id", id)
 
     def __setattr__(self, name: str, value: Any) -> None:
-        if name in ("study", "id"):
+        if name in ("study", "id", "uid"):
             raise StudyError(f"{name} cannot be changed." + (" Use renumber()." if self.kind == "bus" and name == "id" else ""))
         _refuse_unknown(self, name)
         object.__setattr__(self, name, value)
@@ -103,6 +103,12 @@ class Equipment:
         """Delete it, with anything that cannot exist without it, such as the branches on a deleted bus."""
         self.study._core.remove(self.kind, self.id)
         self.study._changed()
+
+    @property
+    def uid(self) -> str:
+        """What tells it apart from every other item, for as long as it exists. Unlike its number, it never changes and is never used
+        again, so it finds the same item in another version of the study."""
+        return self._get("uid")
 
     @property
     def exists(self) -> bool:

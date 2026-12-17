@@ -41,4 +41,5 @@ void run_transformer_tests();
 void run_open_conductor_tests();
 void run_sparse_tests();
 void run_exchange_tests();
+void run_compare_tests();
 } // namespace vail::tests

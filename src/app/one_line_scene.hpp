@@ -4,6 +4,7 @@
 
 #include <QGraphicsScene>
 #include <QGraphicsView>
+#include <QPicture>
 
 #include <functional>
 #include <map>
@@ -56,6 +57,12 @@ public:
     [[nodiscard]] const powerflow::PowerFlowResult* results() const { return ctx_.results; }
     [[nodiscard]] const shortcircuit::FaultResult* fault() const { return ctx_.fault; }
     void set_quantity(FaultQuantity quantity);
+
+    /// Mark what differs from another version of the study. What was deleted is drawn where it was.
+    void set_differences(Differences differences);
+    [[nodiscard]] const Differences& differences() const { return ctx_.differences; }
+    /// Where something that was deleted is drawn.
+    [[nodiscard]] std::optional<QRectF> place_of_gone(Ref ref) const;
 
     /// The terminals of the study that is open. Their relays stand out.
     void set_study(std::vector<study::StudyTerminal> terminals);
@@ -120,6 +127,7 @@ private:
     void rebuild();
     void show_conditions(const study::Case* conditions);
     void compute_lanes();
+    void draw_gone();
     void refresh_all();
     void update_handles();
     void update_marker();
@@ -164,6 +172,9 @@ private:
     int chosen_relay_{0};
     std::vector<Ref> select_after_rebuild_;
     std::vector<QGraphicsItem*> handles_;
+    QPicture gone_picture_; // what was deleted since the version it is compared with
+    QRectF gone_area_;
+    std::map<Ref, QRectF> gone_places_;
     Drag drag_;
 
     QGraphicsPathItem* marker_{nullptr}; // where the fault is

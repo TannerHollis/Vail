@@ -8,8 +8,10 @@
 #include <io/study_fields.hpp>
 #include <vail/core/benchmarks.hpp>
 #include <vail/core/parallel.hpp>
+#include <vail/edit/records.hpp>
 #include <vail/edit/relay_edit.hpp>
 #include <vail/edit/study_edit.hpp>
+#include <vail/project/compare.hpp>
 #include <vail/powerflow/power_flow_solver.hpp>
 #include <vail/protection/coordination.hpp>
 #include <vail/protection/damage.hpp>
@@ -66,6 +68,7 @@ Owned to_py(const std::string& v) {
     // Files can hold names in another encoding; show those rather than fail.
     return own(PyUnicode_DecodeUTF8(v.data(), static_cast<Py_ssize_t>(v.size()), "replace"));
 }
+Owned to_py(const Identity& v) { return to_py(v.text); }
 Owned to_py(Complex v) { return own(PyComplex_FromDoubles(v.real(), v.imag())); }
 Owned to_py(Owned v) { return v; }
 Owned to_py(const std::optional<Real>& v) { return v ? to_py(*v) : own(Py_NewRef(Py_None)); }
@@ -217,6 +220,7 @@ void assign(bool& v, PyObject* o, const char* key) {
 }
 
 void assign(std::string& v, PyObject* o, const char* key) { v = text(o, key); }
+void assign(Identity& v, PyObject* o, const char* key) { v.text = text(o, key); }
 
 void assign(Complex& v, PyObject* o, const char* key) {
     const bool unsuitable = PyUnicode_Check(o) || PyBool_Check(o);
@@ -354,11 +358,15 @@ struct Setter {
     const char* want;
     PyObject* value;
     bool found{false};
+    bool within{false}; // a part of a relay, which comes as a whole
 
     template <class T> void operator()(const char* key, T& v) {
         if (std::strcmp(want, key) != 0) return;
         found = true;
-        if constexpr (is_struct<T>) {
+        if constexpr (std::is_same_v<T, Identity>) {
+            if (!within) wrong(key, "never changes");
+            assign(v, value, key);
+        } else if constexpr (is_struct<T>) {
             if (!PyDict_Check(value)) wrong(key, "should be a dictionary");
             T draft = v;
             fill(draft, value);
@@ -369,7 +377,7 @@ struct Setter {
             T all;
             for (const auto& item : items_of(value, key)) {
                 if (!PyDict_Check(item.get())) wrong(key, "should list dictionaries");
-                fill(all.emplace_back(), item.get());
+                fill(all.emplace_back(), item.get(), true);
             }
             v = std::move(all);
         } else {
@@ -382,14 +390,14 @@ struct Setter {
         v = enum_value<E>(value, key);
     }
 
-    template <class T> static void one(T& item, const std::string& key, PyObject* value) {
-        Setter set{key.c_str(), value};
+    template <class T> static void one(T& item, const std::string& key, PyObject* value, bool within = false) {
+        Setter set{key.c_str(), value, false, within};
         io::fields(set, item);
         if (!set.found) throw StudyError("There is no field called \"" + key + "\".");
     }
-    template <class T> static void fill(T& item, PyObject* dict) {
+    template <class T> static void fill(T& item, PyObject* dict, bool within = false) {
         PyObject *key = nullptr, *value = nullptr; // borrowed
-        for (Py_ssize_t at = 0; PyDict_Next(dict, &at, &key, &value);) one(item, text(key, "A field name"), value);
+        for (Py_ssize_t at = 0; PyDict_Next(dict, &at, &key, &value);) one(item, text(key, "A field name"), value, within);
     }
 };
 
@@ -408,6 +416,7 @@ struct Describer {
         else if constexpr (std::is_same_v<T, std::vector<std::pair<Real, Real>>>) return "list[tuple[float, float]]";
         else return "dict";
     }
+    void operator()(const char*, Identity&) {} // not a setting
     template <class T> void operator()(const char* key, T& v) {
         Getter get{key, nullptr};
         get(key, v);
@@ -506,7 +515,8 @@ T* find(Model& m, int kind, std::vector<T>& all, int id) {
     const auto valid = [&](auto it) { return it != index.end() && it->second < all.size() && all[it->second].id == id; };
     auto it = index.find(id);
     if (valid(it)) return &all[it->second];
-    if (it == index.end() && index.size() == all.size()) return nullptr; // up to date, and not there
+    // The size says nothing: a bus with another number leaves it as it was.
+    if (std::none_of(all.begin(), all.end(), [id](const T& e) { return e.id == id; })) return nullptr;
     index.clear();
     for (std::size_t i = 0; i < all.size(); ++i) index[all[i].id] = i;
     it = index.find(id);
@@ -640,6 +650,11 @@ void parse(PyObject* args, const char* format, Out... out) {
 
 // --- Study methods: model ---------------------------------------------------
 
+Study with_identities(Study sample) {
+    edit::derive_identities(sample);
+    return sample;
+}
+
 PyObject* study_new(PyTypeObject* type, PyObject* args, PyObject*) {
     return guarded([&] {
         const char* source = nullptr;
@@ -649,8 +664,8 @@ PyObject* study_new(PyTypeObject* type, PyObject* args, PyObject*) {
         if (from == "new") return wrap(type, {});
         if (from == "file" && value) return wrap(type, io::JsonModelIO::load_file(value));
         if (from == "text" && value) return wrap(type, io::JsonModelIO::from_json_string(value));
-        if (from == "6-bus") return wrap(type, {benchmarks::create_aspen_benchmark_6bus(), benchmarks::create_aspen_benchmark_relays(), {}});
-        if (from == "14-bus") return wrap(type, {benchmarks::create_ieee14_protection_benchmark(), {}, {}});
+        if (from == "6-bus") return wrap(type, with_identities({benchmarks::create_aspen_benchmark_6bus(), benchmarks::create_aspen_benchmark_relays(), {}}));
+        if (from == "14-bus") return wrap(type, with_identities({benchmarks::create_ieee14_protection_benchmark(), {}, {}}));
         throw StudyError("There is no sample called \"" + from + "\".");
     });
 }
@@ -662,8 +677,15 @@ void study_free(PyObject* self) {
     Py_DECREF(type);
 }
 
+/// The study, with an identity for everything that was added to it.
+Study& settled(PyObject* self) {
+    Study& s = model(self).study;
+    edit::settle_identities(s);
+    return s;
+}
+
 PyObject* study_copy(PyObject* self, PyObject*) {
-    return guarded([&] { return wrap(Py_TYPE(self), model(self).study); });
+    return guarded([&] { return wrap(Py_TYPE(self), settled(self)); });
 }
 
 PyObject* study_restore(PyObject* self, PyObject* args) {
@@ -685,7 +707,7 @@ PyObject* study_place_missing(PyObject* self, PyObject*) {
 
 PyObject* study_to_text(PyObject* self, PyObject*) {
     return guarded([&] {
-        const Study& s = model(self).study;
+        const Study& s = settled(self);
         return to_py(io::JsonModelIO::to_json_string(s));
     });
 }
@@ -694,7 +716,7 @@ PyObject* study_save(PyObject* self, PyObject* args) {
     return guarded([&] {
         const char* path = nullptr;
         parse(args, "s", &path);
-        const Study& s = model(self).study;
+        const Study& s = settled(self);
         if (!io::JsonModelIO::save_file(path, s.network, s.relay_groups, s.cases)) throw StudyError(std::string(path) + " could not be written.");
         return none();
     });
@@ -761,6 +783,7 @@ PyObject* study_get(PyObject* self, PyObject* args) {
         int id = 0;
         parse(args, "sis", &kind, &id, &field);
         const int k = kind_number(kind);
+        if (std::strcmp(field, "uid") == 0) settled(self);
         return with(model(self).study, k, [&](auto& all) { return field_of(need(model(self), k, all, id), field); });
     });
 }
@@ -1965,6 +1988,37 @@ PyObject* study_duplicate(PyObject* self, PyObject* args) {
     });
 }
 
+// --- Comparing ----------------------------------------------------------------
+
+/// ([(what, kind, name, within, number, identity, about, [(field, before, after, about, name in the file)])], other base, by number)
+PyObject* study_compare(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        PyObject* other = nullptr;
+        parse(args, "O!", Py_TYPE(self), &other);
+        const auto found = project::compare(settled(self), settled(other));
+        static constexpr const char* kAbout[] = {"model", "drawing", "results"};
+        static constexpr const char* kWhat[] = {"added", "deleted", "changed"};
+        const auto about = [](project::Topic t) { return kAbout[static_cast<int>(t)]; };
+        const auto fields = [&about](const std::vector<project::FieldChange>& all, auto label) {
+            return list_of(all, [&](const project::FieldChange& f) { return tuple(label(f.field).value_or(f.field), f.before_text, f.after_text, about(f.topic), f.field); });
+        };
+        Owned out = own(PyList_New(0));
+        const auto add = [&out](const Owned& row) {
+            if (PyList_Append(out.get(), row.get()) < 0) throw PythonError{};
+        };
+        if (!found.system.empty()) {
+            add(tuple("changed", "Study", "", "", 0, "", "model", fields(found.system, [](const std::string& f) { return project::system_field_text(f); })));
+        }
+        for (const auto& i : found.items) {
+            const bool part = i.kind == edit::RecordKind::Pair || i.kind == edit::RecordKind::PairCase || i.kind == edit::RecordKind::Coverage;
+            add(tuple(kWhat[static_cast<int>(i.what)], project::kind_text(i.kind), i.name, i.within, int{i.after_number ? i.after_number : i.before_number},
+                      part && i.key.find(" > ") != std::string::npos ? std::string() : i.key, about(i.topic()),
+                      fields(i.fields, [&i](const std::string& f) { return project::field_text(i.kind, f); })));
+        }
+        return tuple(std::move(out), bool{found.other_base}, bool{found.by_number});
+    });
+}
+
 // --- Module -----------------------------------------------------------------
 
 template <class T>
@@ -1998,6 +2052,7 @@ PyObject* module_schema(PyObject*, PyObject*) {
 PyMethodDef study_methods[] = {
     {"copy", study_copy, METH_NOARGS, nullptr},
     {"restore", study_restore, METH_VARARGS, nullptr},
+    {"compare", study_compare, METH_VARARGS, nullptr},
     {"place_missing", study_place_missing, METH_NOARGS, nullptr},
     {"to_text", study_to_text, METH_NOARGS, nullptr},
     {"save", study_save, METH_VARARGS, nullptr},

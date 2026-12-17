@@ -1,6 +1,7 @@
 #include "test_harness.hpp"
 
 #include <vail/core/benchmarks.hpp>
+#include <vail/edit/records.hpp>
 #include <vail/edit/relay_edit.hpp>
 #include <vail/study/results.hpp>
 
@@ -637,6 +638,7 @@ void covering() {
     const auto out = row(o, "Z2P", 2).outages;
     VAIL_CHECK(out.size() == 1 && (out[0] == Ref(Kind::Line, 3) || out[0] == Ref(Kind::Generator, 2)));
 
+    edit::derive_identities(s);
     // What was found is kept in the file, follows names, and goes out of date with the relay.
     VAIL_CHECK(io::JsonModelIO::from_json_string(io::JsonModelIO::to_json_string(s)).cases == s.cases);
     auto renamed = s;
@@ -862,6 +864,7 @@ void studies() {
     c.line_id = 2;
     c.accepted = PairResult{PairVerdict::Good, "Z1P", "Z2P", 0.0, 0.35, 0.35};
     s.cases.pair_cases = {c};
+    edit::derive_identities(s);
     const auto back = io::JsonModelIO::from_json_string(io::JsonModelIO::to_json_string(s));
     VAIL_CHECK(back.cases == s.cases);
     const auto refused = [](const edit::Study& bad) {

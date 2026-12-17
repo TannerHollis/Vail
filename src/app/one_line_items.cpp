@@ -178,7 +178,39 @@ std::pair<QString, QString> fault_flow(const DrawContext& ctx, Ref ref, const Bu
     return {};
 }
 
+QColor difference_color(Difference what, const DiagramColors& colors) {
+    return what == Difference::Added ? colors.added : what == Difference::Deleted ? colors.deleted : colors.changed;
+}
+
 } // namespace
+
+void paint_difference(QPainter* p, QPointF at, Difference what, const DiagramColors& colors) {
+    p->save();
+    p->setRenderHint(QPainter::Antialiasing);
+    p->setPen(QPen(colors.canvas, 1.5));
+    p->setBrush(difference_color(what, colors));
+    p->drawEllipse(at, 7.0, 7.0);
+    p->setPen(QPen(colors.canvas, 2.0, Qt::SolidLine, Qt::FlatCap));
+    if (what == Difference::Changed) {
+        p->setPen(Qt::NoPen);
+        p->setBrush(colors.canvas);
+        p->drawEllipse(at, 2.2, 2.2);
+    } else {
+        p->drawLine(at - QPointF(4, 0), at + QPointF(4, 0));
+        if (what == Difference::Added) p->drawLine(at - QPointF(0, 4), at + QPointF(0, 4));
+    }
+    p->restore();
+}
+
+QIcon difference_icon(Difference what, const DiagramColors& colors) {
+    QPixmap picture(48, 48);
+    picture.setDevicePixelRatio(3.0);
+    picture.fill(Qt::transparent);
+    QPainter p(&picture);
+    paint_difference(&p, {8, 8}, what, colors);
+    p.end();
+    return QIcon(picture);
+}
 
 std::vector<DiagramPoint> branch_path(const DrawContext& ctx, Ref ref) {
     const NetworkModel& net = *ctx.network;
@@ -312,6 +344,13 @@ void EquipmentItem::refresh() {
     hit_ = stroker.createStroke(strokes_);
     hit_ = hit_.united(outlines_).united(solids_);
     bounds_ = hit_.boundingRect().adjusted(-4, -4, 4, 4);
+    const auto differs = ctx_.differences.equipment.find(ref_);
+    difference_ = differs == ctx_.differences.equipment.end() ? std::nullopt : std::optional(differs->second);
+    if (difference_) {
+        const bool branch = ref_.kind == Kind::Line || ref_.kind == Kind::Transformer2W;
+        badge_ = branch ? strokes_.pointAtPercent(0.3) : strokes_.united(outlines_).boundingRect().topRight() + QPointF(8, -4);
+        bounds_ = bounds_.united(QRectF(badge_ - QPointF(9, 9), QSizeF(18, 18)));
+    }
     setOpacity(in_service_ ? 1.0 : kDimmed);
     update();
 }
@@ -538,6 +577,18 @@ void EquipmentItem::paint_arrows(QPainter* p) const {
 void EquipmentItem::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*) {
     p->setRenderHint(QPainter::Antialiasing);
     const QColor color = in_service_ ? color_ : ctx_.colors.out_of_service;
+    if (difference_) {
+        QColor glow = difference_color(*difference_, ctx_.colors);
+        glow.setAlpha(120);
+        QPen halo(glow, width_ + 8.0);
+        halo.setCapStyle(Qt::RoundCap);
+        halo.setJoinStyle(Qt::RoundJoin);
+        p->setPen(halo);
+        p->setBrush(Qt::NoBrush);
+        p->drawPath(strokes_);
+        p->drawPath(outlines_);
+        p->drawPath(solids_);
+    }
     if (isSelected()) {
         QColor glow = ctx_.colors.accent;
         glow.setAlpha(110);
@@ -564,6 +615,7 @@ void EquipmentItem::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*
     if (outlines_.isEmpty()) {
         p->drawPath(strokes_);
         paint_arrows(p);
+        if (difference_) paint_difference(p, badge_, *difference_, ctx_.colors);
         return;
     }
     // Keep the conductor out of the symbol, but draw the symbol's own inner strokes on top.
@@ -582,6 +634,7 @@ void EquipmentItem::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*
     p->setBrush(Qt::NoBrush);
     p->drawPath(outlines_);
     paint_arrows(p);
+    if (difference_) paint_difference(p, badge_, *difference_, ctx_.colors);
 }
 
 RelayMark::RelayMark(study::StudyTerminal at, const DrawContext& ctx) : at_(at), ctx_(ctx) {
@@ -621,6 +674,15 @@ void RelayMark::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*) {
     p->setRenderHint(QPainter::Antialiasing);
     const QColor accent = ctx_.colors.accent;
     const bool picking = look_ >= Look::Candidate;
+    const auto differs = ctx_.differences.relays.find(at_);
+    const bool marked = differs != ctx_.differences.relays.end() && !picking;
+    if (marked) {
+        QColor halo = difference_color(differs->second, ctx_.colors);
+        halo.setAlphaF(0.5f);
+        p->setPen(Qt::NoPen);
+        p->setBrush(halo);
+        p->drawEllipse(QPointF(0, 0), 10.0, 10.0);
+    }
     if (picking || chosen_) {
         QColor halo = accent;
         halo.setAlphaF(look_ == Look::Picked ? 0.6f : picking ? 0.35f : 0.25f);
@@ -645,6 +707,7 @@ void RelayMark::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*) {
     p->setPen(QPen(color, picking ? 2.0 : 1.5));
     p->setBrush(hollow ? ctx_.colors.canvas : color);
     p->drawRect(QRectF(-half, -half, 2.0 * half, 2.0 * half));
+    if (marked) paint_difference(p, {10, -10}, differs->second, ctx_.colors);
 }
 
 } // namespace vail::app

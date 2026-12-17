@@ -241,6 +241,34 @@ A phasor quantity stores the three sequence components and works out the phases 
 The package needs no other packages for calculations, tables, and Excel files. The workbook writer is a short module that writes the
 compressed text files inside an `.xlsx` file directly. Plots need `matplotlib`, and `to_pandas()` needs `pandas`.
 
+## Compare two studies {#compare}
+
+The function `vail.compare` lists what differs between two studies. Each can be a study or a file:
+
+```python
+import vail
+
+before = vail.sample("6-bus")
+after = before.copy()
+after.lines[1].x1_pu = 0.09
+after.lines[1].name = "NORTH 1"
+after.loads[1].remove()
+print(vail.compare(before, after))
+```
+
+The output is as follows:
+
+```output
+Line NORTH 1: Name: LINE_2_3_CKT1 → NORTH 1, X1: 0.08 pu → 0.09 pu, X2: 0.08 pu → 0.09 pu
+Load LOAD_SUBB_138 deleted
+```
+
+The result is a tuple of changes, each with its `kind`, `name`, and `fields`, so a script can act on it. To leave out what only moved on
+the diagram, use `.about("model")`. To get a table for Excel, use `.table().to_excel("changes.xlsx")`.
+
+A line is recognized by its identity, `line.uid`, which stays the same when you change its name or number.
+[Study files](14-study-files.md#identities) explains identities.
+
 ## Seven tasks
 
 The first six of the following scripts are complete. They use the sample studies, so you can run them as they are. In the window, replace
@@ -729,6 +757,7 @@ The following table lists the files behind this chapter.
 | `python/vail/equipment.py` | The generated classes |
 | `python/tools/generate_equipment.py` | The generator, with the descriptions of all fields |
 | `python/vail/_base.py`, `_study.py`, `_pairs.py` | Handles, collections, the study, and coordination pairs |
+| `python/vail/_compare.py` | The comparison of two studies |
 | `python/vail/results.py`, `table.py`, `_xlsx.py`, `_plots.py` | Results, tables, workbooks, and plots |
 | `python/vail/_host.py`, `_live.py`, `_window_backend.py` | Running in the window: messages, live study, and plots |
 | `src/app/script_host.cpp` | Starting, stopping, and answering the Python process |

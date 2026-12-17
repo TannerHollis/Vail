@@ -118,7 +118,7 @@ std::string network_text(const NetworkModel& net) {
     plain(n.loads_mut());
     plain(n.shunts_mut());
     plain(n.grounding_banks_mut());
-    return io::JsonModelIO::to_json_string(n, {}, {});
+    return io::JsonModelIO::fingerprint_text(n);
 }
 
 std::string relays_text(const edit::Study& study, const std::vector<int>& ids) {
@@ -132,7 +132,7 @@ std::string relays_text(const edit::Study& study, const std::vector<int>& ids) {
             d = std::move(plain);
         }
     }
-    return io::JsonModelIO::to_json_string(NetworkModel(study.network.base_mva(), 60.0), relays, {});
+    return io::JsonModelIO::fingerprint_text(NetworkModel(study.network.base_mva(), 60.0), relays);
 }
 
 } // namespace vail::study

@@ -5,6 +5,7 @@
 #include "../src/app/pair_cases.hpp"
 #include "../src/app/pair_dialog.hpp"
 #include "../src/app/cases.hpp"
+#include "../src/app/compare_panel.hpp"
 #include "../src/app/coordination_panel.hpp"
 #include "../src/app/equipment_dialog.hpp"
 #include "../src/app/main_window.hpp"
@@ -3055,6 +3056,97 @@ private slots:
         w.panel->findChild<QPushButton*>("study_relays")->click();
         w.window.load_sample({benchmarks::create_ieee14_protection_benchmark(), {}, {}});
         QVERIFY(!w.scene->picking());
+    }
+
+    void compares_with_a_file() {
+        QTemporaryDir folder;
+        const QString path = folder.filePath("north.json");
+        Pairs w;
+        w.window.resize(1500, 950);
+        w.window.show();
+        auto& doc = w.window.document();
+        doc.save(path);
+        auto* panel = w.window.findChild<ComparePanel*>();
+        auto* tree = panel->findChild<QTreeWidget*>();
+        auto* dock = w.window.findChild<QDockWidget*>("changes");
+        QVERIFY(dock->isHidden());
+
+        trigger(w.window, "Compare with Saved Version");
+        QVERIFY(!dock->isHidden() && panel->changes().empty() && tree->topLevelItemCount() == 0);
+
+        // It follows every change, and marks what differs.
+        Study s = w.study();
+        s.network.lines_mut()[0].x1_pu *= 1.2;
+        s.relay_groups[1].distance_zones[0].reach_ohms *= 0.9;
+        s.network.buses_mut()[5].pos_x += 40.0;
+        Generator g;
+        g.id = 9;
+        g.name = "NEW";
+        g.bus_id = 2;
+        s.network.generators_mut().push_back(g);
+        edit::remove(s, {{Kind::Load, s.network.loads()[0].id}, {Kind::Line, 3}});
+        diagram::place_missing(s.network);
+        doc.commit("Several", s);
+        QTRY_VERIFY(!panel->changes().empty());
+        const auto& marks = w.scene->differences();
+        QVERIFY(marks.equipment.at({Kind::Line, 1}) == Difference::Changed);
+        QVERIFY(marks.equipment.at({Kind::Generator, 9}) == Difference::Added);
+        QCOMPARE(marks.gone.size(), 2u);
+        QVERIFY(w.scene->place_of_gone({Kind::Line, 3}) && !w.scene->item({Kind::Line, 3}));
+        QVERIFY(!marks.relays.empty());
+        QVERIFY(!marks.equipment.contains({Kind::Bus, s.network.buses()[5].id})); // it only moved
+        panel->findChildren<QCheckBox*>()[0]->setChecked(true);
+        QVERIFY(w.scene->differences().equipment.contains({Kind::Bus, s.network.buses()[5].id}));
+        if (qEnvironmentVariableIsSet("VAIL_SHOTS")) w.window.grab().save(qEnvironmentVariable("VAIL_SHOTS") + "/changes.png");
+
+        // A row leads to what it is about.
+        const auto find = [&](const QString& text) -> QTreeWidgetItem* {
+            for (QTreeWidgetItemIterator it(tree); *it; ++it) {
+                if ((*it)->text(0).contains(text)) return *it;
+            }
+            return nullptr;
+        };
+        QVERIFY(find("X1"));
+        tree->setCurrentItem(find("X1"));
+        QCOMPARE(w.scene->selected(), (std::vector<Ref>{{Kind::Line, 1}}));
+        auto* zone = find("Distance zone");
+        QVERIFY(zone && zone->parent()->text(0) == QString::fromStdString(s.relay_groups[1].name));
+        tree->setCurrentItem(zone);
+        QCOMPARE(w.relays->selected()->relay, s.relay_groups[1].id);
+        tree->setCurrentItem(find(QString::fromStdString(w.study().network.generators().back().name)));
+        zone->setExpanded(false);
+
+        // What the user chose to see stays through the next change. Nothing that is drawn as deleted can be clicked.
+        doc.undo_stack().undo();
+        QTRY_VERIFY(panel->changes().empty());
+        QVERIFY(w.scene->differences().equipment.empty() && !w.scene->place_of_gone({Kind::Line, 3}));
+        doc.undo_stack().redo();
+        QTRY_VERIFY(!panel->changes().empty());
+        QVERIFY(!find("Distance zone")->isExpanded() && find("Distance zone")->parent()->isExpanded());
+        panel->findChild<QLineEdit*>()->setText("x1");
+        QCOMPARE(panel->shown().size(), 2u); // the deleted line had one too
+        QCOMPARE(panel->rows().size(), 3);
+        panel->findChild<QLineEdit*>()->clear();
+        QVERIFY(panel->rows().size() > 5);
+        save_csv(folder.filePath("changes.csv"), panel->rows());
+        QFile csv(folder.filePath("changes.csv"));
+        QVERIFY(csv.open(QIODevice::ReadOnly) && csv.readAll().startsWith("\xEF\xBB\xBFType,Name,Part of,Change,Value,Before,Now\r\n"));
+
+        // Colors follow the theme, also of what is gone.
+        ThemeManager::instance().apply("light");
+        QVERIFY(w.scene->place_of_gone({Kind::Line, 3}));
+        if (qEnvironmentVariableIsSet("VAIL_SHOTS")) w.window.grab().save(qEnvironmentVariable("VAIL_SHOTS") + "/changes_light.png");
+        ThemeManager::instance().apply("dark");
+
+        // Saving does not change what it is compared with. Closing the panel or opening another study ends it.
+        doc.save(path);
+        QVERIFY(!panel->changes().empty());
+        dock->close();
+        QTRY_VERIFY(w.scene->differences().gone.empty() && w.scene->differences().equipment.empty());
+        trigger(w.window, "Compare with Saved Version");
+        QVERIFY(!dock->isHidden() && panel->changes().empty());
+        w.window.load_sample({benchmarks::create_ieee14_protection_benchmark(), {}, {}});
+        QVERIFY(dock->isHidden());
     }
 
 };

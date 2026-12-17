@@ -95,6 +95,18 @@ protected:
 
 } // namespace
 
+void save_csv(const QString& path, const QList<QStringList>& rows) {
+    static const QRegularExpression special("[,\"\r\n]");
+    QString out;
+    for (QStringList row : rows) {
+        for (QString& text : row) {
+            if (text.contains(special)) text = '"' + text.replace("\"", "\"\"") + '"';
+        }
+        out += row.join(',') + "\r\n";
+    }
+    write_file(path, "\xEF\xBB\xBF" + out.toUtf8()); // the mark at the start makes Excel read it as UTF-8
+}
+
 // --- Plots -----------------------------------------------------------------
 
 PlotView::PlotView(QWidget* parent) : QGraphicsView(parent) {
@@ -277,19 +289,15 @@ QString TableView::copied_text() const {
 }
 
 void TableView::save(const QString& path) const {
-    const auto quoted = [](QString text) {
-        static const QRegularExpression special("[,\"\r\n]");
-        return text.contains(special) ? '"' + text.replace("\"", "\"\"") + '"' : text;
-    };
-    QString out;
+    QList<QStringList> rows;
     for (int r = -1; r < order_->rowCount(); ++r) {
         QStringList line;
         for (int c = 0; c < order_->columnCount(); ++c) {
-            line << quoted(r < 0 ? order_->headerData(c, Qt::Horizontal).toString() : model_->full_text(order_->mapToSource(order_->index(r, c)).row(), c));
+            line << (r < 0 ? order_->headerData(c, Qt::Horizontal).toString() : model_->full_text(order_->mapToSource(order_->index(r, c)).row(), c));
         }
-        out += line.join(',') + "\r\n";
+        rows << line;
     }
-    write_file(path, "\xEF\xBB\xBF" + out.toUtf8()); // the mark at the start makes Excel read it as UTF-8
+    save_csv(path, rows);
 }
 
 bool TableView::eventFilter(QObject* watched, QEvent* event) {

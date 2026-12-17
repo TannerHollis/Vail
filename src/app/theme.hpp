@@ -21,6 +21,9 @@ struct DiagramColors {
     QColor out_of_service;
     QColor accent;         // selection and drawing aids
     std::vector<QColor> voltage; // highest level first; see voltage_color()
+    QColor added;                // against another version of the study
+    QColor deleted;
+    QColor changed;
 
     [[nodiscard]] QColor voltage_color(Real kv) const;
 

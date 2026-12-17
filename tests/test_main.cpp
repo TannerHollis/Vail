@@ -38,6 +38,8 @@ int main() {
         vail::tests::run_sparse_tests();
         std::cout << "Running exchange format tests...\n";
         vail::tests::run_exchange_tests();
+        std::cout << "Running comparison tests...\n";
+        vail::tests::run_compare_tests();
 
         std::cout << "All tests passed.\n";
         return 0;

@@ -508,6 +508,7 @@ void MainWindow::duplicate_case(CaseRef ref) {
             if (!saved) return 0;
             auto copy = *saved;
             copy.id = next_id(all);
+            copy.uid = new_identity();
             const std::string wanted = tr("%1 copy").arg(QString::fromStdString(copy.name)).toStdString();
             copy.name = free_name(all, wanted);
             all.push_back(copy);

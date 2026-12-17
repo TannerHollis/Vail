@@ -136,6 +136,7 @@ struct OvercurrentElement {
     /// Evaluate operating time in seconds for a given multiple of pickup M = I / I_pickup.
     /// Returns std::nullopt if M < 1.0.
     [[nodiscard]] std::optional<Real> compute_curve_time_sec(Real multiple_m) const noexcept;
+    Identity uid;
 };
 
 enum class DistanceZoneShape : std::uint8_t {
@@ -210,6 +211,7 @@ struct DistanceZone {
         Complex z_app_ohms,
         Complex v_loop_fault = {1.0, 0.0},
         Complex v_loop_mem = {1.0, 0.0}) const noexcept;
+    Identity uid;
 };
 
 /// The role that an element has in the pilot scheme. Automatic: what looks in reverse blocks, zone 1 underreaches and zone 2
@@ -244,6 +246,7 @@ struct DifferentialElement {
     Real slope_breakpoint_sec_amps{10.0};
     Real delay_sec{0.016}; // ~1 cycle high-speed differential
     bool enabled{true};
+    Identity uid;
 };
 
 /// Pilot / Teleprotection Logic Scheme type (ASPEN OneLiner Scheme parity)
@@ -280,6 +283,7 @@ struct RelayDevice {
     std::string settings_date;
     std::string notes;
     bool in_service{true};
+    Identity uid;
 };
 
 /// The relays at one place: at one end of a line or transformer, looking into it, or in the neutral of a transformer winding
@@ -318,6 +322,7 @@ struct RelayGroup {
         const auto* d = device_of(e.id);
         return !d || d->in_service;
     }
+    Identity uid;
 };
 
 /// Evaluation result of a single protective element for a specific fault condition.

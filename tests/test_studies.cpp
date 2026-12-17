@@ -1,6 +1,7 @@
 #include "test_harness.hpp"
 
 #include <vail/protection/coordination.hpp>
+#include <vail/edit/records.hpp>
 #include <vail/study/trip_times.hpp>
 #include <vail/core/benchmarks.hpp>
 #include <vail/study/results.hpp>
@@ -92,6 +93,7 @@ void check_file() {
     s.cases.contingencies[1].restored = {{Kind::Load, 1}};
     study::accept(s.cases, study::evaluate(s));
     VAIL_CHECK(s.cases.contingencies[0].accepted && s.cases.contingencies[1].accepted);
+    edit::derive_identities(s);
     const auto back = io::JsonModelIO::from_json_string(io::JsonModelIO::to_json_string(s));
     VAIL_CHECK(back.cases.studies == s.cases.studies);
     VAIL_CHECK(back.cases.contingencies == s.cases.contingencies);

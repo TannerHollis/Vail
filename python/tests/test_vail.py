@@ -1701,6 +1701,71 @@ class Plots(unittest.TestCase):
                 bad()
 
 
+class Compare(unittest.TestCase):
+    def test_what_changed(self):
+        before = vail.sample("6-bus")
+        self.assertEqual(len(vail.compare(before, before.copy())), 0)
+        after = before.copy()
+        line = after.lines[1]
+        line.x1_pu *= 2
+        after.lines.add(2, 3, name="NEW", x1_pu=0.1)
+        after.loads[1].remove()
+        after.buses[6].renumber(60)
+        after.relays[1].overcurrent["67P"].pickup_sec_amps = 9
+        found = vail.compare(before, after)
+        rows = {(r["kind"], r["what"], r["field"]): r for r in found.table()}
+        self.assertEqual(rows["Line", "changed", "X1"]["after"], f"{line.x1_pu:.5g} pu")
+        self.assertEqual(rows["Bus", "changed", "Number"]["after"], "60")
+        self.assertEqual(rows["Overcurrent element", "changed", "Pickup"]["within"], after.relays[1].name)
+        self.assertIn(("Line", "added", ""), rows)
+        self.assertIn(("Load", "deleted", ""), rows)
+        self.assertEqual({c.what for c in found if c.kind == "Line"}, {"added", "changed"})
+        self.assertIn("X1: ", str(found))
+        self.assertFalse(found.about("drawing"))
+
+    def test_identity(self):
+        study = vail.sample("6-bus")
+        bus = study.buses[2]
+        uid = bus.uid
+        with self.assertRaisesRegex(vail.StudyError, "cannot be changed"):
+            bus.uid = "other"
+        with self.assertRaisesRegex(vail.StudyError, "never changes"):
+            study._core.set("bus", 2, {"uid": "other"})
+        bus.renumber(20)
+        self.assertEqual(bus.uid, uid)
+        self.assertEqual(study.buses[20].name, bus.name)
+        last = study.lines[4]
+        old = last.uid
+        last.remove()
+        new = study.lines.add(20, 3, x1_pu=0.1)
+        self.assertEqual(new.id, 4)
+        self.assertNotEqual(new.uid, old)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "a.json"
+            study.save(path)
+            self.assertEqual(vail.open(path).lines[4].uid, new.uid)
+            self.assertFalse(vail.compare(path, study))
+
+    def test_file_from_before_identities(self):
+        """Made with the last version that had none, after searches for three pairs and all relays."""
+        path = Path(__file__).parent / "data" / "version_5.json"
+        study = vail.open(path)
+        self.assertEqual(vail.open(path).lines[1].uid, study.lines[1].uid)
+        searched = [p for p in study.pairs if p.searched]
+        self.assertEqual(len(searched), 3)
+        stored = [r["searched"] for part in ("pairs", "coverage") for r in json.loads(path.read_text(encoding="utf-8"))[part]]
+        self.assertEqual(len(stored), 7)
+        # A search of today stores the same fingerprint, so none of them looks out of date.
+        for pair in searched:
+            pair.find_worst()
+        study.find_coverage()
+        now = json.loads(study._core.to_text())
+        self.assertEqual([r["searched"] for part in ("pairs", "coverage") for r in now[part]], stored)
+        found = vail.compare(path, study)
+        self.assertEqual([str(c) for c in found], [])
+        self.assertEqual(vail.compare(path, vail.sample("6-bus")).about("model").table()["field"], ["Name"])
+
+
 class Generated(unittest.TestCase):
     def test_equipment_classes_are_up_to_date(self):
         spec = importlib.util.spec_from_file_location("generate_equipment", TOOLS / "generate_equipment.py")

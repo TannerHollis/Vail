@@ -43,6 +43,13 @@ public:
     [[nodiscard]] static study::Cases cases_from_json_string(const std::string& json_text);
 
     [[nodiscard]] static SystemStudyBundle load_file(const std::string& filepath);
+
+    /// For telling whether a model is the same as before. It never changes with the version of the file, and leaves identities out.
+    /// Studies store hashes of it, so it has to stay as it is: another text would make every search look out of date.
+    [[nodiscard]] static std::string fingerprint_text(const NetworkModel& net, const std::vector<protection::RelayGroup>& relays = {});
+
+private:
+    static std::string to_text(const NetworkModel& net, const std::vector<protection::RelayGroup>& relays, const study::Cases& cases, int version);
 };
 
 /// The main equipment of a study as plain text, one piece in each line, for reading and for small conversions. The layout is

@@ -1,5 +1,6 @@
 #include "records.hpp"
 
+#include <vail/edit/records.hpp>
 #include <vail/io/model_io.hpp>
 
 #include <algorithm>
@@ -216,6 +217,11 @@ struct Importer {
         }
     }
 
+    /// The numbers of these records only count them, so a line more would change all that follow. The buses and the circuit stay.
+    static std::string place(const char* what, int from, int to, const std::string& circuit) {
+        return what + ("-" + std::to_string(from)) + "/" + std::to_string(to) + "/" + circuit;
+    }
+
     void add_shunt(int bus, Real mw, Real mvar, bool in_service, const std::string& name) {
         if (mw == 0.0 && mvar == 0.0) return;
         Shunt s{};
@@ -225,6 +231,7 @@ struct Importer {
         s.g_mw = mw;
         s.b_mvar = mvar;
         s.in_service = in_service;
+        s.uid.text = "shunt-" + std::to_string(bus) + "/" + name;
         net.add_shunt(std::move(s));
     }
 
@@ -246,6 +253,7 @@ struct Importer {
                 ld.zip_i_frac = part == 1 ? 1.0 : 0.0;
                 ld.zip_z_frac = part == 2 ? 1.0 : 0.0;
                 ld.in_service = r.whole(2, 1) != 0;
+                ld.uid.text = "load-" + std::to_string(bus) + "/" + r.text(1, "1") + "/" + std::to_string(part);
                 net.add_load(std::move(ld));
             }
         }
@@ -290,6 +298,7 @@ struct Importer {
             g.xd_sub_pu = g.x2_pu = r.number(10 + more, 1.0) * to_system;
             if (r.number(11 + more) != 0.0 || r.number(12 + more) != 0.0) ++counts["step-up"];
             g.in_service = r.whole(14 + more, 1) != 0;
+            g.uid.text = "generator-" + std::to_string(bus) + "/" + r.text(1, "1");
             machines[{bus, r.text(1, "1")}] = net.generators().size();
             net.add_generator(std::move(g));
         }
@@ -307,6 +316,7 @@ struct Importer {
             require_bus(l.bus_to, r.line);
             l.circuit_id = r.text(2, "1");
             l.name = version >= 34 && !r.text(6).empty() ? r.text(6) : between(l.bus_from, l.bus_to, l.circuit_id);
+            l.uid.text = place("line", l.bus_from, l.bus_to, l.circuit_id);
             l.r1_pu = l.r2_pu = r.number(3);
             l.x1_pu = l.x2_pu = r.number(4);
             l.b1_pu = l.b2_pu = r.number(5);
@@ -366,6 +376,7 @@ struct Importer {
                 x.circuit_id = circuit;
                 x.bus_primary = a;
                 x.bus_secondary = b;
+                x.uid.text = place("transformer", a, b, circuit);
                 const Complex z1 = leakage(z, 0, cz);
                 x.r1_pu = x.r0_pu = z1.real();
                 x.x1_pu = x.x0_pu = z1.imag();
@@ -418,6 +429,7 @@ struct Importer {
             x.bus_primary = a;
             x.bus_secondary = b;
             x.bus_tertiary = c;
+            x.uid.text = place("transformer3", a, b, circuit) + "/" + std::to_string(c);
             const Complex ab = leakage(z, 0, cz), bc = leakage(z, 3, cz), ca = leakage(z, 6, cz);
             x.z1_p_pu = x.z0_p_pu = (ab + ca - bc) / 2.0;
             x.z1_s_pu = x.z0_s_pu = (ab + bc - ca) / 2.0;
@@ -842,6 +854,7 @@ SystemStudyBundle PsseRawSeqIO::from_raw_and_seq_strings(const std::string& raw_
     SystemStudyBundle out;
     out.network = std::move(in.net);
     out.warnings = std::move(in.warnings);
+    edit::derive_identities(out);
     return out;
 }
 

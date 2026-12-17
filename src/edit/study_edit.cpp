@@ -164,6 +164,7 @@ std::vector<Ref> paste(Study& study, const Study& source, Real dx, Real dy) {
     for (Bus b : clip.network.buses()) {
         const int old_id = b.id;
         b.id = 0;
+        b.uid = new_identity();
         b.pos_x += dx;
         b.pos_y += dy;
         // Two reference buses would fight; the copy becomes an ordinary regulated bus.
@@ -176,6 +177,7 @@ std::vector<Ref> paste(Study& study, const Study& source, Real dx, Real dy) {
     for (TransmissionLine l : clip.network.lines()) {
         const int old_id = l.id;
         l.id = 0;
+        l.uid = new_identity();
         l.bus_from = bus_ids.at(l.bus_from);
         l.bus_to = bus_ids.at(l.bus_to);
         for (auto& p : l.graphic.bends) shift(p);
@@ -184,12 +186,14 @@ std::vector<Ref> paste(Study& study, const Study& source, Real dx, Real dy) {
     }
     for (MutualCouplingPair m : clip.network.mutuals()) {
         m.id = 0;
+        m.uid = new_identity();
         m.line1_id = line_ids.at(m.line1_id);
         m.line2_id = line_ids.at(m.line2_id);
         net.add_mutual_coupling(m);
     }
     for (Transformer2W x : clip.network.transformers_2w()) {
         x.id = 0;
+        x.uid = new_identity();
         x.bus_primary = bus_ids.at(x.bus_primary);
         x.bus_secondary = bus_ids.at(x.bus_secondary);
         const auto controlled = bus_ids.find(x.controlled_bus);
@@ -199,6 +203,7 @@ std::vector<Ref> paste(Study& study, const Study& source, Real dx, Real dy) {
     }
     for (Transformer3W x : clip.network.transformers_3w()) {
         x.id = 0;
+        x.uid = new_identity();
         x.bus_primary = bus_ids.at(x.bus_primary);
         x.bus_secondary = bus_ids.at(x.bus_secondary);
         x.bus_tertiary = bus_ids.at(x.bus_tertiary);
@@ -208,6 +213,7 @@ std::vector<Ref> paste(Study& study, const Study& source, Real dx, Real dy) {
     const auto attach = [&](auto items, Kind kind, auto add) {
         for (auto& e : items) {
             e.id = 0;
+            e.uid = new_identity();
             e.bus_id = bus_ids.at(e.bus_id);
             added.push_back({kind, add(std::move(e))});
         }

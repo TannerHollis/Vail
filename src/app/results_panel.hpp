@@ -14,6 +14,9 @@ class QTabWidget;
 
 namespace vail::app {
 
+/// Save rows as a table that Excel opens. Throws std::runtime_error.
+void save_csv(const QString& path, const QList<QStringList>& rows);
+
 /// A figure from a script. The wheel zooms, dragging moves, and a double click shows all of it.
 class PlotView : public QGraphicsView {
     Q_OBJECT

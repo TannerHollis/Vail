@@ -1,6 +1,7 @@
 #include "study_fields.hpp"
 
 #include <vail/edit/relay_edit.hpp>
+#include <vail/edit/records.hpp>
 #include <vail/edit/study_edit.hpp>
 #include <vail/io/json.hpp>
 #include <vail/io/model_io.hpp>
@@ -28,7 +29,7 @@ using json::Value;
 
 constexpr const char* kFormat = "vail-study";
 constexpr const char* kOldFormat = "vale-study"; // the name was once misspelled
-constexpr int kVersion = 5; // 2: everything in the model; 3: cases; 4: studies; 5: roles in pilot schemes
+constexpr int kVersion = 6; // 2: everything in the model; 3: cases; 4: studies; 5: roles in pilot schemes; 6: identities
 
 // ---------------------------------------------------------------------------
 
@@ -39,6 +40,9 @@ struct Writer {
     void operator()(const char* key, int& v) { out.emplace_back(key, Value{static_cast<double>(v)}); }
     void operator()(const char* key, double& v) { out.emplace_back(key, Value{v}); }
     void operator()(const char* key, std::string& v) { out.emplace_back(key, Value{v}); }
+    void operator()(const char* key, Identity& v) {
+        if (!v.empty()) out.emplace_back(key, Value{v.text});
+    }
     void operator()(const char* key, Complex& v) { out.emplace_back(key, pair(v.real(), v.imag())); }
     template <std::size_t N>
     void operator()(const char* key, std::array<bool, N>& v) {
@@ -153,6 +157,7 @@ struct Reader {
         if (!s) fail(key, "should be text");
         v = *s;
     }
+    void operator()(const char* key, Identity& v) { (*this)(key, v.text); }
     void operator()(const char* key, Complex& v) {
         if (const auto* f = json::find(in, key)) {
             const auto p = pair(*f, key);
@@ -354,8 +359,22 @@ std::string JsonModelIO::to_json_string(
     const NetworkModel& net,
     const std::vector<protection::RelayGroup>& relays,
     const study::Cases& cases) {
+    return to_text(net, relays, cases, kVersion);
+}
+
+std::string JsonModelIO::fingerprint_text(const NetworkModel& net, const std::vector<protection::RelayGroup>& relays) {
+    SystemStudyBundle plain{net, relays, {}, {}};
+    edit::clear_identities(plain);
+    return to_text(plain.network, plain.relay_groups, {}, 5); // the version when the first fingerprints were stored in files
+}
+
+std::string JsonModelIO::to_text(
+    const NetworkModel& net,
+    const std::vector<protection::RelayGroup>& relays,
+    const study::Cases& cases,
+    int version) {
     std::string out = std::string("{\n  \"format\": \"") + kFormat + "\",\n  \"version\": " +
-                      std::to_string(kVersion) + ",\n  \"base_mva\": ";
+                      std::to_string(version) + ",\n  \"base_mva\": ";
     json::write(out, Value{net.base_mva()});
     out += ",\n  \"frequency_hz\": ";
     json::write(out, Value{net.frequency_hz()});
@@ -448,6 +467,7 @@ SystemStudyBundle JsonModelIO::from_json_string(const std::string& json_text) {
     }
     read_cases(r, s.cases);
     check_references(s);
+    edit::derive_identities(s);
     return s;
 }
 

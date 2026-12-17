@@ -45,8 +45,8 @@ together with the functions that work on it.
 | 8 | Coordination pairs of the selected relay | `RelaysPanel` |
 | 9 | Status bar: hints, the case on screen, and the size of the network | `MainWindow` |
 
-Some panels stay closed until they have something to show: **Model Check**, **Fault Levels**, **Scripts**, **Output**, and
-**Results**. Two more windows open beside the main one. The coordination window has the relay charts, and the power flow window has a
+Some panels stay closed until they have something to show: **Model Check**, **Fault Levels**, **Changes**, **Scripts**, **Output**,
+and **Results**. Two more windows open beside the main one. The coordination window has the relay charts, and the power flow window has a
 table for each power flow study. They have no parent window, so each has its own button in the taskbar and can sit on another monitor.
 
 ## Five Qt ideas {#qt}
@@ -585,6 +585,13 @@ column has the operating time for the fault on screen. Double-click an element t
 is committed when you finish it, so there is no **OK** button, and **Ctrl+Z** takes back one field at a time. The lower half lists the
 coordination pairs of the selected relay.
 
+### Changes
+
+The **Changes** panel lists what differs from another version of the study, and marks it on the diagram. `MainWindow` keeps that other
+version and compares again 300 milliseconds after your last change. The panel only shows the list and filters it. What was deleted is no
+longer in the study, so the scene draws it from the other version, with the same class `EquipmentItem`, and puts the picture behind
+everything else. It can't be selected. [Study files](14-study-files.md#compare) explains how to use the panel.
+
 ## Coordination window {#coordination-window}
 
 **Study > Relay Coordination** (**F7**) opens the coordination window. At its left is the study: every pair, its checks, and their worst
@@ -723,6 +730,7 @@ screen until it ends. The following figure and table show how Vail divides its w
 | --- | --- |
 | A fault, a power flow, and the relay times for them | UI thread |
 | **Fault Levels at All Buses**, the **Times** page, the path of a fault on the **Reach** page | UI thread |
+| The **Changes** panel. A study with 3,000 buses takes about 0.15 s | UI thread |
 | All saved studies, after each change | `StudyRunner`, in the background |
 | **Find Worst Cases** | `SearchRunner`, in the background, with progress and a way to stop |
 | Scripts, and completion in the editor | Two separate Python processes |
@@ -756,7 +764,7 @@ Three details make this safe:
 
 Inside these calculations, `in_parallel` from `include/vail/core/parallel.hpp` shares the work over all processor cores.
 
-> **Limitation:** The work in the first two rows of the table holds the window until it ends. **Fault Levels at All Buses** solves four
+> **Limitation:** The work in the first three rows of the table holds the window until it ends. **Fault Levels at All Buses** solves four
 > faults for each bus, one after the other, so a large network takes the longest. It has no progress bar and can't be stopped. Accepting
 > results also solves them again on the UI thread.
 
@@ -803,6 +811,7 @@ The following table lists the main files of this chapter. [Source map](C-source-
 | `src/app/panels.cpp` | Equipment list, properties, fault panel, and fault levels |
 | `src/app/relays_panel.cpp`, `coordination_panel.cpp` | Relay settings, and the charts of the coordination window |
 | `src/app/study_results.cpp`, `pair_cases.cpp` | `StudyRunner`, `SearchRunner`, and the tables with their results |
+| `src/app/compare_panel.cpp` | The list of changes, and what to mark for it |
 | `src/app/script_host.cpp`, `script_editor.cpp` | The Python process, and the editor |
 | `src/app/theme.cpp` | All colors, the style sheet, and icons |
 | `tests/test_app.cpp` | Tests of the window |

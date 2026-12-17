@@ -1,5 +1,6 @@
 #include "records.hpp"
 
+#include <vail/edit/records.hpp>
 #include <vail/io/model_io.hpp>
 #include <vail/protection/coordination.hpp>
 #include <vail/study/run.hpp>
@@ -138,6 +139,7 @@ SystemStudyBundle EquipmentTextIO::from_text(const std::string& text) {
             bundle.relay_groups.push_back(std::move(rg));
         }
     }
+    edit::derive_identities(bundle);
     return bundle;
 }
 

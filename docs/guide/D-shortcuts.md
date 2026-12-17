@@ -18,6 +18,8 @@ The following table lists the keys of the **File** and **Edit** menus.
 | **File > Open...** | **Ctrl+O** | |
 | **File > Save** | **Ctrl+S** | Saves the script if the focus is in the **Scripts** panel, and otherwise the study |
 | **File > Save As...** | **Ctrl+Shift+S** | Saves the study under another name |
+| **File > Compare with Saved Version** | | Lists and marks what you changed since the last save |
+| **File > Compare with File...** | | Lists and marks what differs from another file |
 | **File > Exit** | **Alt+F4** | |
 | **Edit > Undo** | **Ctrl+Z** | |
 | **Edit > Redo** | **Ctrl+Y**, **Ctrl+Shift+Z** | |
@@ -142,6 +144,7 @@ The following table lists what keys and the mouse do in the lists of the main wi
 | **Relays** | Double-click a relay or element | Opens its settings. **Esc** closes them |
 | **Relays**, pairs | Double-click | Opens the trip matrix |
 | **Model Check** | Click a row | Selects the equipment that it is about |
+| **Changes** | Click a row | Shows the item on the diagram, or the place where it was |
 | **Fault Levels** | Double-click a value | Shows that fault on the diagram |
 | **Fault Levels**, **Results** | Click a column heading | Sorts the table |
 | **Results**, plot | Wheel, drag, or double-click | Zooms, moves, or shows the whole plot |

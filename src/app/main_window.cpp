@@ -42,7 +42,7 @@ namespace vail::app {
 namespace {
 
 constexpr int kMaxRecent = 8;
-constexpr int kLayoutVersion = 8; // raise when panels are added, so an older saved layout does not misplace them
+constexpr int kLayoutVersion = 9; // raise when panels are added, so an older saved layout does not misplace them
 const char* kFilter = QT_TRANSLATE_NOOP("MainWindow", "Vail studies (*.json)");
 
 } // namespace
@@ -90,6 +90,7 @@ MainWindow::MainWindow(QWidget* parent) : Window(parent) {
     restoreState(settings.value("window_layout").toByteArray(), kLayoutVersion);
     issues_dock_->hide(); // nothing to show in these yet
     levels_dock_->hide();
+    compare_dock_->hide();
 
     connect(split_, &SplitView::context_menu_requested, this, [this](OneLineView* view, const QPoint& at) {
         if (scene_->tool() != OneLineScene::Tool::Select) return;
@@ -124,6 +125,7 @@ MainWindow::MainWindow(QWidget* parent) : Window(parent) {
         else if (!relays_->selected() || relays_->selected()->relay != id) relays_->select({id, RelayRef::Part::Relay, {}});
     });
     connect(&doc_, &Document::path_changed, this, &MainWindow::update_title);
+    connect(&doc_, &Document::path_changed, this, &MainWindow::update_actions);
     connect(&doc_.undo_stack(), &QUndoStack::cleanChanged, this, &MainWindow::update_title);
     connect(&doc_, &Document::changed, this, [this](Document::Change change) {
         const bool switched = follow_contingency(change == Document::Change::Network);
@@ -131,6 +133,8 @@ MainWindow::MainWindow(QWidget* parent) : Window(parent) {
         if (scene_->picking() && (doc_.opened() != picking_file_ || (picking_for_ && !find_number(doc_.study().cases.studies, picking_for_)))) finish_picking(false);
         coordination_->set_study(doc_, scene_->fault(), change);
         relays_->set_study(doc_, scene_->fault(), change);
+        if (compared_ && doc_.opened() != compared_open_) stop_comparing();
+        if (compared_) compare_wait_.start();
         if (change != Document::Change::Drawing) {
             cases_->show_cases(doc_.study());
             solve_studies();
@@ -155,6 +159,7 @@ MainWindow::MainWindow(QWidget* parent) : Window(parent) {
         equipment_->show_network(doc_.network());
         cases_->show_cases(doc_.study());
         show_study_results(study_results_->study_id());
+        if (compared_) update_comparison();
         update_actions();
     });
     cases_->show_cases(doc_.study());
@@ -254,6 +259,18 @@ void MainWindow::build_panels() {
         inspector_->setCurrentWidget(fault_panel_);
         run_fault();
     });
+    compare_ = new ComparePanel;
+    compare_dock_ = dock(tr("Changes"), "changes", compare_, Qt::BottomDockWidgetArea);
+    tabifyDockWidget(issues_dock_, compare_dock_);
+    compare_wait_.setSingleShot(true);
+    compare_wait_.setInterval(300); // several changes in a row are compared once
+    connect(&compare_wait_, &QTimer::timeout, this, &MainWindow::update_comparison);
+    connect(compare_, &ComparePanel::chosen, this, &MainWindow::show_change);
+    connect(compare_, &ComparePanel::filtered, this, &MainWindow::mark_differences);
+    connect(compare_, &ComparePanel::stop_requested, this, &MainWindow::stop_comparing);
+    connect(compare_dock_, &QDockWidget::visibilityChanged, this, [this](bool visible) {
+        if (!visible && compare_dock_->isHidden()) stop_comparing(); // closed, and not only behind another panel
+    });
     study_results_ = new StudyResultsPanel;
     connect(study_results_, &StudyResultsPanel::run_requested, this, [this](CaseRef ref) {
         cases_->select(ref);
@@ -307,7 +324,7 @@ void MainWindow::build_panels() {
     build_pair_panel();
     for (StudyWindow* w : {coordination_window_, flow_window_}) w->restore_layout();
     pair_cases_dock_->hide(); // until there are cases to show
-    for (QDockWidget* d : {issues_dock_, levels_dock_, scripts_dock_, output_dock_, results_dock_}) d->hide();
+    for (QDockWidget* d : {issues_dock_, levels_dock_, compare_dock_, scripts_dock_, output_dock_, results_dock_}) d->hide();
     resizeDocks({equipment_dock_, scripts_dock_, inspector_dock_}, {230, 520, 320}, Qt::Horizontal);
     resizeDocks({levels_dock_}, {230}, Qt::Vertical);
     resizeDocks({equipment_dock_, cases_dock_}, {400, 380}, Qt::Vertical);
@@ -380,6 +397,13 @@ void MainWindow::build_actions() {
     }), "save");
     bar->addAction(save_study);
     add(file, tr("Save &As..."), QKeySequence("Ctrl+Shift+S"), [this] { save_as(); });
+    file->addSeparator();
+    compare_saved_ = add(file, tr("Compare with Sa&ved Version"), {}, [this] { compare_with(doc_.path()); });
+    add(file, tr("Co&mpare with File..."), {}, [this] {
+        const QString path = QFileDialog::getOpenFileName(this, tr("Compare with File"), QFileInfo(doc_.path()).path(), tr(kFilter));
+        if (!path.isEmpty()) compare_with(path);
+    });
+    file->addSeparator();
     with_icon(add(file, tr("&Export Diagram as PDF..."), {}, [this] { export_pdf(); }), "pdf");
     file->addSeparator();
     add(file, tr("E&xit"), QKeySequence("Alt+F4"), [this] { close(); });
@@ -617,6 +641,7 @@ void MainWindow::update_title() {
 }
 
 void MainWindow::update_actions() {
+    compare_saved_->setEnabled(!doc_.path().isEmpty());
     const auto refs = scene_->selected();
     bool bus = false;
     bool branch = false;
@@ -875,6 +900,56 @@ void MainWindow::check_model() {
     const auto found = edit::check(network());
     show_issues(found);
     if (found.empty()) statusBar()->showMessage(tr("No problems found."), 5000);
+}
+
+void MainWindow::compare_with(const QString& path) {
+    Study other;
+    try {
+        other = Document::read(path);
+    } catch (const std::exception& e) {
+        QMessageBox::warning(this, tr("Compare"), tr("%1 could not be opened.\n\n%2").arg(QFileInfo(path).fileName(), QString::fromUtf8(e.what())));
+        return;
+    }
+    const QFileInfo file(path);
+    compared_ = std::make_shared<const Study>(std::move(other));
+    compared_file_ = file != QFileInfo(doc_.path());
+    compared_open_ = doc_.opened();
+    // The time, because saving the open study does not change what it is compared with.
+    compared_name_ = tr("%1, saved %2").arg(file.fileName(), QLocale().toString(file.lastModified(), QLocale::ShortFormat));
+    update_comparison();
+    compare_dock_->show();
+    compare_dock_->raise();
+}
+
+void MainWindow::update_comparison() {
+    compare_wait_.stop();
+    if (!compared_) return;
+    compare_->show_changes(compared_name_, project::compare(*compared_, doc_.study()), compared_file_);
+    mark_differences();
+}
+
+void MainWindow::mark_differences() {
+    if (compared_) scene_->set_differences(differences_of(compare_->shown(), compared_, doc_.study()));
+}
+
+void MainWindow::stop_comparing() {
+    if (!compared_) return;
+    compared_.reset();
+    compare_wait_.stop();
+    compare_->clear();
+    scene_->set_differences({});
+    compare_dock_->hide();
+}
+
+void MainWindow::show_change(const project::ItemChange& change) {
+    if (change.after_place) {
+        show_equipment(*change.after_place);
+        const bool of_relay = change.kind >= edit::RecordKind::RelayGroup && change.kind <= edit::RecordKind::Differential;
+        if (of_relay && find_number(doc_.study().relay_groups, change.after_number)) relays_->select({change.after_number, RelayRef::Part::Relay, {}});
+    } else if (change.before_place) {
+        scene_->clearSelection();
+        if (const auto place = scene_->place_of_gone(*change.before_place)) split_->active()->ensureVisible(*place, 100, 100);
+    }
 }
 
 void MainWindow::clear_fault() {

@@ -124,6 +124,7 @@ The following table lists the properties of an `Equipment`.
 | <span style="white-space:nowrap">`kind`</span> | <span style="white-space:nowrap">`str`</span> | What it is, as a word such as "line". |
 | <span style="white-space:nowrap">`study`</span> | <span style="white-space:nowrap">`Study`</span> | The study it is in. |
 | <span style="white-space:nowrap">`id`</span> | <span style="white-space:nowrap">`int`</span> | Its number in the study. |
+| <span style="white-space:nowrap">`uid`</span> | <span style="white-space:nowrap">`str`</span> | What tells it apart from every other item, for as long as it exists. Unlike its number, it never changes and is never used again, so it finds the same item in another version of the study. *Read only.* |
 | <span style="white-space:nowrap">`exists`</span> | <span style="white-space:nowrap">`bool`</span> | False once it has been deleted. *Read only.* |
 
 The following table lists the methods of an `Equipment`.
@@ -1421,6 +1422,59 @@ The following table lists the properties of a `FaultPoint`.
 | <span style="white-space:nowrap">`ground_amps`</span> | <span style="white-space:nowrap">`float`</span> | Current into the ground at the fault, amps. |
 | <span style="white-space:nowrap">`mva`</span> | <span style="white-space:nowrap">`float`</span> | Fault level, MVA: the largest phase current at nominal voltage. |
 | <span style="white-space:nowrap">`percent`</span> | <span style="white-space:nowrap">`float \| None`</span> | Position along the line, percent from bus_from, or None for a bus. |
+
+## Comparing {#comparing}
+
+`vail.compare(a, b)` lists what differs between two studies. [Study files](14-study-files.md#compare) explains how items are matched.
+
+### Comparison {#comparison}
+
+The differences between two studies: one Change for each item. Empty if they are the same. From `vail.compare(before, after)`. It is a tuple of `Change`.
+
+The following table lists the properties of a `Comparison`.
+
+| Property | Type | Description |
+|---|---|---|
+| <span style="white-space:nowrap">`other_base`</span> | <span style="white-space:nowrap">`bool`</span> | True if the studies have different bases. Values in per unit are then on the base of the first one. |
+| <span style="white-space:nowrap">`by_number`</span> | <span style="white-space:nowrap">`bool`</span> | True if some items were matched by their number, because a file is older than identities. If two such files were changed separately, the same number can be something else in each. |
+
+The following table lists the methods of a `Comparison`.
+
+| Method | Returns | Description |
+|---|---|---|
+| <span style="white-space:nowrap">`about(what)`</span> | <span style="white-space:nowrap">`Comparison`</span> | Only the changes of this kind. "model" leaves out what only moved on the diagram, and new results. |
+| <span style="white-space:nowrap">`table()`</span> | <span style="white-space:nowrap">`Table`</span> | One row for each value that changed, and for each item that was added or deleted. |
+
+### Change {#change}
+
+An item that was added, deleted, or changed. One item of a `Comparison`.
+
+The following table lists the properties of a `Change`.
+
+| Property | Type | Description |
+|---|---|---|
+| <span style="white-space:nowrap">`what`</span> | <span style="white-space:nowrap">`str`</span> | What happened to it. One of "added", "deleted", "changed". |
+| <span style="white-space:nowrap">`kind`</span> | <span style="white-space:nowrap">`str`</span> | Such as "Line" or "Distance zone". |
+| <span style="white-space:nowrap">`name`</span> | <span style="white-space:nowrap">`str`</span> | What it is called in the second study. |
+| <span style="white-space:nowrap">`within`</span> | <span style="white-space:nowrap">`str`</span> | The relay group or study that it belongs to, or an empty text. |
+| <span style="white-space:nowrap">`number`</span> | <span style="white-space:nowrap">`int`</span> | Its number in the second study, or in the first one if it was deleted. For a part of a relay group, that of the group. |
+| <span style="white-space:nowrap">`uid`</span> | <span style="white-space:nowrap">`str`</span> | Its identity, which is the same in both studies. Empty for what belongs to the whole study. |
+| <span style="white-space:nowrap">`about`</span> | <span style="white-space:nowrap">`str`</span> | "model" if any of the values is. One of "model", "drawing", "results". |
+| <span style="white-space:nowrap">`fields`</span> | <span style="white-space:nowrap">`tuple[FieldChange,`</span><br><span style="white-space:nowrap">`...]`</span> | The values that differ. For something new or deleted, those that differ from a blank one. |
+
+### FieldChange {#fieldchange}
+
+One value that differs. From `change.fields`.
+
+The following table lists the properties of a `FieldChange`.
+
+| Property | Type | Description |
+|---|---|---|
+| <span style="white-space:nowrap">`field`</span> | <span style="white-space:nowrap">`str`</span> | What it is, as the dialogs call it, such as "X1". |
+| <span style="white-space:nowrap">`before`</span> | <span style="white-space:nowrap">`str`</span> | The value in the first study with its unit. Empty if it had none. |
+| <span style="white-space:nowrap">`after`</span> | <span style="white-space:nowrap">`str`</span> | The value in the second study. |
+| <span style="white-space:nowrap">`about`</span> | <span style="white-space:nowrap">`str`</span> | "drawing" for a place on the diagram, "results" for what follows from the rest, such as accepted numbers. One of "model", "drawing", "results". |
+| <span style="white-space:nowrap">`name`</span> | <span style="white-space:nowrap">`str`</span> | The name of the value in the file, such as "x1_pu". |
 
 ## Tables and the window {#tables}
 

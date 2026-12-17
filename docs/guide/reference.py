@@ -18,7 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PACKAGE = HERE.parents[1] / "python" / "vail"
 TARGET = HERE / "B-scripting-reference.md"
-FILES = ("__init__", "_base", "equipment", "_study", "_pairs", "results", "table", "_live")
+FILES = ("__init__", "_base", "equipment", "_study", "_pairs", "results", "table", "_compare", "_live")
 
 # Described once, not again in each class that has them.
 COMMON = {"Equipment", "Generic", "object", "NamedTuple", "Collection", "Elements"}
@@ -39,6 +39,7 @@ TEXTS = {
     "RelayDevice.device": "The relay itself.", "Phasors.zero": "The zero-sequence part.", "Phasors.positive": "The positive-sequence part.",
     "Phasors.negative": "The negative-sequence part.", "Coverage.results": "One result for each element and line.",
     "Coordination.results": "One result for each pair, check, and fault.", "Sweep.points": "The faults, in order. You can also loop over the sweep itself.",
+    "Change.what": "What happened to it.", "Change.name": "What it is called in the second study.",
     "Table.columns": "The names of the columns.", "Table.rows": "The rows.",
 }
 LEFT_OUT = {"graphic", "RelayDevice.move_to"}  # the drawing, and a function that only raises an error
@@ -102,6 +103,10 @@ GROUPS = [
       ("BranchFault", "From `fault.branches`."), ("SourceFault", "From `fault.sources`."), ("NeutralFault", "From `fault.neutrals`."),
       ("RelayFault", "From `fault.relays`."), ("ElementFault", "From `relay_fault.elements`."), ("Sweep", "From `study.sweep(...)`."),
       ("FaultPoint", "One fault of a `Sweep`. A `Fault` has these members too.")]),
+    ("Comparing", "comparing",
+     "`vail.compare(a, b)` lists what differs between two studies. [Study files](14-study-files.md#compare) explains how items are matched.",
+     [("Comparison", "From `vail.compare(before, after)`. It is a tuple of `Change`."), ("Change", "One item of a `Comparison`."),
+      ("FieldChange", "From `change.fields`.")]),
     ("Tables and the window", "tables", "Tables hold rows for printing and export. The object `vail.view` exists in scripts that run in the window.",
      [("Table", "From the `table` methods, or `vail.Table(columns, rows)`."), ("View", "This is `vail.view`.")]),
 ]
@@ -122,7 +127,7 @@ def read() -> None:
         for node in ast.parse((PACKAGE / f"{file}.py").read_text(encoding="utf-8")).body:
             if isinstance(node, ast.ClassDef):
                 classes[node.name] = node
-            elif isinstance(node, ast.FunctionDef) and not node.name.startswith("_") and file in ("__init__", "results"):
+            elif isinstance(node, ast.FunctionDef) and not node.name.startswith("_") and file in ("__init__", "results", "_compare"):
                 functions.setdefault(node.name, node)
             elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Subscript) and ast.unparse(node.value.value) == "Literal":
                 choices.append((ast.unparse(node.targets[0]), node.value.slice))

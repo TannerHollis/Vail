@@ -1,5 +1,6 @@
 #pragma once
 
+#include <vail/core/identity.hpp>
 #include <vail/core/types.hpp>
 #include <vail/core/units.hpp>
 
@@ -62,6 +63,7 @@ struct Substation {
     std::string name;
     Real latitude{0.0};
     Real longitude{0.0};
+    Identity uid;
 };
 
 struct Bus {
@@ -89,6 +91,7 @@ struct Bus {
     [[nodiscard]] Complex v_phasor_pu() const noexcept {
         return phasor_deg(v_mag_pu, v_ang_deg);
     }
+    Identity uid;
 };
 
 enum class ConductorMetal : std::uint8_t { Aluminum = 0, Copper = 1 };
@@ -144,6 +147,7 @@ struct TransmissionLine {
         return (r2_pu == 0.0 && x2_pu == 0.0) ? Complex{r1_pu, x1_pu} : Complex{r2_pu, x2_pu};
     }
     [[nodiscard]] Complex z0_pu() const noexcept { return {r0_pu, x0_pu}; }
+    Identity uid;
 };
 
 /// Zero-sequence mutual coupling between two transmission lines (supports partial-line sections like ASPEN).
@@ -161,6 +165,7 @@ struct MutualCouplingPair {
     Real xm0_pu{0.0};
 
     [[nodiscard]] Complex zm0_pu() const noexcept { return {rm0_pu, xm0_pu}; }
+    Identity uid;
 };
 
 struct Transformer2W {
@@ -229,6 +234,7 @@ struct Transformer2W {
         if (in_service && breaker_secondary_closed) out.push_back(bus_secondary);
         return out;
     }
+    Identity uid;
 };
 
 struct Transformer3W {
@@ -273,6 +279,7 @@ struct Transformer3W {
         if (in_service && breaker_tertiary_closed) out.push_back(bus_tertiary);
         return out;
     }
+    Identity uid;
 };
 
 struct Generator {
@@ -311,6 +318,7 @@ struct Generator {
         if (!grounded) return {1e9, 1e9};
         return {r0_pu + 3.0 * rn_pu, x0_pu + 3.0 * xn_pu};
     }
+    Identity uid;
 };
 
 /// What an inverter does when a fault takes away the voltage that its controls follow. The numbers are stored in study files.
@@ -345,6 +353,7 @@ struct InverterBasedResource {
     bool in_service{true};
 
     EquipmentGraphic graphic;
+    Identity uid;
 };
 
 struct Load {
@@ -365,6 +374,7 @@ struct Load {
     bool in_service{true};
 
     EquipmentGraphic graphic;
+    Identity uid;
 };
 
 struct Shunt {
@@ -379,6 +389,7 @@ struct Shunt {
     bool in_service{true};
 
     EquipmentGraphic graphic;
+    Identity uid;
 };
 
 /// A zigzag or other grounding transformer: a path to ground for zero sequence, and nothing else. The impedance is per
@@ -397,6 +408,7 @@ struct GroundingBank {
     EquipmentGraphic graphic;
 
     [[nodiscard]] Complex z0_fault_pu() const noexcept { return {r0_pu + 3.0 * rn_pu, x0_pu + 3.0 * xn_pu}; }
+    Identity uid;
 };
 
 /// Thread-safe, cloneable power network model supporting both Power Flow and Short-Circuit analysis.

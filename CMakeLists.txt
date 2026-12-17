@@ -44,6 +44,10 @@ set(VAIL_CORE_SOURCES
     src/edit/diagram.cpp
     src/edit/study_edit.cpp
     src/edit/relay_edit.cpp
+    src/edit/records.cpp
+    src/project/compare.cpp
+    src/project/field_names.cpp
+    src/project/words.cpp
     src/study/building.cpp
     src/study/coverage.cpp
     src/study/pairs.cpp
@@ -126,6 +130,7 @@ if(VAIL_BUILD_APP)
             src/app/breaker_dialog.cpp src/app/breaker_dialog.hpp
             src/app/case_dialogs.cpp src/app/case_dialogs.hpp
             src/app/cases.cpp src/app/cases.hpp
+            src/app/compare_panel.cpp src/app/compare_panel.hpp
             src/app/coordination_panel.cpp src/app/coordination_panel.hpp
             src/app/curve_plot.cpp src/app/curve_plot.hpp
             src/app/document.cpp src/app/document.hpp
@@ -204,6 +209,7 @@ if(VAIL_BUILD_TESTS)
         tests/test_transformers.cpp
         tests/test_open_conductors.cpp
         tests/test_sparse.cpp
+        tests/test_compare.cpp
         tests/test_exchange.cpp
     )
     target_link_libraries(vail_tests PRIVATE vail_core vail_c_api)

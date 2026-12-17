@@ -3,6 +3,7 @@
 #include "document.hpp"
 #include "theme.hpp"
 
+#include <vail/project/compare.hpp>
 #include <vail/powerflow/power_flow_solver.hpp>
 #include <vail/protection/relay_models.hpp>
 #include <vail/shortcircuit/short_circuit_solver.hpp>
@@ -15,12 +16,27 @@
 
 #include <array>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <utility>
 #include <vector>
 
 namespace vail::app {
+
+using Difference = project::ItemChange::What;
+
+/// What differs from another version of the study, to mark on the diagram.
+struct Differences {
+    std::map<Ref, Difference> equipment;
+    std::map<study::StudyTerminal, Difference> relays;
+    std::vector<Ref> gone; // deleted, as numbered in that version
+    std::shared_ptr<const Study> before;
+};
+
+/// A plus, a minus, or a dot in the color of the change, as next to what it is about.
+void paint_difference(QPainter* p, QPointF at, Difference what, const DiagramColors& colors);
+[[nodiscard]] QIcon difference_icon(Difference what, const DiagramColors& colors);
 
 /// Which part of the fault currents and voltages the diagram shows. Ground is three times the zero sequence.
 enum class FaultQuantity { PhaseA, PhaseB, PhaseC, Ground, Positive, Negative };
@@ -34,6 +50,7 @@ struct DrawContext {
     std::set<Ref> restored; // in service there, although not in the base model
     FaultQuantity quantity{FaultQuantity::PhaseA};
     DiagramColors colors;
+    Differences differences;
     std::map<Ref, int> lanes; // separates parallel branches between the same two buses
 
     /// What the base model says about equipment, unless the case on screen says otherwise.
@@ -96,6 +113,8 @@ private:
     QPainterPath strokes_;  // conductor and symbol outlines
     QPainterPath outlines_; // symbols filled with the page color, so conductors do not show through
     QPainterPath solids_;   // filled with the line color
+    std::optional<Difference> difference_;
+    QPointF badge_; // where that is told
     std::vector<Arrow> arrows_;
     QColor color_;
     Real width_{1.5};
@@ -117,7 +136,7 @@ public:
     void set_look(Look look, bool in_service, bool chosen);
     [[nodiscard]] Look look() const { return look_; }
 
-    [[nodiscard]] QRectF boundingRect() const override { return is_neutral(at_.end) ? QRectF(-30, -30, 60, 60) : QRectF(-13, -13, 26, 26); }
+    [[nodiscard]] QRectF boundingRect() const override { return is_neutral(at_.end) ? QRectF(-30, -30, 60, 60) : QRectF(-19, -19, 38, 38); }
     void paint(QPainter* p, const QStyleOptionGraphicsItem* option, QWidget* widget) override;
 
 private:
