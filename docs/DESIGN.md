@@ -23,7 +23,7 @@ How the Vail window is put together, and why. The structure follows LogicElement
 - **Nothing in code names a colour** outside `theme.cpp`. Symbols and text on the diagram use `DiagramColors`.
 - **PDF export always prints in the light diagram colours**, whatever theme is on screen.
 - **Icons** are 24-unit outlines with one 1.6-unit stroke in `currentColor`, tinted when they are loaded.
-- **The app icon** is a bold white serif V with a soft shadow, so it shows on light and dark. The background is transparent. It is drawn as shapes, not with a font, and `vail.svg` and `vail.ico` have to match. The shadow is tighter in the small sizes of the `.ico`.
+- **The app icon** is a bold white serif V with a slate (`#5b6b80`) 3D side and a soft shadow, so it shows on light and dark. The background is transparent. It is drawn as shapes, not with a font, and `vail.svg` and `vail.ico` have to match. The shadow is tighter in the small sizes of the `.ico`.
 - **Every toolbar button is also in a menu.**
 - **Work that deserves its own monitor gets its own window.** Coordination and power flow studies are ordinary desktop windows, with
   a taskbar button and no tie to the main window. Everything else is a panel of the main window.
