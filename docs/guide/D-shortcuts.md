@@ -54,6 +54,7 @@ The following table lists the tools. They are in the **Draw** menu, except for *
 | **Load** | **D** | A bus |
 | **Shunt** | **H** | A bus |
 | **Grounding Bank** | **Z** | A bus |
+| **Mutual Coupling** | **M** | Drag along the line that runs next to the selected one |
 | **Place Fault** | **F** | A bus, or any place along a line |
 
 ### View, study, and script

@@ -22,6 +22,7 @@
 #include "../src/app/theme.hpp"
 
 #include <vail/core/benchmarks.hpp>
+#include <vail/edit/coupling.hpp>
 #include <vail/edit/relay_edit.hpp>
 #include <vail/edit/diagram.hpp>
 #include <vail/io/model_io.hpp>
@@ -1434,6 +1435,233 @@ private slots:
         }
     }
 
+    void mutual_couplings_in_a_table() {
+        using Editor = CouplingEditor;
+        QSettings().setValue("coupling_units", 0);
+        Study s{benchmarks::create_aspen_benchmark_6bus(), {}, {}};
+        s.network.lines_mut()[0].length_miles = 40.0;
+        const auto first = s.network.mutuals()[0];
+        const Real base = 190.44; // ohms per unit at 138 kV
+        Ref r{Kind::Line, 1};
+        EquipmentDialog dialog(s, r, false);
+        auto* tabs = dialog.findChild<QTabWidget*>();
+        auto* editor = dialog.findChild<CouplingEditor*>();
+        tabs->setCurrentWidget(editor);
+        dialog.show();
+        auto* table = editor->findChild<QTableWidget*>("couplings");
+        const auto text = [table](int row, int column) { return table->item(row, column)->text(); };
+        const auto type = [table](int row, int column, const QString& what) {
+            table->item(row, column)->setText(what);
+            QCoreApplication::processEvents();
+        };
+        const auto shot = [&dialog](const char* name) {
+            QCoreApplication::processEvents();
+            if (qEnvironmentVariableIsSet("VAIL_SHOTS")) dialog.grab().save(qEnvironmentVariable("VAIL_SHOTS") + "/" + name);
+        };
+
+        // One row for what is there, and an empty one for the next.
+        QCOMPARE(table->rowCount(), 2);
+        QCOMPARE(text(0, Editor::Line), QString("LINE_2_3_CKT2"));
+        QVERIFY(std::abs(text(0, Editor::X).toDouble() - 0.14 * base) < 1e-3);
+        type(0, Editor::To, "40");
+        type(0, Editor::OtherTo, "40%");
+        type(0, Editor::R, "1");
+        type(0, Editor::X, "8");
+        type(0, Editor::X, "oops"); // what isn't a number goes away again
+        QCOMPARE(text(0, Editor::X), QString("8"));
+
+        // The same line again takes the part that is free. It can't be stored without an impedance.
+        editor->choose_line(1, 2);
+        QCOMPARE(text(1, Editor::From), QString("40"));
+        QCOMPARE(text(1, Editor::OtherTo), QString("100"));
+        tabs->setCurrentIndex(0);
+        dialog.accept();
+        QVERIFY(dialog.result() != QDialog::Accepted && editor->isVisible());
+        QCOMPARE(table->currentRow(), 1);
+
+        // 0.5 ohms per mile along 8 of the 40 miles. It stays so when the section gets longer.
+        auto* units = dialog.findChild<QComboBox*>("coupling_units");
+        type(1, Editor::From, "80");
+        type(1, Editor::OtherFrom, "80");
+        units->setCurrentIndex(1);
+        emit units->activated(1);
+        type(1, Editor::X, "0.5");
+        type(1, Editor::From, "60");
+        type(1, Editor::OtherFrom, "60");
+        QCOMPARE(text(1, Editor::X), QString("0.5"));
+
+        // Other lines in the same table, one of them of another voltage.
+        units->setCurrentIndex(0);
+        emit units->activated(0);
+        editor->choose_line(2, 3);
+        type(2, Editor::X, "5");
+        table->setCurrentCell(3, 0);
+        editor->paste("SOLAR_TIE_6_3\tOpposite\t50\t100\t0\t60\t0.5\t3\r\n");
+        QCOMPARE(table->rowCount(), 5);
+        QCOMPARE(text(3, Editor::Runs), QString("Opposite"));
+        QCOMPARE(text(3, Editor::X), QString("3")); // still positive
+        shot("table.png");
+        dialog.accept();
+        QCOMPARE(dialog.result(), static_cast<int>(QDialog::Accepted));
+        const auto& all = s.network.mutuals();
+        QCOMPARE(all.size(), 4u);
+        QVERIFY(all[0].id == first.id && all[0].uid == first.uid && all[1].id != first.id);
+        QVERIFY(all[0].to_pct_1 == 40.0 && all[0].to_pct_2 == 40.0 && std::abs(all[0].xm0_pu - 8.0 / base) < 1e-9);
+        QVERIFY(std::abs(all[1].xm0_pu - 0.5 * 16.0 / base) < 1e-9);
+        QVERIFY(std::abs(std::abs(all[2].xm0_pu) - 5.0 / (138.0 * 230.0 / 100.0)) < 1e-9);
+        QVERIFY(all[3].line2_id == 4 && std::abs(all[3].xm0_pu + 3.0 / base) < 1e-9 && all[3].to_pct_2 == 60.0);
+        for (const auto& m : all) QVERIFY(!edit::coupling_problem(s.network, m));
+
+        // From the other line it looks the same. Removing its rows leaves those of the other lines.
+        Ref other{Kind::Line, 2};
+        EquipmentDialog back(s, other, false);
+        auto* rows = back.findChild<QTableWidget*>("couplings");
+        QCOMPARE(rows->rowCount(), 3);
+        QCOMPARE(rows->item(0, Editor::Line)->text(), QString("LINE_2_3_CKT1"));
+        rows->setRangeSelected(QTableWidgetSelectionRange(0, 0, 1, 2), true);
+        rows->setCurrentCell(1, 0, QItemSelectionModel::NoUpdate);
+        back.findChild<CouplingEditor*>()->remove_rows();
+        QCOMPARE(rows->rowCount(), 1);
+        back.accept();
+        QCOMPARE(s.network.mutuals().size(), 2u);
+    }
+
+    void choosing_a_line_with_the_mouse() {
+        Study s{benchmarks::create_aspen_benchmark_6bus(), {}, {}};
+        s.network.mutuals_mut().clear();
+        Ref r{Kind::Line, 1};
+        EquipmentDialog dialog(s, r, false);
+        dialog.findChild<QTabWidget*>()->setCurrentWidget(dialog.findChild<CouplingEditor*>());
+        dialog.show();
+        auto* table = dialog.findChild<QTableWidget*>("couplings");
+        QTest::mouseClick(table->viewport(), Qt::LeftButton, {}, table->visualItemRect(table->item(0, 0)).center());
+        QComboBox* box = nullptr;
+        QTRY_VERIFY((box = table->viewport()->findChild<QComboBox*>()) != nullptr);
+        QCOMPARE(box->itemData(0).toInt(), 2); // the line between the same buses comes first
+        box->hidePopup();
+        box->setCurrentIndex(0);
+        emit box->activated(0);
+        QTRY_COMPARE(table->rowCount(), 2);
+        QCOMPARE(table->item(0, 0)->text(), QString("LINE_2_3_CKT2"));
+        QTest::keyClicks(table, "1");
+        QTRY_VERIFY(table->viewport()->findChild<QLineEdit*>()); // the cell for R is ready to type
+    }
+
+    void drawing_a_coupling_on_the_diagram() {
+        draw_two_buses();
+        scene_->set_tool(Tool::Line);
+        click(20, 0);
+        click(20, 200);
+        QCOMPARE(net().lines().size(), 2u);
+        const int one = net().lines()[0].id, two = net().lines()[1].id;
+        const Real x1 = net().lines()[0].graphic.from_offset, x2 = net().lines()[1].graphic.from_offset;
+        QVERIFY(std::abs(x1 - x2) > 5.0);
+        std::optional<DrawnCoupling> got;
+        connect(scene_.get(), &OneLineScene::coupling_drawn, this, [&got](const DrawnCoupling& c) { got = c; });
+
+        // With a line selected, one drag along the other is enough.
+        scene_->set_tool(Tool::Select);
+        scene_->select({{Kind::Line, one}});
+        scene_->set_tool(Tool::MutualCoupling);
+        drag({x2, 60}, {x2, 160});
+        QTRY_VERIFY(got.has_value());
+        QVERIFY(got->line == one && got->other == two && !got->opposite && got->mine == got->facing);
+        QVERIFY(std::abs(got->facing[0] - 30.0) < 3.0 && std::abs(got->facing[1] - 80.0) < 3.0);
+        QCOMPARE(scene_->tool(), Tool::Select);
+
+        // The second line is drawn the other way, so the two run opposite to each other.
+        got.reset();
+        scene_->clearSelection();
+        scene_->set_tool(Tool::MutualCoupling);
+        drag({x1, 50}, {x1, 150});
+        QVERIFY(!got);
+        drag({x2, 160}, {x2, 60});
+        QTRY_VERIFY(got.has_value());
+        QVERIFY(got->line == one && got->other == two && got->opposite);
+        QVERIFY(std::abs(got->mine[0] - 25.0) < 3.0 && std::abs(got->mine[1] - 75.0) < 3.0);
+
+        // Clicks take whole lines. Both start at the same bus, so they run the same way.
+        got.reset();
+        scene_->set_tool(Tool::MutualCoupling);
+        click(x2, 100);
+        QTest::keyClick(view_->viewport(), Qt::Key_Escape); // start over, but keep the tool
+        QCOMPARE(scene_->tool(), Tool::MutualCoupling);
+        click(x1, 100);
+        click(x2, 100);
+        QTRY_VERIFY(got.has_value());
+        QVERIFY(got->line == one && !got->opposite && got->mine[1] == 100.0 && got->facing[0] == 0.0);
+
+        // A selected line shows the impedance on the other one, and on nothing else.
+        const auto labels = [this] {
+            QStringList texts;
+            for (auto* it : scene_->items()) {
+                if (auto* l = dynamic_cast<CouplingLabel*>(it)) texts << l->text();
+            }
+            return texts;
+        };
+        Study s = doc_->study();
+        MutualCouplingPair m;
+        m.line1_id = one; m.line2_id = two;
+        m.from_pct_1 = m.from_pct_2 = 40.0;
+        m.xm0_pu = 10.0 / 190.44;
+        s.network.add_mutual_coupling(m);
+        doc_->commit("Test", s);
+        scene_->clearSelection();
+        QVERIFY(labels().isEmpty());
+        scene_->select({{Kind::Line, two}});
+        QCOMPARE(labels(), QStringList("10.0 Ω, 40 to 100%"));
+        scene_->select({{Kind::Line, one}});
+        QCOMPARE(labels().size(), 1);
+    }
+
+    void coupling_from_the_diagram_to_a_zone() {
+        Coordination c;
+        Study without = c.doc().study();
+        without.network.mutuals_mut().clear();
+        c.doc().commit("Test", without);
+        const auto with_dialog = [&](const std::function<void(EquipmentDialog*)>& use, const std::function<void()>& open) {
+            bool seen = false;
+            QTimer::singleShot(200, [&] {
+                auto* d = dynamic_cast<EquipmentDialog*>(QApplication::activeModalWidget());
+                if (!d) return;
+                seen = true;
+                use(d);
+            });
+            open();
+            QVERIFY(seen);
+        };
+        with_dialog([](EquipmentDialog* d) {
+            auto* table = d->findChild<QTableWidget*>("couplings");
+            QVERIFY(table->isVisible());
+            QCOMPARE(table->item(0, CouplingEditor::From)->text(), QString("20"));
+            table->item(0, CouplingEditor::X)->setText("12");
+            d->accept();
+        }, [&] { emit c.scene->coupling_drawn({1, 2, {20.0, 90.0}, {25.0, 95.0}, false}); });
+        QCOMPARE(c.doc().network().mutuals().size(), 1u);
+        QCOMPARE(c.doc().network().mutuals()[0].from_pct_2, 25.0);
+        QCOMPARE(c.scene->selected(), std::vector<Ref>({{Kind::Line, 1}}));
+        if (qEnvironmentVariableIsSet("VAIL_SHOTS")) {
+            QCoreApplication::processEvents();
+            c.window.grab().save(qEnvironmentVariable("VAIL_SHOTS") + "/coupling_window.png");
+        }
+
+        // The zone still has the factor of the old coupling, and a button takes the new one.
+        c.relays->select({1, RelayRef::Part::Zone, "Z1G"});
+        auto* button = c.field<QPushButton>("k0m_from_coupling");
+        QVERIFY(button && button->isEnabled());
+        button->click();
+        const auto zone = [&] { return *std::find_if(c.doc().study().relay_groups[0].distance_zones.begin(), c.doc().study().relay_groups[0].distance_zones.end(), [](const auto& z) { return z.id == "Z1G"; }); };
+        const auto& l = c.doc().network().lines()[0];
+        const Complex want = Complex{0.0, 12.0 / 190.44} / (3.0 * l.z1_pu());
+        QVERIFY(std::abs(zone().k0m_factor - want) < 1e-9);
+        auto* box = c.field<QComboBox>("Parallel line");
+        QCOMPARE(box->count(), 2);
+        box->setCurrentIndex(0);
+        emit box->activated(0);
+        QVERIFY(zone().mutual_parallel_line_id == -1 && zone().k0m_factor == Complex{});
+        if (qEnvironmentVariableIsSet("VAIL_SHOTS")) c.window.grab().save(qEnvironmentVariable("VAIL_SHOTS") + "/coupling_zone.png");
+    }
+
     void line_impedance_in_ohms() {
         QSettings().setValue("line_units", 0);
         Study s{benchmarks::create_aspen_benchmark_6bus(), {}, {}};
@@ -2014,7 +2242,7 @@ private slots:
         // Entering the data through the menu opens the dialog at the right page, and the curve is drawn.
         const auto enter = [&](std::vector<QString> values) {
             QTimer::singleShot(0, &c.window, [values] {
-                auto* dialog = qobject_cast<EquipmentDialog*>(QApplication::activeModalWidget());
+                auto* dialog = dynamic_cast<EquipmentDialog*>(QApplication::activeModalWidget());
                 if (!dialog) return;
                 auto* tabs = dialog->findChild<QTabWidget*>();
                 std::size_t i = 0;

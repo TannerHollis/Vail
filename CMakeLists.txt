@@ -44,6 +44,7 @@ set(VAIL_CORE_SOURCES
     src/io/study_json.cpp
     src/edit/diagram.cpp
     src/edit/study_edit.cpp
+    src/edit/coupling.cpp
     src/edit/relay_edit.cpp
     src/edit/records.cpp
     src/project/compare.cpp
@@ -147,6 +148,7 @@ if(VAIL_BUILD_APP)
             src/app/one_line_items.cpp src/app/one_line_items.hpp
             src/app/one_line_scene.cpp src/app/one_line_scene.hpp
             src/app/equipment_dialog.cpp src/app/equipment_dialog.hpp
+            src/app/coupling_editor.cpp src/app/coupling_editor.hpp
             src/app/equipment_sketch.cpp src/app/equipment_sketch.hpp
             src/app/symbols.cpp src/app/symbols.hpp
             src/app/file_type.cpp src/app/file_type.hpp
@@ -217,6 +219,7 @@ if(VAIL_BUILD_TESTS)
         tests/test_coordination.cpp
         tests/test_study_file.cpp
         tests/test_edit.cpp
+        tests/test_coupling.cpp
         tests/test_cases.cpp
         tests/test_studies.cpp
         tests/test_pairs.cpp

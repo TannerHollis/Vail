@@ -330,9 +330,27 @@ $$Z_\text{parallel} = \frac{Z_0 + Z_{m0}}{2} = \frac{0.054 + j0.38}{2} = 0.027 +
 Without the coupling, it would be $0.018 + j0.12$. The coupling makes the zero-sequence path between the substations 58% longer. If you
 leave it out, ground fault currents through these lines come out too high, and ground relays see faults in the wrong place.
 
-> **Limitation:** The fields `from_pct_1`, `to_pct_1`, `from_pct_2`, and `to_pct_2` describe a section along which two lines run
-> together. Vail stores them, but the solvers spread the coupling evenly along the whole line. For a fault partway along a line that is
-> only partly coupled, the result is an approximation. To model it closely, add a bus where the coupling starts and where it ends.
+### Lines that run together for a part of the way {#coupled-sections}
+
+Two lines often share a right-of-way for a part of their length only. A coupling therefore has a section on each line: `from_pct_1` and
+`to_pct_1` on the first, and `from_pct_2` and `to_pct_2` on the second, in percent from the first bus of the line. The impedance
+`rm0_pu`, `xm0_pu` is that of the whole section, not per mile. Two lines can have several sections, each with its own impedance. A line can
+also be coupled with any number of other lines, even along the same stretch. Each pair then has sections of its own.
+
+Without a fault on the line, the place of a section makes no difference. The same current flows along the whole line, so the section adds
+the same voltage wherever it is, and equation (6.10) needs only the sum. The place matters for a fault on a coupled line, where the
+current is different on the two sides. [The virtual bus](09-short-circuit.md#virtual-bus) shows how Vail divides a section there.
+
+The sign of the impedance says how the lines run. It's positive if both count from the same side, and negative if the first bus of one
+line is next to the last bus of the other. To enter a coupling in the window, see [Mutual coupling in the window](15-desktop-app.md#coupling-editor).
+
+The impedance between two lines is always smaller than what they have themselves. For a section with the shares $s_1$ and $s_2$ of the
+two lines, Vail compares them as follows:
+
+$$k = \frac{|Z_{m0}|}{\sqrt{s_1 |Z_{01}| \cdot s_2 |Z_{02}|}} \tag{12}$$
+
+For the sample network, $k$ is $0.141 / 0.243 = 0.58$. A value of 1 or more isn't possible, and **Check Model** reports it. The check also
+reports a section without an impedance, one that ends before it starts, and two sections that overlap.
 
 ## Equipment at one bus
 

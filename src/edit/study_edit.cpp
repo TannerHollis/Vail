@@ -1,4 +1,6 @@
 #include <vail/edit/study_edit.hpp>
+
+#include <vail/edit/coupling.hpp>
 #include <vail/study/pairs.hpp>
 
 #include <algorithm>
@@ -314,6 +316,16 @@ std::vector<Issue> check(const NetworkModel& net) {
         for (const auto& poles : {l.breaker_from_closed, l.breaker_to_closed}) {
             if (poles[0] == poles[1] && poles[1] == poles[2]) continue;
             issues.push_back({true, "Line " + l.name + " has a breaker with only some poles open. Open or close all three.", {{Kind::Line, l.id}}});
+        }
+    }
+
+    for (std::size_t i = 0; i < net.mutuals().size(); ++i) {
+        const auto& m = net.mutuals()[i];
+        const std::vector<Ref> lines{{Kind::Line, m.line1_id}, {Kind::Line, m.line2_id}};
+        if (const auto problem = coupling_problem(net, m)) issues.push_back({false, *problem, lines});
+        for (std::size_t j = 0; j < i; ++j) {
+            if (!couplings_overlap(m, net.mutuals()[j])) continue;
+            issues.push_back({false, "Two coupled sections of the same lines overlap, so their impedances add up.", lines});
         }
     }
 

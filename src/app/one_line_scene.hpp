@@ -1,5 +1,6 @@
 #pragma once
 
+#include "coupling_editor.hpp"
 #include "one_line_items.hpp"
 
 #include <QGraphicsScene>
@@ -15,12 +16,26 @@ class QGraphicsPathItem;
 
 namespace vail::app {
 
+/// What couples a line with the selected one, written on it.
+class CouplingLabel : public QGraphicsItem {
+public:
+    CouplingLabel(const QString& text, const DiagramColors& colors);
+    [[nodiscard]] const QString& text() const { return text_; }
+    [[nodiscard]] QRectF boundingRect() const override;
+    void paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*) override;
+
+private:
+    QString text_;
+    QColor accent_, canvas_;
+    QSizeF size_;
+};
+
 /// The one-line diagram: shows the document, and turns mouse actions into document changes.
 class OneLineScene : public QGraphicsScene {
     Q_OBJECT
 
 public:
-    enum class Tool { Select, Bus, Line, Transformer2W, Transformer3W, Generator, Inverter, Load, Shunt, GroundingBank, Fault };
+    enum class Tool { Select, Bus, Line, Transformer2W, Transformer3W, Generator, Inverter, Load, Shunt, GroundingBank, MutualCoupling, Fault };
     Q_ENUM(Tool)
 
     /// Lets the user edit one piece of equipment inside a draft study. Returns false if they cancel.
@@ -94,6 +109,8 @@ signals:
     void hint(const QString& text);
     /// The fault tool was used on a bus, or on a line at a percentage from its first bus.
     void fault_requested(vail::edit::Ref at, double percent);
+    /// Where two lines run side by side was drawn along both of them.
+    void coupling_drawn(const vail::app::DrawnCoupling& drawn);
     /// A relay's mark was clicked, or double-clicked to open it.
     void relay_chosen(int relay_id, bool open);
     void picked_changed();
@@ -135,6 +152,8 @@ private:
     void toggle_pick(const study::StudyTerminal& at);
     [[nodiscard]] EquipmentItem* equipment_at(QPointF pos) const;
     [[nodiscard]] const Bus* bus_near(QPointF pos) const;
+    /// The line under this point, or 0.
+    [[nodiscard]] int line_at(QPointF pos) const;
 
     void begin_drag(QPointF pos);
     void activate_drag();
@@ -146,6 +165,9 @@ private:
     void place(QPointF pos);
     void place_branch_point(QPointF pos);
     void place_fault(QPointF pos);
+    void begin_stretch(QPointF pos);
+    void finish_stretch();
+    void update_couplings();
     void finish_branch(const Bus& to, QPointF pos);
     void update_preview(QPointF pos);
     void cancel_placement();
@@ -179,6 +201,19 @@ private:
 
     QGraphicsPathItem* marker_{nullptr}; // where the fault is
     QGraphicsPathItem* preview_{nullptr};
+    QGraphicsPathItem* coupled_{nullptr};       // where the selected line runs next to others, on both lines
+    QGraphicsPathItem* coupled_links_{nullptr}; // from one line to the other
+    std::vector<CouplingLabel*> coupling_labels_;
+    struct Stretch {                            // a part of a line, in the direction it was drawn
+        int line{0};
+        Real from{0.0};
+        Real to{100.0};
+        bool dragged{false}; // or else it is the whole line
+        bool selected{false}; // it was selected before the tool was taken up
+    };
+    std::optional<Stretch> first_stretch_; // what the coupling tool has so far
+    std::optional<Stretch> stretch_;       // being drawn, or under the pointer
+    bool stretching_{false};
     std::vector<int> chosen_buses_; // ends picked so far by a branch tool
     Real start_offset_{0.0};
     std::vector<DiagramPoint> drawn_bends_;

@@ -2880,7 +2880,7 @@ class MutualCoupling(Equipment):
 
     @property
     def from_pct_1(self) -> float:
-        """Where the coupled section starts on the first line, percent. Stored only: faults are solved as if the whole line were coupled."""
+        """Where the coupled section starts on the first line, percent from its first bus."""
         return self._get("from_pct_1")
 
     @from_pct_1.setter
@@ -2889,7 +2889,7 @@ class MutualCoupling(Equipment):
 
     @property
     def to_pct_1(self) -> float:
-        """Where the coupled section ends on the first line, percent. Stored only: faults are solved as if the whole line were coupled."""
+        """Where the coupled section ends on the first line, percent from its first bus."""
         return self._get("to_pct_1")
 
     @to_pct_1.setter
@@ -2898,7 +2898,7 @@ class MutualCoupling(Equipment):
 
     @property
     def from_pct_2(self) -> float:
-        """Where the coupled section starts on the second line, percent. Stored only: faults are solved as if the whole line were coupled."""
+        """Where the coupled section starts on the second line, percent from its first bus."""
         return self._get("from_pct_2")
 
     @from_pct_2.setter
@@ -2907,7 +2907,7 @@ class MutualCoupling(Equipment):
 
     @property
     def to_pct_2(self) -> float:
-        """Where the coupled section ends on the second line, percent. Stored only: faults are solved as if the whole line were coupled."""
+        """Where the coupled section ends on the second line, percent from its first bus."""
         return self._get("to_pct_2")
 
     @to_pct_2.setter

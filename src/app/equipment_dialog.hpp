@@ -1,11 +1,13 @@
 #pragma once
 
+#include "coupling_editor.hpp"
 #include "document.hpp"
 #include "equipment_sketch.hpp"
 
 #include <QDialog>
 
 #include <functional>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -47,6 +49,13 @@ private:
     bool changed_{false};
 };
 
+/// Where a property dialog opens, if not at its first page.
+struct DialogStart {
+    bool damage{false};                    // at the data for the damage curve
+    bool mutual{false};                    // at the mutual coupling
+    std::optional<DrawnCoupling> coupling; // there too, with this section
+};
+
 /// Property dialog for one piece of equipment. Fields write into a draft study when the user presses OK.
 class EquipmentDialog : public QDialog {
     Q_OBJECT
@@ -55,8 +64,9 @@ public:
     EquipmentDialog(Study& draft, Ref& ref, bool is_new, QWidget* parent = nullptr);
 
     /// Show the dialog. Returns false if the user cancelled or changed nothing.
-    /// With `damage`, it opens at the data for the damage curve.
-    static bool edit(Study& draft, Ref& ref, bool is_new, QWidget* parent, bool damage = false);
+    static bool edit(Study& draft, Ref& ref, bool is_new, QWidget* parent, const DialogStart& start = {});
+    /// Open the page for mutual coupling with a section that was drawn on the diagram.
+    void add_coupling(const DrawnCoupling& drawn);
 
     void accept() override;
 
@@ -111,6 +121,7 @@ private:
     QTabWidget* tabs_;
     QLabel* problem_;
     QCheckBox* in_service_{nullptr};
+    CouplingEditor* coupling_{nullptr};
     std::function<void(EquipmentSketch::Contents&)> describe_; // fills the sketch from the form
     std::vector<std::unique_ptr<NumberField>> fields_;
     std::vector<std::function<void()>> store_;      // copy non-numeric widgets into the draft

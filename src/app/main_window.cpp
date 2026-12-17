@@ -50,7 +50,7 @@ constexpr int kLayoutVersion = 12; // raise when panels are added, so an older s
 
 MainWindow::MainWindow(QWidget* parent) : Window(parent) {
     scene_ = new OneLineScene(doc_, [this](Study& draft, Ref& ref, bool is_new) {
-        return EquipmentDialog::edit(draft, ref, is_new, front(), damage_tab_);
+        return EquipmentDialog::edit(draft, ref, is_new, front(), dialog_start_);
     }, this);
     split_ = new SplitView(scene_, this);
     banner_ = new QFrame;
@@ -358,9 +358,14 @@ void MainWindow::build_panels() {
         relays_->open_settings(coordination_window_);
     });
     connect(coordination_, &CoordinationPanel::damage_data_wanted, this, [this](const Ref& branch) {
-        damage_tab_ = true;
+        dialog_start_.damage = true;
         scene_->edit_properties(branch);
-        damage_tab_ = false;
+        dialog_start_ = {};
+    });
+    connect(scene_, &OneLineScene::coupling_drawn, this, [this](const DrawnCoupling& drawn) {
+        dialog_start_.coupling = drawn;
+        scene_->edit_properties({Kind::Line, drawn.line});
+        dialog_start_ = {};
     });
     build_study_windows();
     build_pair_panel();
@@ -596,6 +601,7 @@ void MainWindow::build_actions() {
     add_tool(draw, Tool::Load, tr("Load"), "D", "load");
     add_tool(draw, Tool::Shunt, tr("Shunt"), "H", "shunt");
     add_tool(draw, Tool::GroundingBank, tr("Grounding Bank"), "Z", "grounding");
+    add_tool(draw, Tool::MutualCoupling, tr("Mutual Coupling"), "M", "coupling");
     connect(scene_, &OneLineScene::tool_changed, this, [this](Tool tool) {
         for (QAction* a : tool_group_->actions()) {
             if (a->data().value<Tool>() == tool) a->setChecked(true);
@@ -788,6 +794,14 @@ void MainWindow::fill_context_menu(QMenu& menu, const std::optional<study::Study
         }
     } else {
         menu.addAction(properties_);
+        if (const auto refs = scene_->selected(); refs.size() == 1 && refs.front().kind == Kind::Line) {
+            menu.addAction(tr("Mutual Coupling..."), this, [this, line = refs.front()] {
+                dialog_start_.mutual = true;
+                scene_->edit_properties(line);
+                dialog_start_ = {};
+            });
+            menu.addAction(tr("Couple with Another Line"), this, [this] { scene_->set_tool(OneLineScene::Tool::MutualCoupling); });
+        }
         if (near) { // what is at this end comes first
             menu.addSeparator();
             groups(*near);

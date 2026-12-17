@@ -458,10 +458,10 @@ The following table lists the properties of a `MutualCoupling`.
 |---|---|---|
 | <span style="white-space:nowrap">`line1`</span> | <span style="white-space:nowrap">`Line`</span> | First line. |
 | <span style="white-space:nowrap">`line2`</span> | <span style="white-space:nowrap">`Line`</span> | Second line. |
-| <span style="white-space:nowrap">`from_pct_1`</span> | <span style="white-space:nowrap">`float`</span> | Where the coupled section starts on the first line, percent. Stored only: faults are solved as if the whole line were coupled. |
-| <span style="white-space:nowrap">`to_pct_1`</span> | <span style="white-space:nowrap">`float`</span> | Where the coupled section ends on the first line, percent. Stored only: faults are solved as if the whole line were coupled. |
-| <span style="white-space:nowrap">`from_pct_2`</span> | <span style="white-space:nowrap">`float`</span> | Where the coupled section starts on the second line, percent. Stored only: faults are solved as if the whole line were coupled. |
-| <span style="white-space:nowrap">`to_pct_2`</span> | <span style="white-space:nowrap">`float`</span> | Where the coupled section ends on the second line, percent. Stored only: faults are solved as if the whole line were coupled. |
+| <span style="white-space:nowrap">`from_pct_1`</span> | <span style="white-space:nowrap">`float`</span> | Where the coupled section starts on the first line, percent from its first bus. |
+| <span style="white-space:nowrap">`to_pct_1`</span> | <span style="white-space:nowrap">`float`</span> | Where the coupled section ends on the first line, percent from its first bus. |
+| <span style="white-space:nowrap">`from_pct_2`</span> | <span style="white-space:nowrap">`float`</span> | Where the coupled section starts on the second line, percent from its first bus. |
+| <span style="white-space:nowrap">`to_pct_2`</span> | <span style="white-space:nowrap">`float`</span> | Where the coupled section ends on the second line, percent from its first bus. |
 | <span style="white-space:nowrap">`rm0_pu`</span> | <span style="white-space:nowrap">`float`</span> | Zero-sequence mutual resistance of the whole section, per unit on the system MVA base. |
 | <span style="white-space:nowrap">`xm0_pu`</span> | <span style="white-space:nowrap">`float`</span> | Zero-sequence mutual reactance of the whole section, per unit on the system MVA base. |
 

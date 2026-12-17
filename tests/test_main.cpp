@@ -31,6 +31,8 @@ int main(int argc, char** argv) {
         std::cout << "Running editing tests...\n";
         vail::tests::run_edit_tests();
 
+        vail::tests::run_coupling_tests();
+
         std::cout << "Running case tests...\n";
         vail::tests::run_case_tests();
 

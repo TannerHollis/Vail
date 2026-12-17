@@ -84,6 +84,8 @@ private:
     void refresh_form();
     [[nodiscard]] bool on_element() const { return selected_ && (selected_->part == Part::Overcurrent || selected_->part == Part::Zone); }
     [[nodiscard]] bool& in_use(); // of the selected element
+    /// What a zone can take the current of, for a list: the lines that are coupled with the one of the relay.
+    [[nodiscard]] std::vector<std::pair<QString, int>> parallel_lines(const protection::DistanceZone& z) const;
     [[nodiscard]] QString form_shape() const; // the rows of the form depend on this
     void ratios(QFormLayout* form, const std::function<protection::InstrumentTransformers&()>& value);
     void condition(QFormLayout* form, const std::function<std::string&()>& enabled_by, const std::function<bool&()>& trips);

@@ -86,6 +86,15 @@ Rows describe(const NetworkModel& net, Ref ref) {
             add(QObject::tr("Length"), number(l.length_miles) + " mi");
             add(QObject::tr("Rating"), number(l.rate_a_mva) + " MVA");
             if (l.max_load_mva > 0.0) add(QObject::tr("Maximum load"), number(l.max_load_mva) + " MVA");
+            for (const auto& m : net.mutuals()) {
+                if (m.line1_id != l.id && m.line2_id != l.id) continue;
+                const bool first = m.line1_id == l.id;
+                const auto* other = find_id(net.lines(), first ? m.line2_id : m.line1_id);
+                if (!other) continue;
+                const QString name = QString::fromStdString(other->name);
+                const Real from = first ? m.from_pct_1 : m.from_pct_2, to = first ? m.to_pct_1 : m.to_pct_2;
+                add(QObject::tr("Coupled with"), from <= 0.0 && to >= 100.0 ? name : QObject::tr("%1, %2 to %3%").arg(name, number(from), number(to)));
+            }
             open_at(l.bus_from, !l.breaker_from_closed[0] && !l.breaker_from_closed[1] && !l.breaker_from_closed[2]);
             open_at(l.bus_to, !l.breaker_to_closed[0] && !l.breaker_to_closed[1] && !l.breaker_to_closed[2]);
             status(l.in_service);

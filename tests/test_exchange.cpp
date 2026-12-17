@@ -204,7 +204,7 @@ void sequence_data() {
     VAIL_CHECK(x.x0_pu == 0.17 && x.r0_pu == 0.005);
     VAIL_CHECK_NEAR(x.phase_shift_deg, 0.0, 1e-9);
     VAIL_CHECK_NEAR(NetworkModel::xfmr2w_shift_deg(x), -30.0, 1e-9);
-    VAIL_CHECK(!warns(study, "Without sequence data") && warns(study, "ungrounded") && warns(study, "Compare the windings") && warns(study, "over a part of their length"));
+    VAIL_CHECK(!warns(study, "Without sequence data") && warns(study, "ungrounded") && warns(study, "Compare the windings"));
 }
 
 void other_versions() {

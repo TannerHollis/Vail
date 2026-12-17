@@ -34,6 +34,7 @@ void run_protection_and_io_tests();
 void run_coordination_tests();
 void run_study_file_tests();
 void run_edit_tests();
+void run_coupling_tests();
 void run_case_tests();
 void run_study_tests();
 void run_pair_tests();

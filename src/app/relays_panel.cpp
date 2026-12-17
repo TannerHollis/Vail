@@ -4,6 +4,7 @@
 #include "coordination_panel.hpp"
 #include "form_kit.hpp"
 
+#include <vail/edit/coupling.hpp>
 #include <vail/edit/relay_edit.hpp>
 
 #include <QCheckBox>
@@ -599,6 +600,14 @@ void RelaysPanel::update_pair_buttons() {
 
 // --- Settings ---------------------------------------------------------------
 
+std::vector<std::pair<QString, int>> RelaysPanel::parallel_lines(const DistanceZone& z) const {
+    std::vector<std::pair<QString, int>> lines{{tr("None"), -1}};
+    for (const auto& l : net().lines()) {
+        if (l.id == z.mutual_parallel_line_id || edit::line_k0m(net(), {draft_.branch, draft_.end}, l.id)) lines.emplace_back(QString::fromStdString(l.name), l.id);
+    }
+    return lines;
+}
+
 QString RelaysPanel::form_shape() const {
     if (!selected_) return "none";
     QString shape = QString("%1 ").arg(static_cast<int>(selected_->part));
@@ -611,6 +620,7 @@ QString RelaysPanel::form_shape() const {
     } else if (selected_->part == Part::Zone) {
         const auto& z = *find_element(draft_.distance_zones, selected_->element);
         shape += z.trips ? "trips " : "";
+        for (const auto& [name, id] : parallel_lines(z)) shape += QString("%1 %2\n").arg(id).arg(name); // another list
         shape += QString("%1 %2 %3 %4").arg(static_cast<int>(z.shape)).arg(static_cast<int>(z.loop_type)).arg(z.load_encroachment_enabled ? 1 + static_cast<int>(z.load_blocking) : 0).arg(z.in_primary_ohms);
     }
     return shape;
@@ -1004,6 +1014,35 @@ void RelaysPanel::zone_form(QFormLayout* form) {
             if (!k || std::abs(*k - zone().k0_factor) < 1e-9) return;
             zone().k0_factor = *k;
             commit(tr("Change k0"));
+        });
+
+        // The current of a line next to this one also raises or lowers the voltage at the relay.
+        const study::StudyTerminal here{draft_.branch, draft_.end};
+        const auto parallel = parallel_lines(zone());
+        auto* box = choice(form, tr("Parallel line"), parallel, [this] { return zone().mutual_parallel_line_id; }, [this, here](int v) {
+            zone().mutual_parallel_line_id = v;
+            zone().k0m_factor = edit::line_k0m(net(), here, v).value_or(Complex{});
+        });
+        box->setToolTip(parallel.size() > 1 ? tr("The zone also measures the zero-sequence current of this line")
+                                            : tr("Only lines with a mutual coupling are listed. Add it in the properties of the line"));
+        auto* k0m = new QLabel;
+        k0m->setObjectName("k0m");
+        k0m->setToolTip(tr("Compensation for the current in the parallel line, taken from the mutual coupling"));
+        form->addRow(form_label("k0m"), k0m);
+        auto* from_coupling = new QPushButton(tr("k0m from the Coupling"));
+        from_coupling->setObjectName("k0m_from_coupling");
+        form->addRow(QString(), from_coupling);
+        refresh_.push_back([this, here, k0m, from_coupling] {
+            const bool used = zone().mutual_parallel_line_id >= 0;
+            k0m->setText(used ? QString("%1 ∠%2°").arg(std::abs(zone().k0m_factor), 0, 'f', 3).arg(angle_deg(zone().k0m_factor), 0, 'f', 1) : tr("Not used"));
+            const auto k = edit::line_k0m(net(), here, zone().mutual_parallel_line_id);
+            from_coupling->setEnabled(k && std::abs(*k - zone().k0m_factor) > 1e-9);
+        });
+        connect(from_coupling, &QPushButton::clicked, this, [this, here] {
+            const auto k = edit::line_k0m(net(), here, zone().mutual_parallel_line_id);
+            if (!k) return;
+            zone().k0m_factor = *k;
+            commit(tr("Change k0m"));
         });
     }
     form_section(form, tr("Load encroachment"));

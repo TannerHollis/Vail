@@ -164,13 +164,20 @@ void EquipmentDialog::show_problem(const QString& text, QWidget* field) {
     field->setFocus();
 }
 
-bool EquipmentDialog::edit(Study& draft, Ref& ref, bool is_new, QWidget* parent, bool damage) {
+bool EquipmentDialog::edit(Study& draft, Ref& ref, bool is_new, QWidget* parent, const DialogStart& start) {
     const auto snapshot = [&draft] { return io::JsonModelIO::to_json_string(draft); };
     const std::string before = is_new ? std::string() : snapshot();
     EquipmentDialog dialog(draft, ref, is_new, parent);
-    if (damage) dialog.tabs_->setCurrentIndex(dialog.tabs_->count() - 1);
+    if (start.damage) dialog.tabs_->setCurrentIndex(dialog.tabs_->count() - 1);
+    if (start.mutual && dialog.coupling_) dialog.tabs_->setCurrentWidget(dialog.coupling_);
+    if (start.coupling) dialog.add_coupling(*start.coupling);
     if (dialog.exec() != QDialog::Accepted) return false;
     return is_new || snapshot() != before;
+}
+
+void EquipmentDialog::add_coupling(const DrawnCoupling& drawn) {
+    tabs_->setCurrentWidget(coupling_);
+    coupling_->add(drawn);
 }
 
 void EquipmentDialog::accept() {
@@ -510,6 +517,9 @@ void EquipmentDialog::build_line(TransmissionLine& line) {
     connect(units, &QComboBox::currentIndexChanged, this, apply_units);
     units->setCurrentIndex(QSettings().value("line_units", 0).toInt() == 1 ? 1 : 0);
 
+    coupling_ = new CouplingEditor(draft_.network, line.id, [&length] { return length.value(); });
+    tabs_->addTab(coupling_, tr("Mutual Coupling"));
+
     auto* d = add_tab(tr("Damage Curve"));
     auto* metal = new QComboBox;
     metal->addItem(tr("Aluminum, also with a steel core"), static_cast<int>(ConductorMetal::Aluminum));
@@ -542,6 +552,12 @@ void EquipmentDialog::build_line(TransmissionLine& line) {
         if (line.in_service && line.x0_pu == 0.0) return tr("Enter the zero-sequence reactance. Ground faults depend on it.");
         if (line.length_miles < 0.0) return tr("The length cannot be negative.");
         return {};
+    });
+    checks_.push_back([this]() -> QString {
+        const QString wrong = coupling_->problem(draft_.network);
+        if (wrong.isEmpty()) coupling_->store(draft_.network);
+        else tabs_->setCurrentWidget(coupling_);
+        return wrong;
     });
     if (is_new_) tabs_->setCurrentIndex(1);
 }

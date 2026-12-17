@@ -35,15 +35,15 @@ The following table counts all lines, with comments and blank lines. Icons and o
 
 | Folder | What it is | Files | Lines |
 | --- | --- | ---: | ---: |
-| `include/vail` | Declarations of the core library | 38 | 4,571 |
-| `src` without `src/app`, `src/python`, `src/c_api`, `src/cli` | The core library | 42 | 16,275 |
-| `src/app` | The desktop application | 78 | 22,930 |
+| `include/vail` | Declarations of the core library | 39 | 4,609 |
+| `src` without `src/app`, `src/python`, `src/c_api`, `src/cli` | The core library | 43 | 16,396 |
+| `src/app` | The desktop application | 80 | 23,770 |
 | `src/python` | The compiled Python module | 1 | 2,355 |
 | `src/c_api`, `src/cli` | C interface and command-line program | 2 | 795 |
 | `python/vail` | The Python package | 17 | 8,752 |
 | `python/pyvail`, `python/tools` | Older package, and a tool | 3 | 1,391 |
-| `tests`, `python/tests`, `python/test_pyvail.py` | Tests | 27 | 12,488 |
-| **All** | | | **69,557** |
+| `tests`, `python/tests`, `python/test_pyvail.py` | Tests | 28 | 12,974 |
+| **All** | | | **71,042** |
 
 ## Core library {#core}
 
@@ -122,7 +122,7 @@ The following files are in `src/shortcircuit`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `short_circuit_solver.cpp` | 1,251 | Fault types, pre-fault voltages, sliding faults, inverters, and branch currents |
+| `short_circuit_solver.cpp` | 1,257 | Fault types, pre-fault voltages, sliding faults, inverters, and branch currents |
 | `breaker_duty.cpp` | 72 | Breaker duty |
 
 ### protection: relays
@@ -189,6 +189,7 @@ The following headers are in `include/vail/edit`.
 | `records.hpp` | 49 | Visits every record and every reference in a study, gives out identities, and changes numbers |
 | `diagram.hpp` | 51 | Geometry of the diagram: routes, lanes, and free places |
 | `relay_edit.hpp` | 74 | Adds, renames, removes, and checks relays and their elements |
+| `coupling.hpp` | 38 | Rules for lines that run side by side |
 | `study_edit.hpp` | 57 | Deletes, renumbers, pastes, and checks equipment in a whole study |
 
 The following files are in `src/edit`.
@@ -198,7 +199,8 @@ The following files are in `src/edit`.
 | `records.cpp` | 290 | The lists of records and references, and what happens to identities and numbers |
 | `diagram.cpp` | 346 | Routes, the choice of lanes, and `place_missing` |
 | `relay_edit.cpp` | 406 | Relay edits, and checks of a relay's settings |
-| `study_edit.cpp` | 461 | Study edits, change of base power, and the model check |
+| `coupling.cpp` | 105 | Mutual coupling: what is possible, its strength, and k0m |
+| `study_edit.cpp` | 473 | Study edits, change of base power, and the model check |
 
 ### project: versions of a model
 
@@ -252,7 +254,7 @@ The following files are in `src/io`.
 | `study_fields.hpp` | 347 | The list of fields of every type, written once for the study file and for Python |
 | `study_json.cpp` | 532 | Reads and writes study files, with checks of numbers and references |
 | `model_io.cpp` | 313 | Equipment text and COMTRADE |
-| `psse.cpp` | 861 | PSS/E raw and sequence data |
+| `psse.cpp` | 859 | PSS/E raw and sequence data |
 | `records.hpp` | 88 | Lines of text with fields in them |
 
 ## Desktop application {#app}
@@ -271,22 +273,23 @@ The following files are in `src/app`. A row with two names has a header and a so
 | `compare_panel.hpp`, `.cpp` | 400 | The **Changes** panel, and what it marks on the diagram |
 | `main.cpp` | 32 | Start of the program |
 | `document.hpp`, `.cpp` | 328 | The open study, undo, opening, and saving |
-| `main_window.hpp`, `.cpp` | 1,856 | Main window: panels, menus, files, faults, and requests from scripts |
+| `main_window.hpp`, `.cpp` | 1,871 | Main window: panels, menus, files, faults, and requests from scripts |
 | `main_window_cases.cpp` | 541 | The part of the main window for contingencies, cases, and power flow studies |
 | `main_window_pairs.cpp` | 581 | The part of the main window for coordination pairs and their searches |
 | `case_tools.hpp` | 37 | Small helpers for lists of cases |
-| `one_line_scene.hpp`, `.cpp` | 1,753 | The diagram: mouse, keys, dragging, placing, and the clipboard. Also the view with zoom and pan |
+| `one_line_scene.hpp`, `.cpp` | 1,997 | The diagram: mouse, keys, dragging, placing, and the clipboard. Also the view with zoom and pan |
 | `one_line_items.hpp`, `.cpp` | 867 | Draws equipment, results, arrows, and relay marks |
 | `split_view.hpp`, `.cpp` | 248 | One or two views of the diagram, and the handles that open the second |
-| `equipment_dialog.hpp`, `.cpp` | 1,093 | Properties dialogs of all equipment, system settings, and `NumberField` |
+| `coupling_editor.hpp`, `.cpp` | 504 | The table of mutual couplings in the dialog of a line |
+| `equipment_dialog.hpp`, `.cpp` | 1,120 | Properties dialogs of all equipment, system settings, and `NumberField` |
 | `equipment_sketch.hpp`, `.cpp` | 194 | The small drawing at the top of a properties dialog |
 | `symbols.hpp`, `.cpp` | 118 | The symbols of sources, loads, shunts, and grounding banks, for the diagram and the dialogs |
 | `file_type.hpp`, `.cpp` | 50 | Makes Windows open `.vail` files with Vail |
 | `form_kit.hpp` | 120 | Common parts of the forms: headings, widths, and fields with a unit |
-| `panels.hpp`, `.cpp` | 966 | Equipment list, properties, fault panel, and fault levels |
+| `panels.hpp`, `.cpp` | 975 | Equipment list, properties, fault panel, and fault levels |
 | `cases.hpp`, `.cpp` | 653 | The **Studies** tree |
 | `case_dialogs.hpp`, `.cpp` | 631 | Dialogs for cases, contingencies, studies, and a set of outages |
-| `relays_panel.hpp`, `.cpp` | 1,174 | The **Relays** panel and the settings of relays and elements |
+| `relays_panel.hpp`, `.cpp` | 1,215 | The **Relays** panel and the settings of relays and elements |
 | `relay_view.hpp` | 100 | What the two views of relays share |
 | `breaker_dialog.hpp`, `.cpp` | 399 | Dialogs for a relay group with its breaker, and for one relay |
 | `pair_dialog.hpp`, `.cpp` | 268 | A pair and its trip matrix |
@@ -382,9 +385,9 @@ The following tests are in C++, in the folder `tests`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `test_main.cpp` | 69 | Runs all groups of core tests, and counts failures |
-| `test_harness.hpp` | 51 | `VAIL_CHECK` and the other checks that the core tests use |
-| `test_app.cpp` | 3,835 | The window, with mouse and keyboard events |
+| `test_main.cpp` | 71 | Runs all groups of core tests, and counts failures |
+| `test_harness.hpp` | 52 | `VAIL_CHECK` and the other checks that the core tests use |
+| `test_app.cpp` | 4,063 | The window, with mouse and keyboard events |
 | `test_gzip.cpp` | 195 | Compressed files, and what happens when they are damaged |
 | `test_model_file.cpp` | 272 | Newer versions, copies, and several programs that save one file at once |
 | `test_compare.cpp` | 360 | Identities, and random pairs of studies that are compared and made equal |
@@ -394,6 +397,7 @@ The following tests are in C++, in the folder `tests`.
 | `random_edits.hpp` | 15 | Random edits of a study, for the tests of the comparison and the merge |
 | `test_cases.cpp` | 142 | Cases: file, editing, and solving |
 | `test_coordination.cpp` | 516 | Curves, zones, load blocking, enabling conditions, and damage curves |
+| `test_coupling.cpp` | 255 | Coupled sections against networks with real buses at their ends, the rules, and k0m |
 | `test_edit.cpp` | 195 | Edits of a whole study, and the diagram geometry |
 | `test_gpu_compute.cpp` | 64 | Batched faults against the ordinary solver |
 | `test_open_conductors.cpp` | 322 | Open conductors, breakers of transformers, inverters at low voltage, and pilot roles |

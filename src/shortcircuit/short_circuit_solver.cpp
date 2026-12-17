@@ -134,7 +134,12 @@ int apply_sliding_or_line_end_topology(
         seg2.length_miles = orig_line.length_miles * beta;
         const int seg2_id = work_net.add_line(seg2);
 
-        // Partition any zero-sequence mutual couplings attached to orig_line.id across seg1 and seg2
+        // Divide each coupling of the line between its two parts, by how much of the coupled section is on each side. Where a
+        // section lies matters only here: without a fault in it, a line carries the same current along all of its length.
+        const auto share_before = [at = 100.0 * alpha](Real from, Real to) {
+            const Real first = std::min(from, to), last = std::max(from, to);
+            return last - first < 1e-9 ? (at >= first ? 1.0 : 0.0) : std::clamp((at - first) / (last - first), 0.0, 1.0);
+        };
         const std::size_t orig_mut_count = work_net.mutuals().size();
         std::vector<MutualCouplingPair> extra_mutuals;
         for (std::size_t m = 0; m < orig_mut_count; ++m) {
@@ -145,10 +150,11 @@ int apply_sliding_or_line_end_topology(
                 if (mut2.line1_id == orig_line.id) mut2.line1_id = seg2_id;
                 if (mut2.line2_id == orig_line.id) mut2.line2_id = seg2_id;
 
-                mut.rm0_pu *= alpha;
-                mut.xm0_pu *= alpha;
-                mut2.rm0_pu *= beta;
-                mut2.xm0_pu *= beta;
+                const Real before = mut.line1_id == orig_line.id ? share_before(mut.from_pct_1, mut.to_pct_1) : share_before(mut.from_pct_2, mut.to_pct_2);
+                mut.rm0_pu *= before;
+                mut.xm0_pu *= before;
+                mut2.rm0_pu *= 1.0 - before;
+                mut2.xm0_pu *= 1.0 - before;
                 extra_mutuals.push_back(mut2);
             }
         }

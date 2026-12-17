@@ -754,10 +754,12 @@ The solver has no separate method for faults between the two ends of a line. It 
 For a fault at a fraction $\alpha$ of the line, the function `apply_sliding_or_line_end_topology()` changes a copy of the network. It adds a
 *virtual bus*, shortens the line to the first part, and adds a second line for the rest.
 
-![Line 1 with a fault in the middle, and the same line split into two parts at a virtual bus. The mutual impedance to line 2 is split in the same ratio.](figures/09-line-split.svg "A line with a fault at a fraction α of its length, before and after the split")
+![Line 1 with a fault in the middle, and the same line split into two parts at a virtual bus. The mutual impedance to line 2 is split too.](figures/09-line-split.svg "A line with a fault at a fraction α of its length, before and after the split")
 
-Each part gets its share of the impedance and the charging, in all three sequences. A mutual coupling splits in the same ratio, so the
-parallel line is coupled to both parts. The following excerpt shows both steps:
+Each part gets its share of the impedance and the charging, in all three sequences. A mutual coupling is divided by how much of the
+[coupled section](06-network-model.md#coupled-sections) lies on each side of the fault. If the lines are coupled along their whole length,
+then that is the same ratio. If the section ends before the fault, all of it goes to the first part. The following excerpt shows both
+steps:
 
 ```cpp src/shortcircuit/short_circuit_solver.cpp
 // Segment 1: bus_from -> virtual_bus_id (fraction alpha)
@@ -771,10 +773,10 @@ seg1.b1_pu = orig_line.b1_pu * alpha;
 if (mut2.line1_id == orig_line.id) mut2.line1_id = seg2_id;
 if (mut2.line2_id == orig_line.id) mut2.line2_id = seg2_id;
 
-mut.rm0_pu *= alpha;
-mut.xm0_pu *= alpha;
-mut2.rm0_pu *= beta;
-mut2.xm0_pu *= beta;
+mut.rm0_pu *= before;
+mut.xm0_pu *= before;
+mut2.rm0_pu *= 1.0 - before;
+mut2.xm0_pu *= 1.0 - before;
 ```
 
 The fraction stays between 0.1% and 99.9%, because a part without length would have no impedance. For a fault at the very end, place it on
@@ -795,8 +797,9 @@ $$Z(\alpha) = \beta^2 Z_{ii} + 2\alpha\beta Z_{ij} + \alpha^2 Z_{jj} + \alpha\be
 At $\alpha = 0$, the formula gives $Z_{ii}$, and at $\alpha = 1$ it gives $Z_{jj}$. In between, the last term makes the impedance bulge, so
 the fault current sags toward the middle of the line.
 
-The formula also holds for a line with mutual coupling, as long as the coupling is in the bus impedances. Over the two parts of the faulted
-line, the shares $\beta$ and $\alpha$ point in opposite directions, and their effects on the parallel line cancel.
+The formula also holds for a line that is coupled along its whole length, as long as the coupling is in the bus impedances. Over the two
+parts of the faulted line, the shares $\beta$ and $\alpha$ point in opposite directions, and their effects on the parallel line cancel. They
+don't cancel if only a section is coupled. For a fault on a coupled line, Vail therefore always adds the virtual bus.
 
 ### Worked example: 1LG in the middle of line 1 {#example-line-fault}
 
@@ -1123,6 +1126,7 @@ code. The following table lists the main checks.
 | Kirchhoff's current law at every bus, in every sequence, for ten fault types at every bus of four networks | Currents and voltages belong together | $10^{-6}$ pu |
 | The sample network without inverter and capacitor, against a separate calculation | Phase shifts and the far side of a delta-wye transformer | 0.1 A, $10^{-4}$ pu |
 | Two coupled lines, where $Z_0 = (Z_\text{self} + Z_m)/2$ | Mutual coupling | $10^{-6}$ pu |
+| The sample network with a real bus at each end of a coupled section, for 180 faults | Lines that are coupled for a part of the way | $10^{-6}$ pu |
 | Three types of fault by two methods, with a second fault through $10^7$ per unit | Sequence method against phase method | $10^{-5}$ pu |
 | One and two open conductors in a loop with two sources, against formulas, and Kirchhoff's law in a network | Openings in series with a line | $10^{-6}$ pu, and $5 \cdot 10^{-4}$ pu for the charging |
 | Neutral impedances and grounding banks against formulas | Zero-sequence paths | $10^{-8}$ to $10^{-9}$ pu |

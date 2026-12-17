@@ -86,8 +86,11 @@ for (std::size_t p = 0; p < 3; ++p) {
 
 An impedance of a million ohms stands for "nothing to measure". It's outside every practical zone.
 
-> **Limitation:** The settings window has no fields for the parallel line. Set `zone.parallel_line` and `zone.k0m_factor` in a script. The
-> ground zones of the sample network have both.
+In the settings of a ground zone, choose the line under **Parallel line**. The list has the lines that are
+[coupled](06-network-model.md#mutual-coupling) with the one of the relay, and Vail calculates $k_{0m}$ from all sections between the two.
+A zone can take the current of one line, so choose the one with the strongest
+coupling if there are several. If you change the coupling later, the factor stays, as it would in the relay. To take the new one, click **k0m from the Coupling**. In a
+script, the two settings are `zone.parallel_line` and `zone.k0m_factor`. The ground zones of the sample network have both.
 
 ### Worked example: two loops by hand {#example-loops}
 

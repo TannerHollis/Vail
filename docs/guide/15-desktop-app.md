@@ -547,7 +547,7 @@ Every kind of equipment has one dialog, and `equipment_dialog.cpp` builds all of
 row of fields, a check box, a list of buses. A sketch at the top shows the equipment between its buses, and follows what you type. The
 following picture shows the dialog of a line.
 
-![The dialog of a line, with a sketch at the top, the tabs General, Impedance, and Damage Curve, and fields for the name, ratings, and breakers.](images/15-line-dialog.png "The dialog of `LINE_2_3_CKT1`. The hollow breaker in the sketch follows the cleared check box **Closed**."){small}
+![The dialog of a line, with a sketch at the top, the tabs General, Impedance, Mutual Coupling, and Damage Curve, and fields for the name, ratings, and breakers.](images/15-line-dialog.png "The dialog of `LINE_2_3_CKT1`. The hollow breaker in the sketch follows the cleared check box **Closed**."){small}
 
 Fields show the units that engineers use, while the model stores per unit. A line can show per unit or ohms, for example. Converting a
 value to the screen and back could change its last digits, and the following function of `NumberField` avoids that.
@@ -562,6 +562,35 @@ Real NumberField::value() const {
 If the text is still what the dialog wrote there, the field returns the original number, with all its digits. Only a field that you
 typed in is converted. When you click **OK**, the dialog first reads every field, and then runs its checks. One of them, for a grounding
 bank, says "Enter the zero-sequence reactance". If a check fails, the message appears at the bottom, and the dialog stays open.
+
+### Mutual coupling in the window {#coupling-editor}
+
+A line can run next to several others. The **Mutual Coupling** tab of its dialog is a table with one row for each section where it's
+[coupled](06-network-model.md#mutual-coupling) with another line.
+
+![The Mutual Coupling tab with a table. Its columns are the other line, the direction, the start and end on both lines in percent, and the resistance and reactance. Four rows couple the line with three others, and the last row says Add a line.](images/15-coupling.png "`LINE_2_3_CKT1` is coupled with three other lines, and with one of them along two sections."){small}
+
+To couple the line with another one, do the following:
+
+1. In the last row, click **Add a line...**, and choose the other line. Lines between the same buses come first.
+2. Type where the section starts and ends on both lines, in percent from the first bus of each. It starts out as all that is still free.
+3. Enter the zero-sequence impedance between the lines. Under the table, choose ohms, ohms per mile, or per unit.
+
+If the first bus of one line is next to the last bus of the other, set **Direction** to **Opposite**. You still enter a positive impedance.
+With ohms per mile, the impedance follows the length of the section when you change it. A line under the table compares it with what the
+lines have themselves. **Remove** deletes the selected rows. **Ctrl+C** and **Ctrl+V** copy cells to and from a spreadsheet.
+
+On the diagram, select a line to see what it's coupled with. Each section is marked on both lines, and a label on the other line gives
+the impedance and the place.
+
+![Part of the diagram with circuit 1 selected. Labels on three other lines give the mutual impedance in ohms and the coupled section in percent.](images/15-coupled-lines.png "The same couplings on the diagram")
+
+To draw a section, select a line, press <kbd>M</kbd>, and drag along the line that runs next to it. A click takes the whole line. Vail assumes
+the same stretch on the selected line, and opens the table with the new row, where you enter the impedance and correct the place. To draw
+the stretch on both lines, drag along the selected line first.
+
+`CouplingEditor` works on a copy of the couplings and writes it to the draft with **OK**. The rules that it checks are in
+`src/edit/coupling.cpp`, where the model check uses them too.
 
 ## Panels of the main window {#panels}
 

@@ -539,7 +539,6 @@ struct Importer {
             };
             part(8, one.second, m.from_pct_1, m.to_pct_1);
             part(10, two.second, m.from_pct_2, m.to_pct_2);
-            if (m.from_pct_1 > 0.0 || m.to_pct_1 < 100.0 || m.from_pct_2 > 0.0 || m.to_pct_2 < 100.0) ++counts["part of a line"];
             net.add_mutual_coupling(m);
         }
     }
@@ -673,7 +672,6 @@ struct Importer {
             warnings.push_back("Compare the windings and zero-sequence impedances of the transformers with PSS/E. Vail could not be checked against its manual there.");
         }
         missing(net.transformers_2w().size() + threes, "transformers with zero sequence", "Transformers without zero-sequence data count as grounded wye at both sides");
-        say("part of a line", "Lines that are coupled over a part of their length count as coupled evenly over all of it");
         say("connection code", "Transformers with a connection that Vail does not know count as grounded wye at both sides");
         say("zero sequence units", "Transformers whose zero-sequence impedance is not on the system base keep their positive-sequence one");
         if (threes > 0) warnings.push_back("Three-winding transformers count as grounded wye, grounded wye, and delta, with their positive-sequence impedances (" + std::to_string(threes) + ").");

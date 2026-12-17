@@ -3,6 +3,7 @@
 #include "cases.hpp"
 #include "compare_panel.hpp"
 #include "coordination_panel.hpp"
+#include "equipment_dialog.hpp"
 #include "history_panel.hpp"
 #include "issued_panel.hpp"
 #include "one_line_scene.hpp"
@@ -246,7 +247,7 @@ private:
     [[nodiscard]] QWidget* front();
     /// Say something about coordination where the user can see it, in either window.
     void tell(const QString& text);
-    bool damage_tab_{false}; // where the next equipment dialog opens
+    DialogStart dialog_start_; // where the next equipment dialog opens
 
     Document doc_;
     OneLineScene* scene_;

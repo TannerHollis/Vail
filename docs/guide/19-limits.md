@@ -19,7 +19,6 @@ The following cases matter most, because the result looks normal and can still m
 | Three-phase fault without resistance close to an inverter | The inverter has no voltage to follow. What it does then depends on its controls, and Vail holds the angle from before the fault unless you choose something else. | Ask the manufacturer, and compare the three choices. See [When the fault leaves no voltage to follow](09-short-circuit.md#not-settled). |
 | Transformer that regulates the voltage | The tap can reach the end of its range, and the voltage is still outside the deadband | Check the controlled voltage |
 | Relay near a current transformer that saturates | The relay gets the perfect current | Check the transformer separately |
-| Parallel lines that share only part of their route | Vail spreads the mutual impedance over the whole line | Split the lines at the place where the shared part ends |
 | Swing bus beyond the Mvar limits of its sources | The voltage stays at the set point, and a warning appears | Add Mvar support, or lower the set point |
 
 ## What the models assume {#models}

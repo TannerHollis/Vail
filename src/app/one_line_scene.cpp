@@ -1,5 +1,6 @@
 #include "one_line_scene.hpp"
 
+#include <vail/edit/coupling.hpp>
 #include <vail/protection/coordination.hpp>
 #include <vail/study/pairs.hpp>
 
@@ -163,6 +164,29 @@ Real percent_along(const std::vector<DiagramPoint>& path, QPointF p) {
     return total > 0.0 ? 100.0 * at / total : 50.0;
 }
 
+/// The part of a path between two places on it, in percent.
+std::vector<DiagramPoint> part_of(const std::vector<DiagramPoint>& path, Real from, Real to) {
+    if (from > to) std::swap(from, to);
+    Real total = 0.0;
+    for (std::size_t i = 1; i < path.size(); ++i) total += std::hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+    const Real first = from / 100.0 * total, last = to / 100.0 * total;
+    std::vector<DiagramPoint> part;
+    Real at = 0.0;
+    for (std::size_t i = 1; i < path.size(); ++i) {
+        const DiagramPoint a = path[i - 1], b = path[i];
+        const Real length = std::hypot(b.x - a.x, b.y - a.y);
+        if (length <= 0.0) continue;
+        const Real start = std::max(first, at), end = std::min(last, at + length);
+        if (start <= end) {
+            const auto point = [&](Real where) { return DiagramPoint{a.x + (b.x - a.x) * (where - at) / length, a.y + (b.y - a.y) * (where - at) / length}; };
+            if (part.empty()) part.push_back(point(start));
+            part.push_back(point(end));
+        }
+        at += length;
+    }
+    return part;
+}
+
 QPainterPath drawn(const std::vector<DiagramPoint>& points) {
     QPainterPath path;
     if (points.empty()) return path;
@@ -261,10 +285,11 @@ void OneLineScene::rebuild() {
     {
         const QSignalBlocker quiet(this);
         handles_.clear();
+        coupling_labels_.clear();
         items_.clear();
         marks_.clear();
         clear();
-        preview_ = nullptr;
+        preview_ = coupled_ = coupled_links_ = nullptr;
 
         const NetworkModel& net = doc_.network();
         ctx_.network = &net;
@@ -308,6 +333,13 @@ void OneLineScene::rebuild() {
         preview_->setZValue(9);
         preview_->setAcceptedMouseButtons(Qt::NoButton);
         addItem(preview_);
+
+        for (auto** it : {&coupled_, &coupled_links_}) {
+            *it = new QGraphicsPathItem;
+            (*it)->setZValue(it == &coupled_ ? 0.4 : 7.0); // the stretches lie under the lines
+            (*it)->setAcceptedMouseButtons(Qt::NoButton);
+            addItem(*it);
+        }
     }
     // Leave room to pan and draw around whatever is there.
     setSceneRect(sceneRect().united(itemsBoundingRect().adjusted(-1500, -1500, 1500, 1500)));
@@ -556,7 +588,94 @@ void OneLineScene::pick_all(bool on) {
     emit picked_changed();
 }
 
+static QFont coupling_font() {
+    QFont font("Segoe UI");
+    font.setPointSizeF(7.5);
+    font.setWeight(QFont::DemiBold);
+    return font;
+}
+
+CouplingLabel::CouplingLabel(const QString& text, const DiagramColors& colors) : text_(text), accent_(colors.accent), canvas_(colors.canvas) {
+    const QFontMetricsF metrics(coupling_font());
+    size_ = {metrics.horizontalAdvance(text) + 10.0, metrics.height() + 2.0};
+    setZValue(7.5);
+    setAcceptedMouseButtons(Qt::NoButton);
+}
+
+QRectF CouplingLabel::boundingRect() const { return QRectF(QPointF(-0.5 * size_.width(), -0.5 * size_.height()), size_).adjusted(-1, -1, 1, 1); }
+
+void CouplingLabel::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*) {
+    p->setPen(QPen(accent_, 1.0));
+    p->setBrush(canvas_);
+    p->drawRoundedRect(boundingRect().adjusted(1, 1, -1, -1), 4.0, 4.0);
+    p->setFont(coupling_font());
+    p->drawText(boundingRect(), Qt::AlignCenter, text_);
+}
+
+void OneLineScene::update_couplings() {
+    if (!coupled_) return;
+    for (auto* l : coupling_labels_) delete l;
+    coupling_labels_.clear();
+    QPainterPath stretches, links;
+    const auto middle = [](const QPainterPath& p) { return p.pointAtPercent(p.percentAtLength(0.5 * p.length())); };
+    const auto add = [&](int line, Real from, Real to) {
+        const QPainterPath p = drawn(part_of(branch_path(ctx_, {Kind::Line, line}), from, to));
+        stretches.addPath(p);
+        return p;
+    };
+    const auto join = [&](const QPainterPath& a, const QPainterPath& b) {
+        if (a.isEmpty() || b.isEmpty()) return;
+        links.moveTo(middle(a));
+        links.lineTo(middle(b));
+    };
+    if (tool_ == Tool::MutualCoupling) {
+        QPainterPath one;
+        if (first_stretch_) one = add(first_stretch_->line, first_stretch_->from, first_stretch_->to);
+        if (stretch_) {
+            const QPainterPath two = add(stretch_->line, stretch_->from, stretch_->to);
+            if (first_stretch_ && stretch_->line != first_stretch_->line) join(one, two);
+        }
+    } else if (const auto refs = selected(); tool_ == Tool::Select && refs.size() == 1 && refs.front().kind == Kind::Line) {
+        for (const auto& m : ctx_.network->mutuals()) {
+            if (m.line1_id != refs.front().id && m.line2_id != refs.front().id) continue;
+            if (!item({Kind::Line, m.line1_id}) || !item({Kind::Line, m.line2_id})) continue;
+            const QPainterPath one = add(m.line1_id, m.from_pct_1, m.to_pct_1), two = add(m.line2_id, m.from_pct_2, m.to_pct_2);
+            join(one, two);
+            const bool first = m.line1_id == refs.front().id;
+            const QPainterPath& there = first ? two : one;
+            if (there.isEmpty()) continue;
+            const auto& lines = ctx_.network->lines();
+            const Real ohms = std::abs(m.zm0_pu()) * edit::coupling_base_ohms(*ctx_.network, *find_id(lines, m.line1_id), *find_id(lines, m.line2_id));
+            const Real from = first ? m.from_pct_2 : m.from_pct_1, to = first ? m.to_pct_2 : m.to_pct_1;
+            QString text = tr("%1 Ω").arg(ohms, 0, 'f', 1);
+            if (from > 0.0 || to < 100.0) text = tr("%1, %2 to %3%").arg(text).arg(from).arg(to);
+            auto* label = new CouplingLabel(text, ctx_.colors);
+            addItem(label);
+            // In the middle, or else where it covers the least other text.
+            int fewest = std::numeric_limits<int>::max();
+            for (const Real share : {0.5, 0.35, 0.65, 0.2, 0.8}) {
+                const QPointF at = there.pointAtPercent(there.percentAtLength(share * there.length()));
+                int covered = 0;
+                for (const QGraphicsItem* it : items(label->boundingRect().translated(at))) {
+                    covered += dynamic_cast<const QGraphicsSimpleTextItem*>(it) || (it != label && dynamic_cast<const CouplingLabel*>(it)) ? 1 : 0;
+                }
+                if (covered >= fewest) continue;
+                fewest = covered;
+                label->setPos(at);
+            }
+            coupling_labels_.push_back(label);
+        }
+    }
+    QColor wash = ctx_.colors.accent;
+    wash.setAlphaF(0.32F);
+    coupled_->setPen(QPen(wash, 14.0, Qt::SolidLine, Qt::FlatCap, Qt::RoundJoin));
+    coupled_->setPath(stretches);
+    coupled_links_->setPen(QPen(ctx_.colors.accent, 1.4, Qt::DashLine));
+    coupled_links_->setPath(links);
+}
+
 void OneLineScene::update_handles() {
+    update_couplings();
     if (drag_.active) return;
     update_relays();
     for (auto* h : handles_) delete h;
@@ -723,6 +842,12 @@ void OneLineScene::mousePressEvent(QGraphicsSceneMouseEvent* event) {
 
 void OneLineScene::mouseMoveEvent(QGraphicsSceneMouseEvent* event) {
     if (tool_ != Tool::Select) {
+        if (stretching_ && !stretch_->dragged) {
+            const QPoint moved = event->screenPos() - event->buttonDownScreenPos(Qt::LeftButton);
+            if (moved.manhattanLength() < QApplication::startDragDistance()) return;
+            stretch_->dragged = true;
+            stretch_->from = tidy_percent(percent_along(branch_path(ctx_, {Kind::Line, stretch_->line}), press_pos_));
+        }
         update_preview(event->scenePos());
         event->accept();
         return;
@@ -730,7 +855,10 @@ void OneLineScene::mouseMoveEvent(QGraphicsSceneMouseEvent* event) {
     if (drag_.kind != DragKind::None && (event->buttons() & Qt::LeftButton)) {
         const QPoint moved = event->screenPos() - event->buttonDownScreenPos(Qt::LeftButton);
         if (!drag_.active && moved.manhattanLength() >= QApplication::startDragDistance()) activate_drag();
-        if (drag_.active) update_drag(event->scenePos());
+        if (drag_.active) {
+            update_drag(event->scenePos());
+            update_couplings();
+        }
         event->accept();
         return;
     }
@@ -743,6 +871,7 @@ void OneLineScene::mouseReleaseEvent(QGraphicsSceneMouseEvent* event) {
         return;
     }
     if (tool_ != Tool::Select) {
+        if (event->button() == Qt::LeftButton && stretching_) finish_stretch();
         // Pressing on one bus and releasing on another also draws a branch.
         if (event->button() == Qt::LeftButton && (tool_ == Tool::Line || tool_ == Tool::Transformer2W) &&
             chosen_buses_.size() == 1 && drawn_bends_.empty()) {
@@ -805,7 +934,7 @@ void OneLineScene::keyPressEvent(QKeyEvent* event) {
     }
     if (event->key() == Qt::Key_Escape) {
         if (drag_.kind != DragKind::None) cancel_drag();
-        else if (!chosen_buses_.empty()) cancel_placement();
+        else if (!chosen_buses_.empty() || first_stretch_ || stretching_) cancel_placement();
         else if (tool_ != Tool::Select) set_tool(Tool::Select);
         else clearSelection();
         event->accept();
@@ -1053,10 +1182,15 @@ static bool hangs(OneLineScene::Tool tool) {
 void OneLineScene::set_tool(Tool tool) {
     cancel_placement();
     cancel_drag();
+    const auto before = selected();
     const bool is_new = tool != tool_;
     tool_ = tool;
     if (is_new) turned_ = false;
     if (tool_ != Tool::Select) clearSelection();
+    if (tool_ == Tool::MutualCoupling && before.size() == 1 && before.front().kind == Kind::Line) {
+        first_stretch_ = Stretch{before.front().id};
+        first_stretch_->selected = true;
+    }
     update_handles();
     for (QGraphicsView* v : views()) prepare_view(v);
     show_tool_hint();
@@ -1074,6 +1208,10 @@ void OneLineScene::show_tool_hint() {
     switch (tool_) {
         case Tool::Select: break;
         case Tool::Fault: text = tr("Click a bus, or anywhere along a line, to fault it. Press Esc when you are done."); break;
+        case Tool::MutualCoupling:
+            text = first_stretch_ ? tr("Now drag along the line that runs next to it, or click that line for all of it. Press Esc to start over.")
+                                  : tr("Drag along a line where it runs next to another one, or click it for all of it.");
+            break;
         case Tool::Bus: text = tr("Click where the bus should go. Press R to turn it, and Esc when you are done."); break;
         case Tool::Line:
         case Tool::Transformer2W:
@@ -1093,7 +1231,11 @@ void OneLineScene::show_tool_hint() {
 void OneLineScene::cancel_placement() {
     chosen_buses_.clear();
     drawn_bends_.clear();
+    first_stretch_.reset();
+    stretch_.reset();
+    stretching_ = false;
     if (preview_) preview_->setPath({});
+    update_couplings();
     show_tool_hint();
 }
 
@@ -1122,6 +1264,10 @@ void OneLineScene::place(QPointF pos) {
     }
     if (tool_ == Tool::Fault) {
         place_fault(pos);
+        return;
+    }
+    if (tool_ == Tool::MutualCoupling) {
+        begin_stretch(pos);
         return;
     }
 
@@ -1176,13 +1322,65 @@ void OneLineScene::place_fault(QPointF pos) {
         emit fault_requested({Kind::Bus, bus->id}, 0.0);
         return;
     }
-    for (QGraphicsItem* it : items(pos)) {
-        const auto* e = dynamic_cast<EquipmentItem*>(it);
-        if (!e || e->ref().kind != Kind::Line) continue;
-        emit fault_requested(e->ref(), percent_along(branch_path(ctx_, e->ref()), pos));
+    if (const Ref line{Kind::Line, line_at(pos)}; line.id) {
+        emit fault_requested(line, percent_along(branch_path(ctx_, line), pos));
         return;
     }
     emit hint(tr("Click a bus, or anywhere along a line."));
+}
+
+int OneLineScene::line_at(QPointF pos) const {
+    for (QGraphicsItem* it : items(pos)) {
+        const auto* e = dynamic_cast<EquipmentItem*>(it);
+        if (e && e->ref().kind == Kind::Line) return e->ref().id;
+    }
+    return 0;
+}
+
+void OneLineScene::begin_stretch(QPointF pos) {
+    const int line = line_at(pos);
+    if (!line) {
+        emit hint(first_stretch_ ? tr("That is not a line. Drag along the line that runs next to the first one.") : tr("That is not a line. Drag along one, or click it."));
+        return;
+    }
+    stretch_ = Stretch{line};
+    stretching_ = true;
+    update_couplings();
+}
+
+void OneLineScene::finish_stretch() {
+    stretching_ = false;
+    const Stretch got = *stretch_;
+    stretch_.reset();
+    if (got.from == got.to) { // dragged back to where it began
+        update_couplings();
+        return;
+    }
+    if (!first_stretch_ || first_stretch_->line == got.line) { // a second try on the same line replaces the first
+        first_stretch_ = got;
+        show_tool_hint();
+        update_couplings();
+        return;
+    }
+    const Stretch first = *first_stretch_;
+    DrawnCoupling c;
+    c.line = first.line;
+    c.other = got.line;
+    c.mine = {std::min(first.from, first.to), std::max(first.from, first.to)};
+    c.facing = {std::min(got.from, got.to), std::max(got.from, got.to)};
+    if (first.dragged && got.dragged) {
+        c.opposite = (first.to > first.from) != (got.to > got.from);
+    } else {
+        const auto& lines = doc_.network().lines();
+        c.opposite = edit::likely_opposite(*find_id(lines, first.line), *find_id(lines, got.line));
+        // Nobody said where it is on the selected line. The same stretch is the best guess, and the table is next.
+        if (first.selected) c.mine = c.opposite ? std::array<Real, 2>{100.0 - c.facing[1], 100.0 - c.facing[0]} : c.facing;
+    }
+    // After this event, as a dialog follows. Then the line is selected, which shows what was drawn.
+    QTimer::singleShot(0, this, [this, c] {
+        set_tool(Tool::Select);
+        emit coupling_drawn(c);
+    });
 }
 
 void OneLineScene::place_branch_point(QPointF pos) {
@@ -1295,6 +1493,17 @@ void OneLineScene::update_preview(QPointF pos) {
     pointer_ = pos;
     QPainterPath path;
     const NetworkModel& net = doc_.network();
+    if (tool_ == Tool::MutualCoupling) {
+        if (stretching_) {
+            if (stretch_->dragged) stretch_->to = tidy_percent(percent_along(branch_path(ctx_, {Kind::Line, stretch_->line}), pos));
+        } else if (const int line = line_at(pos)) { // what a click would take
+            stretch_ = Stretch{line};
+        } else {
+            stretch_.reset();
+        }
+        update_couplings();
+        return;
+    }
     if (tool_ == Tool::Bus) {
         const QPointF c = to_qt(snapped(pos));
         const QPointF half = turned_ ? QPointF(0, 0.5 * diagram::kDefaultBarLength) : QPointF(0.5 * diagram::kDefaultBarLength, 0);

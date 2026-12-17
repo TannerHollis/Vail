@@ -7,7 +7,6 @@ What is known to be missing or wrong, and not fixed yet. The [guide](guide/19-li
 - The breaker of a line opens all three poles. One open pole can be studied as an open conductor, but not in the power flow.
 - An open conductor and a ground fault at the same place can't be solved together.
 - With a start from the power flow, an outage that splits the network has no solution, because only one part has a swing bus.
-- A mutual coupling over a part of two lines is spread over their whole length.
 
 ## Files and versions
 
