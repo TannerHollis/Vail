@@ -101,3 +101,7 @@ If CMake can't find Qt, see [Build the program](docs/guide/17-build-test-extend.
 
 > [!IMPORTANT]
 > Vail is at version 0.1 and hasn't been compared with a commercial short circuit program on a large real network. Before a result decides a setting or a rating, calculate it a second way, and read [Limits and assumptions](docs/guide/19-limits.md).
+
+## License
+
+Vail is under the [GNU General Public License v3.0](LICENSE). Copyright 2026 TannerHollis. The packages in `third_party/` keep their own licenses.
