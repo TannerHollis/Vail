@@ -261,11 +261,13 @@ Verdict verdict_of(const study::FlowOutcome& r, bool accepted) {
     if (r.low) parts << QObject::tr("%1 low voltage").arg(r.low);
     if (r.high) parts << QObject::tr("%1 high voltage").arg(r.high);
     if (r.overloaded) parts << QObject::tr("%1 overloaded").arg(r.overloaded);
+    if (r.swing_over) parts << QObject::tr("swing bus beyond its Mvar limits");
+    const int limits = r.low + r.high + r.overloaded + r.swing_over;
     if (parts.isEmpty()) {
         v.text = QObject::tr("Good");
     } else {
-        v = {Verdict::Level::Problem, QObject::tr("%1 limits").arg(r.low + r.high + r.overloaded), parts.join(", "), {}};
-        if (r.low + r.high + r.overloaded == 1) v.brief = QObject::tr("1 limit");
+        v = {Verdict::Level::Problem, QObject::tr("%1 limits").arg(limits), parts.join(", "), {}};
+        if (limits == 1) v.brief = QObject::tr("1 limit");
     }
     return finish(std::move(v), r.changes, accepted);
 }

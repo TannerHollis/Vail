@@ -211,7 +211,7 @@ class OvercurrentElement(OvercurrentBase):
 
     __slots__ = ()
     _where = "oc_elements"
-    _fields = ('name', 'ct_primary_amps', 'ct_secondary_amps', 'vt_primary_kv_ll', 'vt_secondary_v_ll', 'quantity', 'curve', 'pickup_sec_amps', 'time_dial', 'min_definite_time_sec', 'inst_enabled', 'inst_pickup_sec_amps', 'inst_delay_sec', 'direction', 'polarization', 'mta_deg', 'custom_a', 'custom_b', 'custom_p', 'custom_c', 'tabular_points', 'enabled', 'enabled_by', 'trips')
+    _fields = ('name', 'ct_primary_amps', 'ct_secondary_amps', 'vt_primary_kv_ll', 'vt_secondary_v_ll', 'quantity', 'curve', 'pickup_sec_amps', 'time_dial', 'min_definite_time_sec', 'inst_enabled', 'inst_pickup_sec_amps', 'inst_delay_sec', 'direction', 'polarization', 'mta_deg', 'polarizing_relay', 'custom_a', 'custom_b', 'custom_p', 'custom_c', 'tabular_points', 'enabled', 'enabled_by', 'trips')
 
     @property
     def ct_primary_amps(self) -> float:
@@ -332,7 +332,7 @@ class OvercurrentElement(OvercurrentBase):
 
     @property
     def polarization(self) -> Polarization:
-        """What its direction is compared with."""
+        """What its direction is compared with. With 'dual', ground current is compared with that in the neutral of polarizing_relay, and with V0 while the neutral has none."""
         return self._get("polarization")
 
     @polarization.setter
@@ -347,6 +347,15 @@ class OvercurrentElement(OvercurrentBase):
     @mta_deg.setter
     def mta_deg(self, value: float) -> None:
         self._set("mta_deg", value)
+
+    @property
+    def polarizing_relay(self) -> Relay | None:
+        """For 'dual': a relay in a neutral, whose current shows the direction, or None for V0 alone."""
+        return self._link("polarizing_relay_group_id", "relay")
+
+    @polarizing_relay.setter
+    def polarizing_relay(self, value: Relay | int | str | None) -> None:
+        self._set("polarizing_relay_group_id", self._number("relay", value))
 
     @property
     def custom_a(self) -> float:
@@ -426,7 +435,7 @@ class OvercurrentElements(Elements[OvercurrentElement]):
 
     __slots__ = ()
     _type = OvercurrentElement
-    _links = {}
+    _links = {'polarizing_relay': ('polarizing_relay_group_id', 'relay')}
 
     def add(self, name: str, *,
             ct_primary_amps: float | None = None,
@@ -444,6 +453,7 @@ class OvercurrentElements(Elements[OvercurrentElement]):
             direction: Direction | None = None,
             polarization: Polarization | None = None,
             mta_deg: float | None = None,
+            polarizing_relay: Relay | int | str | None = None,
             custom_a: float | None = None,
             custom_b: float | None = None,
             custom_p: float | None = None,
@@ -453,7 +463,7 @@ class OvercurrentElements(Elements[OvercurrentElement]):
             enabled_by: OvercurrentBase | DistanceZoneBase | str | None = None,
             trips: bool | None = None) -> OvercurrentElement:
         """Add one and return it. Anything left out starts as it does in the window."""
-        return self._add(name, {"ct_primary_amps": ct_primary_amps, "ct_secondary_amps": ct_secondary_amps, "vt_primary_kv_ll": vt_primary_kv_ll, "vt_secondary_v_ll": vt_secondary_v_ll, "quantity": quantity, "curve": curve, "pickup_sec_amps": pickup_sec_amps, "time_dial": time_dial, "min_definite_time_sec": min_definite_time_sec, "inst_enabled": inst_enabled, "inst_pickup_sec_amps": inst_pickup_sec_amps, "inst_delay_sec": inst_delay_sec, "direction": direction, "polarization": polarization, "mta_deg": mta_deg, "custom_a": custom_a, "custom_b": custom_b, "custom_p": custom_p, "custom_c": custom_c, "tabular_points": tabular_points, "enabled": enabled, "enabled_by": enabled_by, "trips": trips})
+        return self._add(name, {"ct_primary_amps": ct_primary_amps, "ct_secondary_amps": ct_secondary_amps, "vt_primary_kv_ll": vt_primary_kv_ll, "vt_secondary_v_ll": vt_secondary_v_ll, "quantity": quantity, "curve": curve, "pickup_sec_amps": pickup_sec_amps, "time_dial": time_dial, "min_definite_time_sec": min_definite_time_sec, "inst_enabled": inst_enabled, "inst_pickup_sec_amps": inst_pickup_sec_amps, "inst_delay_sec": inst_delay_sec, "direction": direction, "polarization": polarization, "mta_deg": mta_deg, "polarizing_relay": polarizing_relay, "custom_a": custom_a, "custom_b": custom_b, "custom_p": custom_p, "custom_c": custom_c, "tabular_points": tabular_points, "enabled": enabled, "enabled_by": enabled_by, "trips": trips})
 
 
 class DistanceZone(DistanceZoneBase):
@@ -564,7 +574,7 @@ class DistanceZone(DistanceZoneBase):
 
     @property
     def reverse_offset_ohms(self) -> float:
-        """Reach behind the relay, ohms."""
+        """Reach behind the relay, ohms. Only for a circle with the direction 'both'."""
         return self._get("reverse_offset_ohms")
 
     @reverse_offset_ohms.setter
@@ -791,7 +801,7 @@ class DifferentialElement(DifferentialBase):
 
     __slots__ = ()
     _where = "diff_elements"
-    _fields = ('name', 'ct_primary_amps', 'ct_secondary_amps', 'vt_primary_kv_ll', 'vt_secondary_v_ll', 'is_alpha_plane', 'remote_relay', 'pickup_diff_sec_amps', 'alpha_restraint_ratio', 'alpha_restraint_angle_deg', 'slope1_pct', 'slope2_pct', 'slope_breakpoint_sec_amps', 'delay_sec', 'enabled')
+    _fields = ('name', 'ct_primary_amps', 'ct_secondary_amps', 'vt_primary_kv_ll', 'vt_secondary_v_ll', 'is_alpha_plane', 'remote_relay', 'second_remote_relay', 'pickup_diff_sec_amps', 'alpha_restraint_ratio', 'alpha_restraint_angle_deg', 'slope1_pct', 'slope2_pct', 'slope_breakpoint_sec_amps', 'delay_sec', 'enabled')
 
     @property
     def ct_primary_amps(self) -> float:
@@ -846,6 +856,15 @@ class DifferentialElement(DifferentialBase):
     @remote_relay.setter
     def remote_relay(self, value: Relay | int | str | None) -> None:
         self._set("remote_relay_group_id", self._number("relay", value))
+
+    @property
+    def second_remote_relay(self) -> Relay | None:
+        """Relay at the third side, or None. Only for a transformer with three windings."""
+        return self._link("second_remote_relay_group_id", "relay")
+
+    @second_remote_relay.setter
+    def second_remote_relay(self, value: Relay | int | str | None) -> None:
+        self._set("second_remote_relay_group_id", self._number("relay", value))
 
     @property
     def pickup_diff_sec_amps(self) -> float:
@@ -925,7 +944,7 @@ class DifferentialElements(Elements[DifferentialElement]):
 
     __slots__ = ()
     _type = DifferentialElement
-    _links = {'remote_relay': ('remote_relay_group_id', 'relay')}
+    _links = {'remote_relay': ('remote_relay_group_id', 'relay'), 'second_remote_relay': ('second_remote_relay_group_id', 'relay')}
 
     def add(self, name: str, *,
             ct_primary_amps: float | None = None,
@@ -934,6 +953,7 @@ class DifferentialElements(Elements[DifferentialElement]):
             vt_secondary_v_ll: float | None = None,
             is_alpha_plane: bool | None = None,
             remote_relay: Relay | int | str | None = None,
+            second_remote_relay: Relay | int | str | None = None,
             pickup_diff_sec_amps: float | None = None,
             alpha_restraint_ratio: float | None = None,
             alpha_restraint_angle_deg: float | None = None,
@@ -943,7 +963,7 @@ class DifferentialElements(Elements[DifferentialElement]):
             delay_sec: float | None = None,
             enabled: bool | None = None) -> DifferentialElement:
         """Add one and return it. Anything left out starts as it does in the window."""
-        return self._add(name, {"ct_primary_amps": ct_primary_amps, "ct_secondary_amps": ct_secondary_amps, "vt_primary_kv_ll": vt_primary_kv_ll, "vt_secondary_v_ll": vt_secondary_v_ll, "is_alpha_plane": is_alpha_plane, "remote_relay": remote_relay, "pickup_diff_sec_amps": pickup_diff_sec_amps, "alpha_restraint_ratio": alpha_restraint_ratio, "alpha_restraint_angle_deg": alpha_restraint_angle_deg, "slope1_pct": slope1_pct, "slope2_pct": slope2_pct, "slope_breakpoint_sec_amps": slope_breakpoint_sec_amps, "delay_sec": delay_sec, "enabled": enabled})
+        return self._add(name, {"ct_primary_amps": ct_primary_amps, "ct_secondary_amps": ct_secondary_amps, "vt_primary_kv_ll": vt_primary_kv_ll, "vt_secondary_v_ll": vt_secondary_v_ll, "is_alpha_plane": is_alpha_plane, "remote_relay": remote_relay, "second_remote_relay": second_remote_relay, "pickup_diff_sec_amps": pickup_diff_sec_amps, "alpha_restraint_ratio": alpha_restraint_ratio, "alpha_restraint_angle_deg": alpha_restraint_angle_deg, "slope1_pct": slope1_pct, "slope2_pct": slope2_pct, "slope_breakpoint_sec_amps": slope_breakpoint_sec_amps, "delay_sec": delay_sec, "enabled": enabled})
 
 
 class Bus(BusBase):

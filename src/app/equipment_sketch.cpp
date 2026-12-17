@@ -1,5 +1,7 @@
 #include "equipment_sketch.hpp"
 
+#include "symbols.hpp"
+
 #include <QPainter>
 
 #include <utility>
@@ -11,16 +13,7 @@ namespace {
 constexpr int kHeight = 116;
 constexpr int kHeightOfThree = 148; // two buses above each other
 constexpr qreal kSide = 176.0; // room for the text beside a bus
-
-QString icon_of(Kind kind) {
-    switch (kind) {
-        case Kind::Generator: return "generator";
-        case Kind::Inverter: return "inverter";
-        case Kind::Load: return "load";
-        case Kind::GroundingBank: return "grounding";
-        default: return "shunt";
-    }
-}
+constexpr qreal kScale = 1.5;  // of the symbols, next to those on the diagram
 
 } // namespace
 
@@ -123,12 +116,24 @@ void EquipmentSketch::paintEvent(QPaintEvent*) {
         }
         name_y = y - r - 8.0 - line - (three ? apart : 0.0);
     } else {
-        const qreal x = mid + 40.0;
+        // The symbol goes on from the end of the conductor, as on the diagram.
+        const qreal start = mid + 20.0;
+        const QColor color = theme.diagram.voltage_color(ends[0].kv);
         p.setPen(wire(ends[0].kv));
-        p.drawLine(QPointF(x0, y), QPointF(x - 18.0, y));
-        themed_icon(icon_of(contents_.kind), theme.diagram.voltage_color(ends[0].kv)).paint(&p, QRect(qRound(x) - 18, qRound(y) - 18, 36, 36));
-        text(QRectF(x + 30.0, y - line, w - x - 42.0, line), Qt::AlignLeft, contents_.name, true, theme.text);
-        text(QRectF(x + 30.0, y, w - x - 42.0, line), Qt::AlignLeft, contents_.note, false, theme.muted);
+        p.drawLine(QPointF(x0, y), QPointF(start, y));
+        const Symbol symbol = symbol_of(contents_.kind, {}, {1.0, 0.0}, contents_.reactor);
+        p.save();
+        p.translate(start, y);
+        p.scale(kScale, kScale);
+        p.fillPath(symbol.solids, color);
+        p.setPen(QPen(color, 2.0 / kScale, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
+        p.setBrush(Qt::NoBrush);
+        p.drawPath(symbol.strokes);
+        p.drawPath(symbol.outlines);
+        p.restore();
+        const qreal x = start + kScale * symbol.length + 12.0;
+        text(QRectF(x, y - line, w - x - 12.0, line), Qt::AlignLeft, contents_.name, true, theme.text);
+        text(QRectF(x, y, w - x - 12.0, line), Qt::AlignLeft, contents_.note, false, theme.muted);
         bus(ends[0], x0, y, 32.0, true);
         return;
     }

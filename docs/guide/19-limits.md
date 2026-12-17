@@ -20,7 +20,7 @@ The following cases matter most, because the result looks normal and can still m
 | Transformer that regulates the voltage | The tap can reach the end of its range, and the voltage is still outside the deadband | Check the controlled voltage |
 | Relay near a current transformer that saturates | The relay gets the perfect current | Check the transformer separately |
 | Parallel lines that share only part of their route | Vail spreads the mutual impedance over the whole line | Split the lines at the place where the shared part ends |
-| Differential element without a relay at the far end, or at a three-winding transformer | The element never operates, and no message says why | Set the far relay, and don't rely on 87T results for three windings |
+| Swing bus beyond the Mvar limits of its sources | The voltage stays at the set point, and a warning appears | Add Mvar support, or lower the set point |
 
 ## What the models assume {#models}
 

@@ -29,7 +29,7 @@ namespace vail::study {
 
 /// Part of every signature. Raise it when the solver or the relays calculate something differently, so that a search from before
 /// counts as out of date.
-inline constexpr const char* kSearchVersion = "v2|";
+inline constexpr const char* kSearchVersion = "v3|";
 
 /// The same on every computer.
 [[nodiscard]] std::string hash_of(const std::string& text);

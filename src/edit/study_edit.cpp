@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <map>
 #include <stdexcept>
 
@@ -18,6 +19,12 @@ bool has_id(const std::vector<T>& items, int id) {
 template <class T>
 void erase_id(std::vector<T>& items, int id) {
     std::erase_if(items, [id](const T& t) { return t.id == id; });
+}
+
+std::string pu_text(Real v) {
+    char text[32];
+    std::snprintf(text, sizeof text, "%.4f pu", v);
+    return text;
 }
 
 std::string bus_label(const Bus& b) {
@@ -66,7 +73,11 @@ void remove(Study& study, const std::vector<Ref>& refs) {
     };
     for (auto& rg : groups) {
         forget_missing(rg.pilot_scheme.remote_relay_group_id);
-        for (auto& d : rg.diff_elements) forget_missing(d.remote_relay_group_id);
+        for (auto& d : rg.diff_elements) {
+            forget_missing(d.remote_relay_group_id);
+            forget_missing(d.second_remote_relay_group_id);
+        }
+        for (auto& e : rg.oc_elements) forget_missing(e.polarizing_relay_group_id);
         for (auto& z : rg.distance_zones) {
             if (!has_id(net.lines(), z.mutual_parallel_line_id)) z.mutual_parallel_line_id = -1;
         }
@@ -365,6 +376,27 @@ std::vector<Issue> check(const NetworkModel& net) {
             std::none_of(net.ibrs().begin(), net.ibrs().end(), here)) {
             issues.push_back({false, "Bus " + bus_label(b) + " regulates voltage but has no source in service.",
                               {{Kind::Bus, b.id}}});
+        }
+
+        // The solver holds the voltage of the last inverter, or of the last generator if there is none.
+        std::vector<Ref> sources;
+        std::string points;
+        Real held = 0.0;
+        bool differ = false;
+        const auto look = [&](const auto& all, Kind kind) {
+            for (const auto& e : all) {
+                if (!here(e)) continue;
+                differ = differ || (!sources.empty() && std::abs(e.v_set_pu - held) > 1e-6);
+                held = e.v_set_pu;
+                points += (sources.empty() ? "" : ", ") + e.name + " " + pu_text(held);
+                sources.push_back({kind, e.id});
+            }
+        };
+        look(net.generators(), Kind::Generator);
+        look(net.ibrs(), Kind::Inverter);
+        if (differ) {
+            issues.push_back({false, "The sources at bus " + bus_label(b) + " have different voltage set points: " + points + ". The power flow holds " +
+                                         pu_text(held) + ".", sources});
         }
     }
     return issues;

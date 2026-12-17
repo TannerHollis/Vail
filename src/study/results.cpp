@@ -72,6 +72,7 @@ FlowOutcome outcome_of(const edit::Study& study, const CaseStudy& in, const Cont
         out.low += b.v_mag_pu < bus->v_min_pu - 1e-6;
         out.high += b.v_mag_pu > bus->v_max_pu + 1e-6;
     }
+    out.swing_over = in.q_limits && in.method != powerflow::PowerFlowMethod::DC && swing_issue(net, *solved.result).has_value();
     for (const auto& b : solved.result->branch_results) out.overloaded += loading_of(net, b).value_or(0.0) > 100.0 + 1e-6;
     return out;
 }

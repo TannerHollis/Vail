@@ -255,6 +255,8 @@ class PowerFlow:
     """Voltage, generation and load at each bus."""
     branches: Results[BranchFlow]
     """Flow in each line and transformer."""
+    warnings: tuple[str, ...] = ()
+    """What to look at before relying on the numbers, such as a swing bus beyond its Mvar limits."""
     _asked: Asked | None = field(default=None, compare=False, kw_only=True)
 
     def bus_table(self) -> Table:
@@ -380,9 +382,11 @@ class ElementFault:
     """True if it sees the fault, also when it is not one that trips."""
     held_by: str
     """The element that enables it, if that keeps it from picking up now, or nothing."""
+    silent: str
+    """Why it measures nothing, such as a differential element without a relay at the other end, or nothing."""
 
     def __repr__(self) -> str:
-        what = f"held back by {self.held_by}" if self.held_by else "picks up" if self.picks_up and not self.operates else _when(self.time_sec)
+        what = f"silent, {self.silent}" if self.silent else f"held back by {self.held_by}" if self.held_by else "picks up" if self.picks_up and not self.operates else _when(self.time_sec)
         return f"<ElementFault {self.relay} {self.element}: {what}>"
 
 
@@ -826,11 +830,13 @@ class StudyFlowResult:
     """Number of buses above their highest acceptable voltage."""
     overloaded: int
     """Number of branches above their rating."""
+    swing_over: bool
+    """True when the sources at the swing bus would have to give more or less Mvar than their limits allow."""
 
     @property
     def good(self) -> bool:
         """True when it is solved with every voltage and loading within limits."""
-        return not (self.problem or self.low or self.high or self.overloaded)
+        return not (self.problem or self.low or self.high or self.overloaded or self.swing_over)
 
 
 class StudyResults(tuple):

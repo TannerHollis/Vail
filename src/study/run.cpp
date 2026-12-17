@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <stdexcept>
 #include <type_traits>
 
@@ -215,7 +216,44 @@ Outcome<powerflow::PowerFlowResult> solve(NetworkModel net, const FlowSetup& set
         return out;
     }
     out.result = powerflow::PowerFlowSolver::solve(net, options_of(setup));
+    if (setup.q_limits && setup.method != powerflow::PowerFlowMethod::DC) {
+        if (auto swing = swing_issue(net, *out.result)) out.issues.push_back(std::move(*swing));
+    }
     return out;
+}
+
+std::optional<edit::Issue> swing_issue(const NetworkModel& net, const powerflow::PowerFlowResult& result) {
+    if (!result.converged) return std::nullopt;
+    for (const auto& b : net.buses()) {
+        if (b.type != BusType::Slack) continue;
+        const auto at = std::find_if(result.bus_results.begin(), result.bus_results.end(), [&b](const auto& r) { return r.bus_id == b.id; });
+        Real least = 0.0, most = 0.0;
+        std::string names;
+        std::vector<Ref> sources;
+        const auto add = [&](const auto& all, Kind kind) {
+            for (const auto& e : all) {
+                if (!e.in_service || e.bus_id != b.id) continue;
+                least += e.q_min_mvar;
+                most += e.q_max_mvar;
+                names += (names.empty() ? "" : " and ") + e.name;
+                sources.push_back({kind, e.id});
+            }
+        };
+        add(net.generators(), Kind::Generator);
+        add(net.ibrs(), Kind::Inverter);
+        if (at == result.bus_results.end() || sources.empty()) return std::nullopt;
+        const Real q = at->q_gen_mvar;
+        const bool over = q > most + 0.01, under = q < least - 0.01;
+        if (!over && !under) return std::nullopt;
+        const auto mvar = [](Real v) {
+            char text[32];
+            std::snprintf(text, sizeof text, "%.1f Mvar", v);
+            return std::string(text);
+        };
+        return edit::Issue{false, "The swing bus needs " + mvar(q) + " from " + names + (over ? ", more than the limit of " : ", less than the limit of ") + mvar(over ? most : least) +
+                                      ". The voltage there cannot hold.", sources};
+    }
+    return std::nullopt;
 }
 
 namespace {

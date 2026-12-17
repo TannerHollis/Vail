@@ -150,6 +150,7 @@ template <class V> void fields(V& v, protection::OvercurrentElement& o) {
     v("inst_delay_sec", o.inst_delay_sec);
     v("direction", o.direction, protection::DirectionMode::Reverse);
     v("polarization", o.polarization, protection::PolarizationMethod::DualPolarized); v("mta_deg", o.mta_deg);
+    v("polarizing_relay_group_id", o.polarizing_relay_group_id);
     v("custom_a", o.custom_a); v("custom_b", o.custom_b); v("custom_p", o.custom_p); v("custom_c", o.custom_c);
     v("tabular_points", o.tabular_points); v("enabled", o.enabled);
     v("enabled_by", o.enabled_by); v("trips", o.trips);
@@ -178,6 +179,7 @@ template <class V> void fields(V& v, protection::DistanceZone& o) {
 template <class V> void fields(V& v, protection::DifferentialElement& o) {
     v("id", o.id); fields(v, o.transformers);
     v("is_alpha_plane", o.is_alpha_plane); v("remote_relay_group_id", o.remote_relay_group_id);
+    v("second_remote_relay_group_id", o.second_remote_relay_group_id);
     v("pickup_diff_sec_amps", o.pickup_diff_sec_amps);
     v("alpha_restraint_ratio", o.alpha_restraint_ratio); v("alpha_restraint_angle_deg", o.alpha_restraint_angle_deg);
     v("slope1_pct", o.slope1_pct); v("slope2_pct", o.slope2_pct);

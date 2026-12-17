@@ -25,6 +25,7 @@ public:
         QString note;
         std::vector<End> ends; // one bus, two, or three for a three-winding transformer
         bool in_service{true};
+        bool reactor{false}; // a shunt that takes Mvar
     };
 
     explicit EquipmentSketch(QWidget* parent = nullptr);

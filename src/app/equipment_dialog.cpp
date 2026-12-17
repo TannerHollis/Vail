@@ -849,6 +849,7 @@ void EquipmentDialog::build_shunt(Shunt& s) {
     describe_ = [=, this, &s, &reactive](EquipmentSketch::Contents& c) {
         c.name = name->text();
         c.note = quantity(reactive, "Mvar") + (reactive.value() < 0.0 ? tr(", reactor") : tr(", capacitor"));
+        c.reactor = reactive.value() < 0.0;
         c.ends = {end_at(s.bus_id)};
     };
 }

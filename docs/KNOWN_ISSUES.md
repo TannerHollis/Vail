@@ -4,13 +4,8 @@ What is known to be missing or wrong, and not fixed yet. The [guide](guide/19-li
 
 ## Solvers and relays
 
-- The limits of the generator at the slack bus are never tested.
-- If several sources at one bus have different voltage set points, only one counts.
 - The angle of an inverter's current during a close fault is a model choice. Below 10% of the voltage before the fault, it moves toward the angle from before the fault. Real controls differ.
-- A differential element compares two ends. At a three-winding transformer it never operates, and no message says so.
 - In a stepped event, a transformer goes out as a whole, because the model has no breakers at its sides.
-- **Reach behind** has no effect for a zone with the direction Forward.
-- The polarization `dual` is the same as `V0`.
 - Elements get their role in a pilot scheme from their names. Their direction can only rule a role out.
 - The search for worst cases always uses a flat voltage profile.
 - `run_fault_sweep` leaves out inverters. The application and the Python module do not use it.

@@ -194,8 +194,9 @@ void remove_relay(std::vector<RelayGroup>& relays, int id) {
     for (auto& rg : relays) {
         if (rg.pilot_scheme.remote_relay_group_id == id) rg.pilot_scheme.remote_relay_group_id = -1;
         for (auto& d : rg.diff_elements) {
-            if (d.remote_relay_group_id == id) d.remote_relay_group_id = -1;
+            for (int* far : {&d.remote_relay_group_id, &d.second_remote_relay_group_id}) if (*far == id) *far = -1;
         }
+        for (auto& e : rg.oc_elements) if (e.polarizing_relay_group_id == id) e.polarizing_relay_group_id = -1;
     }
 }
 
@@ -297,6 +298,10 @@ std::optional<std::string> relay_problem(const NetworkModel& net, const std::vec
         not_negative(e.inst_pickup_sec_amps, "inst_pickup_sec_amps");
         not_negative(e.inst_delay_sec, "inst_delay_sec");
         above_zero(e.custom_p, "custom_p");
+        if (e.polarizing_relay_group_id != -1) {
+            const auto* in = find_id(relays, e.polarizing_relay_group_id);
+            if (!in || !is_neutral(in->end)) problem("polarizing_relay should be a relay in a neutral.");
+        }
         for (std::size_t i = 0; i < e.tabular_points.size(); ++i) {
             const auto& [m, s] = e.tabular_points[i];
             if (m < 1.0 || s <= 0.0 || (i && m <= e.tabular_points[i - 1].first)) {
@@ -324,6 +329,7 @@ std::optional<std::string> relay_problem(const NetworkModel& net, const std::vec
         above_zero(d.alpha_restraint_ratio, "alpha_restraint_ratio");
         not_negative(d.delay_sec, "delay_sec");
         other_end(d.remote_relay_group_id, "remote_relay");
+        other_end(d.second_remote_relay_group_id, "second_remote_relay");
     }
     const auto& p = relay.pilot_scheme;
     other_end(p.remote_relay_group_id, "remote_relay");

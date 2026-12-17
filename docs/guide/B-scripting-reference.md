@@ -536,8 +536,9 @@ The following table lists the properties of an `OvercurrentElement`.
 | <span style="white-space:nowrap">`inst_pickup_sec_amps`</span> | <span style="white-space:nowrap">`float`</span> | Instantaneous pickup, secondary amps. |
 | <span style="white-space:nowrap">`inst_delay_sec`</span> | <span style="white-space:nowrap">`float`</span> | Delay of the instantaneous setting, seconds. |
 | <span style="white-space:nowrap">`direction`</span> | <span style="white-space:nowrap">`Direction`</span> | Forward is into the branch. |
-| <span style="white-space:nowrap">`polarization`</span> | <span style="white-space:nowrap">`Polarization`</span> | What its direction is compared with. |
+| <span style="white-space:nowrap">`polarization`</span> | <span style="white-space:nowrap">`Polarization`</span> | What its direction is compared with. With 'dual', ground current is compared with that in the neutral of polarizing_relay, and with V0 while the neutral has none. |
 | <span style="white-space:nowrap">`mta_deg`</span> | <span style="white-space:nowrap">`float`</span> | Maximum torque angle, degrees. |
+| <span style="white-space:nowrap">`polarizing_relay`</span> | <span style="white-space:nowrap">`Relay \| None`</span> | For 'dual': a relay in a neutral, whose current shows the direction, or None for V0 alone. |
 | <span style="white-space:nowrap">`custom_a`</span> | <span style="white-space:nowrap">`float`</span> | A in time = dial x (A / (M^P - 1) + B) + C, for the 'equation' curve. |
 | <span style="white-space:nowrap">`custom_b`</span> | <span style="white-space:nowrap">`float`</span> | B in the equation. |
 | <span style="white-space:nowrap">`custom_p`</span> | <span style="white-space:nowrap">`float`</span> | P in the equation. |
@@ -583,7 +584,7 @@ The following table lists the properties of a `DistanceZone`.
 | <span style="white-space:nowrap">`reach_ohms`</span> | <span style="white-space:nowrap">`float`</span> | Reach, ohms. 0 means it has not been entered yet. |
 | <span style="white-space:nowrap">`min_current_pct`</span> | <span style="white-space:nowrap">`float`</span> | Least current in the faulted phases, percent of the CT rating. With less, the zone does not trip. |
 | <span style="white-space:nowrap">`line_angle_deg`</span> | <span style="white-space:nowrap">`float`</span> | Angle of the reach, degrees. |
-| <span style="white-space:nowrap">`reverse_offset_ohms`</span> | <span style="white-space:nowrap">`float`</span> | Reach behind the relay, ohms. |
+| <span style="white-space:nowrap">`reverse_offset_ohms`</span> | <span style="white-space:nowrap">`float`</span> | Reach behind the relay, ohms. Only for a circle with the direction 'both'. |
 | <span style="white-space:nowrap">`delay_sec`</span> | <span style="white-space:nowrap">`float`</span> | Delay, seconds. |
 | <span style="white-space:nowrap">`in_primary_ohms`</span> | <span style="white-space:nowrap">`bool`</span> | True when the ohms of this zone are primary. Setting it leaves the numbers alone; see convert_ohms(). |
 | <span style="white-space:nowrap">`memory_polarization_factor`</span> | <span style="white-space:nowrap">`float`</span> | Share of pre-fault voltage in the polarizing voltage, 0 to 1. |
@@ -635,6 +636,7 @@ The following table lists the properties of a `DifferentialElement`.
 | <span style="white-space:nowrap">`vt_secondary_v_ll`</span> | <span style="white-space:nowrap">`float`</span> | Secondary voltage of its VT ratio, volts between phases. |
 | <span style="white-space:nowrap">`is_alpha_plane`</span> | <span style="white-space:nowrap">`bool`</span> | True restrains by the ratio of the two currents, False by percentage slopes. |
 | <span style="white-space:nowrap">`remote_relay`</span> | <span style="white-space:nowrap">`Relay \| None`</span> | Relay at the other end, or None. |
+| <span style="white-space:nowrap">`second_remote_relay`</span> | <span style="white-space:nowrap">`Relay \| None`</span> | Relay at the third side, or None. Only for a transformer with three windings. |
 | <span style="white-space:nowrap">`pickup_diff_sec_amps`</span> | <span style="white-space:nowrap">`float`</span> | Pickup, secondary amps. 0 means it has not been entered yet. |
 | <span style="white-space:nowrap">`alpha_restraint_ratio`</span> | <span style="white-space:nowrap">`float`</span> | Largest ratio of the two currents that restrains. |
 | <span style="white-space:nowrap">`alpha_restraint_angle_deg`</span> | <span style="white-space:nowrap">`float`</span> | Width of the sector around 180 degrees that restrains in the alpha plane, degrees. |
@@ -868,6 +870,7 @@ The following table lists the properties of a `StudyFlowResult`.
 | <span style="white-space:nowrap">`low`</span> | <span style="white-space:nowrap">`int`</span> | Number of buses below their lowest acceptable voltage. |
 | <span style="white-space:nowrap">`high`</span> | <span style="white-space:nowrap">`int`</span> | Number of buses above their highest acceptable voltage. |
 | <span style="white-space:nowrap">`overloaded`</span> | <span style="white-space:nowrap">`int`</span> | Number of branches above their rating. |
+| <span style="white-space:nowrap">`swing_over`</span> | <span style="white-space:nowrap">`bool`</span> | True when the sources at the swing bus would have to give more or less Mvar than their limits allow. |
 | <span style="white-space:nowrap">`good`</span> | <span style="white-space:nowrap">`bool`</span> | True when it is solved with every voltage and loading within limits. *Read only.* |
 
 ## Coordination {#checking-relays}
@@ -1168,6 +1171,7 @@ The following table lists the properties of a `PowerFlow`.
 | <span style="white-space:nowrap">`losses_mw`</span> | <span style="white-space:nowrap">`float`</span> | Total real power losses, MW. |
 | <span style="white-space:nowrap">`buses`</span> | <span style="white-space:nowrap">`Results[BusFlow]`</span> | Voltage, generation and load at each bus. |
 | <span style="white-space:nowrap">`branches`</span> | <span style="white-space:nowrap">`Results[BranchFlow]`</span> | Flow in each line and transformer. |
+| <span style="white-space:nowrap">`warnings`</span> | <span style="white-space:nowrap">`tuple[str, ...]`</span> | What to look at before relying on the numbers, such as a swing bus beyond its Mvar limits. |
 
 The following table lists the methods of a `PowerFlow`.
 
@@ -1355,6 +1359,7 @@ The following table lists the properties of an `ElementFault`.
 | <span style="white-space:nowrap">`clear_sec`</span> | <span style="white-space:nowrap">`float \| None`</span> | Time until its breaker has opened, seconds. |
 | <span style="white-space:nowrap">`picks_up`</span> | <span style="white-space:nowrap">`bool`</span> | True if it sees the fault, also when it is not one that trips. |
 | <span style="white-space:nowrap">`held_by`</span> | <span style="white-space:nowrap">`str`</span> | The element that enables it, if that keeps it from picking up now, or nothing. |
+| <span style="white-space:nowrap">`silent`</span> | <span style="white-space:nowrap">`str`</span> | Why it measures nothing, such as a differential element without a relay at the other end, or nothing. |
 
 ### Sweep {#sweep}
 

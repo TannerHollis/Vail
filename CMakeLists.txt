@@ -132,6 +132,7 @@ if(VAIL_BUILD_APP)
             src/app/one_line_scene.cpp src/app/one_line_scene.hpp
             src/app/equipment_dialog.cpp src/app/equipment_dialog.hpp
             src/app/equipment_sketch.cpp src/app/equipment_sketch.hpp
+            src/app/symbols.cpp src/app/symbols.hpp
             src/app/form_kit.hpp
             src/app/main_window.cpp src/app/main_window.hpp
             src/app/main_window_cases.cpp

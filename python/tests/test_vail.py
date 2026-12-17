@@ -1464,6 +1464,35 @@ class Grounding(unittest.TestCase):
         bank.remove()
         self.assertFalse(relay.exists)
 
+    def test_warnings(self):
+        study = vail.sample("6-bus")
+        swing = next(b for b in study.buses if b.type == "Slack")
+        source = next(g for g in study.generators if g.bus == swing)
+        source.q_min_mvar, source.q_max_mvar = -9999, 9999
+        flow = study.power_flow()
+        self.assertFalse([w for w in flow.warnings if "swing" in w])
+        source.q_max_mvar = flow.buses[swing].generation_mvar - 5
+        source.q_min_mvar = source.q_max_mvar - 50
+        flow = study.power_flow()
+        self.assertTrue(flow.converged)
+        self.assertRegex(flow.warnings[-1], "swing bus needs .* more than the limit of")
+        self.assertFalse([w for w in study.power_flow(q_limits=False).warnings if "swing" in w])
+
+    def test_differential_says_why(self):
+        study = vail.sample("6-bus")
+        near, far = study.relays[1], study.relays[2]
+        d = near.differential.add("87L", pickup_diff_sec_amps=1, ct_primary_amps=800)
+
+        def seen():
+            return next(e for e in study.fault(study.lines[1].point(50), "3LG").relays[near].elements if e.element == "87L")
+
+        self.assertEqual((seen().silent, seen().operates), ("it has no relay at the other end", False))
+        self.assertIn("silent", repr(seen()))
+        d.remote_relay = far
+        self.assertEqual((seen().silent, seen().operates), ("", True))
+        d.second_remote_relay = study.relays[3]
+        self.assertIn("more relays", seen().silent)
+
     def test_relays_on_windings_and_neutrals(self):
         study, auto = self.study, self.auto
         self.assertEqual([study.relays.add(auto, e).bus.name for e in ("primary", "secondary", "tertiary")], ["HV", "LV", "TERT"])

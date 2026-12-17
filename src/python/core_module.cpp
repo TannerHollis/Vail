@@ -1213,10 +1213,15 @@ PyObject* study_power_flow(PyObject* self, PyObject* args) {
         const auto c = read_conditions(args);
         Model work;
         work.study.network = study::with_conditions(model(self).study.network, c);
-        refuse_if_blocked(edit::check(work.study.network));
+        auto issues = edit::check(work.study.network);
+        refuse_if_blocked(issues);
         powerflow::PowerFlowResult r;
         unlocked([&] { r = powerflow::PowerFlowSolver::solve(work.study.network, study::options_of(c)); });
+        if (c.q_limits && c.method != powerflow::PowerFlowMethod::DC) {
+            if (auto swing = study::swing_issue(work.study.network, r)) issues.push_back(std::move(*swing));
+        }
         Owned out = own(PyDict_New());
+        put(out.get(), "warnings", list_of(issues, [](const edit::Issue& i) { return to_py(i.text); }));
         put(out.get(), "summary", tuple(bool{r.converged}, int{r.iterations}, int{r.ultc_adjustments}, Real{r.max_p_mismatch_mw},
                                         Real{r.max_q_mismatch_mvar}, Real{r.total_gen_mw}, Real{r.total_gen_mvar}, Real{r.total_load_mw},
                                         Real{r.total_load_mvar}, Real{r.total_loss_mw}));
@@ -1282,7 +1287,7 @@ Owned relay_rows(const std::vector<protection::RelayGroup>& relays, const std::v
             const char* type = distance ? "distance" : pilot ? "pilot" : op.element_type == "DIFF" ? "differential" : "overcurrent";
             const bool operates = op.picked_up && op.relay_operate_time_sec;
             return tuple(op.element_id, type, bool{operates}, bool{op.directional_ok}, op.active_loop, amps, multiple, ohms,
-                         operates ? op.relay_operate_time_sec : std::nullopt, operates ? op.breaker_clear_time_sec : std::nullopt, bool{op.picked_up}, op.held_by);
+                         operates ? op.relay_operate_time_sec : std::nullopt, operates ? op.breaker_clear_time_sec : std::nullopt, bool{op.picked_up}, op.held_by, op.silent_because);
         });
         const auto when = [&ev](Real t) { return ev.will_trip ? std::optional(t) : std::nullopt; };
         const Owned row = tuple(int{rg.id}, silent_because(rg, ev), ev.fastest_element_id, when(ev.fastest_relay_time_sec),
@@ -1895,7 +1900,7 @@ PyObject* study_results(PyObject* self, PyObject* args) {
         if (keep) study::accept(model(self).study.cases, r);
         return list_of(r.flows, [&](const study::FlowOutcome& o) {
             return tuple(int{o.contingency_id}, o.problem, o.numbers ? to_dict(*o.numbers) : none(), list_of(o.changes, [](const std::string& w) { return to_py(w); }),
-                         int{o.low}, int{o.high}, int{o.overloaded});
+                         int{o.low}, int{o.high}, int{o.overloaded}, bool{o.swing_over});
         });
     });
 }

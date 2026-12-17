@@ -127,12 +127,12 @@ class Study:
 
     def _study_results(self, study: int, contingency: int, keep: bool = False) -> StudyResults:
         out: list[StudyFlowResult] = []
-        for id, problem, n, changes, low, high, overloaded in self._core.results(study, contingency, keep):
+        for id, problem, n, changes, low, high, overloaded, swing_over in self._core.results(study, contingency, keep):
             n = n if n is not None and n["converged"] else None
             loaded = n and n["loaded"][1] and self._item(*n["loaded"])
             out.append(StudyFlowResult(self._item("contingency", id), problem, tuple(changes), n and n["loss_mw"], n and n["lowest_pu"],
                                        n and self._item("bus", n["lowest_bus"]), n and n["highest_pu"], n and self._item("bus", n["highest_bus"]),
-                                       n["loading_pct"] if n and loaded else None, loaded or None, low, high, overloaded))
+                                       n["loading_pct"] if n and loaded else None, loaded or None, low, high, overloaded, swing_over))
         if keep:
             self._changed()
         return StudyResults(out)
@@ -260,7 +260,7 @@ class Study:
             branches["transformer3", id] = BranchFlow("transformer3", id, names["transformer3"][id], tuple(ends), None)
         low, high = (dict(zip(self._core.ids("bus"), self._core.column("bus", c))) for c in ("v_min_pu", "v_max_pu"))
         buses = {("bus", id): BusFlow("bus", id, names["bus"][id], *row, low[id], high[id]) for id, *row in raw["buses"]}
-        return PowerFlow(*raw["summary"], Results("bus", ("bus",), buses), Results("branch", tuple(_BRANCH_ENDS), branches),
+        return PowerFlow(*raw["summary"], Results("bus", ("bus",), buses), Results("branch", tuple(_BRANCH_ENDS), branches), tuple(raw["warnings"]),
                          _asked=Asked(self, self._edits, conditions))
 
     def _fault_request(self, at: Any, type: str, r_ohm: float, x_ohm: float) -> tuple[Any, ...]:

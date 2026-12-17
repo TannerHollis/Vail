@@ -59,7 +59,7 @@ enum class PolarizationMethod : std::uint8_t {
     Quadrature90Deg = 0,   // Phase 67: Ia polarized by Vbc at MTA
     ZeroSeqVoltage = 1,    // Ground 67N: 3I0 polarized by -3V0 at MTA
     NegativeSeqVoltage = 2,// Negative-Seq 67Q: 3I2 polarized by -3V2 at MTA
-    DualPolarized = 3      // Combination of -3V0 and polarizing neutral current
+    DualPolarized = 3      // Ground 67N: 3I0 polarized by the current in a neutral, or by -3V0 at MTA while that has none
 };
 
 /// Current Transformer (CT) and Voltage Transformer (VT) configuration on a branch terminal.
@@ -108,6 +108,7 @@ struct OvercurrentElement {
     // Directional supervision (67 / 67N / 67Q)
     DirectionMode direction{DirectionMode::NonDirectional};
     PolarizationMethod polarization{PolarizationMethod::Quadrature90Deg};
+    int polarizing_relay_group_id{-1}; // for DualPolarized: the relay in the neutral whose current it compares with
     Real mta_deg{45.0}; // Maximum Torque Angle (e.g., 45 deg or 60 deg for phase, -60 deg or 75 deg for ground)
 
     // Custom equation parameters: t = TD * (A / (M^P - 1) + B) + C
@@ -206,6 +207,7 @@ struct DifferentialElement {
     InstrumentTransformers transformers{};
     bool is_alpha_plane{true};
     int remote_relay_group_id{-1};
+    int second_remote_relay_group_id{-1}; // at a three-winding transformer, which has two other sides
 
     // Minimum differential pickup in secondary Amps
     Real pickup_diff_sec_amps{1.0};
@@ -301,6 +303,7 @@ struct ElementOperation {
     std::string element_type; // "OC", "DIST", "DIFF", "SCHEME"
     bool picked_up{false}; // without a time if the element does not trip
     bool directional_ok{true};
+    std::string silent_because; // why a differential element cannot compare anything, or nothing
     std::string held_by; // it would have picked up, but this element, which enables it, has not
     Real operating_quantity{0.0}; // Secondary Amps (for OC/Diff) or Apparent Ohms (for Distance)
     Real multiple_of_pickup{0.0};

@@ -6,8 +6,8 @@
 #include <cctype>
 #include <cmath>
 #include <map>
+#include <set>
 #include <sstream>
-#include <tuple>
 
 namespace vail::protection {
 
@@ -352,6 +352,18 @@ PhaseABC compensated(const PhaseABC& i, Real turn_deg, Real scale) noexcept {
     return Seq012{{0.0, 0.0}, s.v1 * phasor_deg(scale, turn_deg), s.v2 * phasor_deg(scale, -turn_deg)}.to_abc();
 }
 
+/// How far the voltage at one side of a transformer leads that at another.
+Real lead_deg(const NetworkModel& net, Ref branch, End here, End there) {
+    if (branch.kind == Kind::Transformer2W) {
+        const auto* x = find_id(net.transformers_2w(), branch.id);
+        return x ? NetworkModel::xfmr2w_shift_deg(*x) * (here == End::First ? 1.0 : -1.0) : 0.0;
+    }
+    const auto* x = find_id(net.transformers_3w(), branch.id);
+    if (!x) return 0.0;
+    const std::array windings{x->conn_primary, x->conn_secondary, x->conn_tertiary};
+    return NetworkModel::winding_shift_deg(windings[index_of(here)]) - NetworkModel::winding_shift_deg(windings[index_of(there)]);
+}
+
 constexpr Real kNever = 1e9;
 
 /// A relay during a stepped event.
@@ -377,17 +389,22 @@ Looks looks(const RelayGroup& rg, const std::string& id) {
 }
 
 /// Check directional supervision for an OvercurrentElement
+/// The least current in a neutral that gives a direction, as a part of the current that it is compared with.
+constexpr Real kEnoughNeutral = 0.05;
+
 bool check_oc_direction(
     const OvercurrentElement& oc,
     const PhaseABC& v_sec_abc,
     const Seq012& v_sec_012,
     const PhaseABC& v_memory_sec_abc,
     const PhaseABC& i_sec_abc,
-    const Seq012& i_sec_012) noexcept {
+    const Seq012& i_sec_012,
+    Complex i_neutral) noexcept {
     if (oc.direction == DirectionMode::NonDirectional) return true;
 
     Complex v_pol{0.0, 0.0};
     Complex i_op{0.0, 0.0};
+    Real mta_deg = std::abs(oc.mta_deg);
 
     if (oc.quantity == OCQuantity::NeutralResidual3I0 ||
         oc.polarization == PolarizationMethod::ZeroSeqVoltage ||
@@ -395,6 +412,11 @@ bool check_oc_direction(
         // Zero-sequence directional element: V_pol = -3*V0, I_op = 3*I0
         v_pol = -3.0 * v_sec_012.v0;
         i_op = 3.0 * i_sec_012.v0;
+        // The current that comes up from ground goes on to the fault, so it has the angle of 3I0 in a branch that leads there.
+        if (oc.polarization == PolarizationMethod::DualPolarized && std::abs(i_neutral) >= kEnoughNeutral * std::abs(i_op)) {
+            v_pol = i_neutral;
+            mta_deg = 0.0;
+        }
     } else if (oc.quantity == OCQuantity::NegativeSeq3I2 ||
                oc.polarization == PolarizationMethod::NegativeSeqVoltage) {
         // Negative-sequence directional element: V_pol = -3*V2, I_op = 3*I2
@@ -424,7 +446,7 @@ bool check_oc_direction(
     // Torque T = Re( I_op * conj(V_pol * e^{j * MTA}) )
     // Note: For inductive faults, I_op lags V_pol by ~line_angle (~60..85 deg), so MTA is set around -60 or +45 depending on convention.
     // Using standard convention where forward fault current lags reference voltage by |MTA|:
-    const Complex v_ref = v_pol * phasor_deg(1.0, -std::abs(oc.mta_deg));
+    const Complex v_ref = v_pol * phasor_deg(1.0, -mta_deg);
     const Real torque = (i_op * std::conj(v_ref)).real();
     const bool seq_dir_ok = (oc.direction == DirectionMode::Forward) ? (torque >= 0.0) : (torque < 0.0);
 
@@ -513,6 +535,15 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
         rg_id_to_idx[relay_groups[i].id] = i;
     }
 
+    // What a ground element that looks at a neutral compares with, in primary amps
+    const auto neutral_amps = [&](const OvercurrentElement& oc) {
+        const auto at = rg_id_to_idx.find(oc.polarizing_relay_group_id);
+        if (oc.polarization != PolarizationMethod::DualPolarized || at == rg_id_to_idx.end()) return Complex{};
+        const auto& in = relay_groups[at->second];
+        const auto up = is_neutral(in.end) ? current_at(net, fault_result, in.branch, in.end) : std::nullopt;
+        return up ? up->residual_3i0() : Complex{};
+    };
+
     // Pass 1: Extract CT/VT secondary phasors and evaluate local Overcurrent (50/51/67) & Distance (21P/21G) elements
     for (std::size_t idx = 0; idx < num_rg; ++idx) {
         const auto& rg = relay_groups[idx];
@@ -573,7 +604,8 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
                 loop_label = "I1";
             }
 
-            const bool dir_ok = check_oc_direction(oc, v_sec_abc, v_sec_abc.to_012(), scaled(v_pre_kv_ln, to_sec_v), i_sec_abc, i_sec_012);
+            const bool dir_ok = check_oc_direction(oc, v_sec_abc, v_sec_abc.to_012(), scaled(v_pre_kv_ln, to_sec_v), i_sec_abc, i_sec_012,
+                                                   neutral_amps(oc) / oc.transformers.ct_ratio());
             const Real mult = (oc.pickup_sec_amps > 0.0) ? (i_op_sec / oc.pickup_sec_amps) : 0.0;
 
             ElementOperation op{};
@@ -762,46 +794,70 @@ std::vector<RelayGroupEvaluation> ProtectionEngine::evaluate_relays(
 
         // 2A. Differential Elements (87L / 87T)
         for (const auto& df : rg.diff_elements) {
-            if (!rg.uses(df) || is_neutral(rg.end) || df.pickup_diff_sec_amps <= 0.0 || !df.transformers.known()) continue; // not entered yet
-            const Real ct_local = df.transformers.ct_ratio();
+            if (!rg.uses(df) || is_neutral(rg.end)) continue;
             ElementOperation op{};
             op.element_id = df.id;
             op.element_type = "DIFF";
+            const Real ct_local = df.transformers.ct_ratio();
 
-            // Without the currents of the other end there is nothing to compare. Real relays block then as well.
-            const auto it_rem = rg_id_to_idx.find(df.remote_relay_group_id);
-            if (it_rem == rg_id_to_idx.end() || !relay_groups[it_rem->second].in_service) continue;
-            const auto& remote = relay_groups[it_rem->second];
-            if (remote.branch != rg.branch || remote.end == rg.end || is_neutral(remote.end)) continue;
-            Real ct_remote = remote_ct_ratio(remote, df);
-            if (ct_remote <= 0.0) continue; // not entered yet
-            PhaseABC loc = ev.i_abc_amps, rem = evals[it_rem->second].i_abc_amps;
-            if (rg.branch.kind == Kind::Transformer3W) continue; // the third side is missing
-            if (rg.branch.kind == Kind::Transformer2W) {
-                const auto* x = find_id(net.transformers_2w(), rg.branch.id);
-                const auto here = terminal_of(net, rg), there = terminal_of(net, remote);
-                if (!x || !here || !there) continue;
-                // The primary side leads by the shift. What the far side has is turned and scaled to look like this side.
-                const Real lead = (fault_result.phase_shifts_included ? NetworkModel::xfmr2w_shift_deg(*x) : 0.0) * (rg.end == End::First ? 1.0 : -1.0);
-                loc = compensated(loc, 0.0, 1.0);
-                rem = compensated(rem, lead, net.bus_by_id(there->bus).base_kv / net.bus_by_id(here->bus).base_kv);
-                ct_remote = ct_local; // a relay's tap settings make up for the voltages and the CT ratios together
+            // Without the currents of every other end there is nothing to compare. Real relays block then as well.
+            std::vector<std::size_t> far;
+            op.silent_because = [&]() -> std::string {
+                if (df.pickup_diff_sec_amps <= 0.0) return "it has no pickup";
+                if (!df.transformers.known()) return "it has no CT or VT ratio";
+                std::vector<int> ids;
+                for (const int id : {df.remote_relay_group_id, df.second_remote_relay_group_id}) if (id != -1) ids.push_back(id);
+                const bool three = rg.branch.kind == Kind::Transformer3W;
+                if (ids.size() != (three ? 2u : 1u)) return three ? "it needs a relay at each of the other two sides" : ids.empty() ? "it has no relay at the other end" : "it has more relays than there are other ends";
+                std::set<End> ends{rg.end};
+                for (const int id : ids) {
+                    const auto it = rg_id_to_idx.find(id);
+                    if (it == rg_id_to_idx.end()) return "the relay at the other end is not in the study";
+                    const auto& remote = relay_groups[it->second];
+                    if (remote.branch != rg.branch || is_neutral(remote.end) || !ends.insert(remote.end).second) return remote.name + " is not at another end of the same branch";
+                    if (!remote.in_service) return remote.name + " is out of service";
+                    if (remote_ct_ratio(remote, df) <= 0.0) return remote.name + " has no CT ratio";
+                    far.push_back(it->second);
+                }
+                return {};
+            }();
+            if (!op.silent_because.empty()) {
+                ev.element_ops.push_back(std::move(op));
+                continue;
             }
+
+            const auto in_secondary = [](const PhaseABC& i, Real ct) { return std::array<Complex, 3>{i.a / ct, i.b / ct, i.c / ct}; };
+            const bool transformer = rg.branch.kind != Kind::Line;
+            const auto loc = in_secondary(transformer ? compensated(ev.i_abc_amps, 0.0, 1.0) : ev.i_abc_amps, ct_local);
+            std::array<Complex, 3> rem{};      // all other ends together
+            std::array<Real, 3> rem_amps{};    // the sum of their magnitudes
+            for (const std::size_t at : far) {
+                const auto& remote = relay_groups[at];
+                PhaseABC i = evals[at].i_abc_amps;
+                Real ct = remote_ct_ratio(remote, df);
+                if (transformer) {
+                    const auto here = terminal_of(net, rg), there = terminal_of(net, remote);
+                    // What the far side has is turned and scaled to look like this side.
+                    const Real lead = fault_result.phase_shifts_included ? lead_deg(net, rg.branch, rg.end, remote.end) : 0.0;
+                    i = compensated(i, lead, net.bus_by_id(there->bus).base_kv / net.bus_by_id(here->bus).base_kv);
+                    ct = ct_local; // a relay's tap settings make up for the voltages and the CT ratios together
+                }
+                const auto amps = in_secondary(i, ct);
+                for (std::size_t p = 0; p < 3; ++p) {
+                    rem[p] += amps[p];
+                    rem_amps[p] += std::abs(amps[p]);
+                }
+            }
+
             // The phase with the largest differential current decides
-            Complex i_loc{}, i_rem{};
-            const std::array<std::tuple<Complex, Complex, const char*>, 3> phases{{
-                {loc.a / ct_local, rem.a / ct_remote, "A"}, {loc.b / ct_local, rem.b / ct_remote, "B"}, {loc.c / ct_local, rem.c / ct_remote, "C"}}};
-            Real most = -1.0;
-            for (const auto& [l, r, phase] : phases) {
-                if (std::abs(l + r) <= most) continue;
-                most = std::abs(l + r);
-                i_loc = l;
-                i_rem = r;
-                op.active_loop = phase;
+            std::size_t most = 0;
+            for (const std::size_t p : {std::size_t{1}, std::size_t{2}}) {
+                if (std::abs(loc[p] + rem[p]) > std::abs(loc[most] + rem[most])) most = p;
             }
-
+            op.active_loop = std::string(1, "ABC"[most]);
+            const Complex i_loc = loc[most], i_rem = rem[most];
             const Real i_diff = std::abs(i_loc + i_rem);
-            const Real i_rest = 0.5 * (std::abs(i_loc) + std::abs(i_rem));
+            const Real i_rest = 0.5 * (std::abs(i_loc) + rem_amps[most]);
             op.operating_quantity = i_diff;
             op.multiple_of_pickup = (df.pickup_diff_sec_amps > 0.0) ? (i_diff / df.pickup_diff_sec_amps) : 0.0;
 

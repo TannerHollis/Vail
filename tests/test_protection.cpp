@@ -115,6 +115,56 @@ void run_differential_tests() {
         }
     }
 
+    // A transformer with three windings needs all three sides, and says so when one is missing.
+    {
+        auto three = net;
+        three.add_bus({7, "TERTIARY", 13.8, BusType::PQ});
+        for (const auto [first, second, third] : {std::tuple{WindingConnection::WyeGrounded, WindingConnection::WyeGrounded, WindingConnection::DeltaLagging},
+                                                  std::tuple{WindingConnection::DeltaLeading, WindingConnection::WyeGrounded, WindingConnection::DeltaLagging}}) {
+            {
+                const std::size_t at = 0;
+                auto changed = three;
+                const auto old = changed.transformers_2w()[at];
+                changed.transformers_2w_mut().erase(changed.transformers_2w_mut().begin() + at);
+                Transformer3W x{};
+                x.id = 1; x.name = "T3";
+                x.bus_primary = old.bus_primary; x.bus_secondary = old.bus_secondary; x.bus_tertiary = 7;
+                x.conn_primary = first; x.conn_secondary = second; x.conn_tertiary = third;
+                changed.add_transformer_3w(x);
+                const Ref branch{Kind::Transformer3W, 1};
+                std::vector<RelayGroup> sides{relay(1, branch, End::First, 2, 600.0), relay(2, branch, End::Second, 1, 1200.0), relay(3, branch, End::Third, 1, 6000.0)};
+                const auto look = [&](const FaultSpec& spec) {
+                    const auto all = ProtectionEngine::evaluate_relays(changed, sides, ShortCircuitSolver::simulate_fault(changed, spec));
+                    return all[0].element_ops.at(0);
+                };
+                const auto any = FaultSpec::bus_fault(7, FaultType::LLLG);
+                VAIL_CHECK(look(any).silent_because == "it needs a relay at each of the other two sides" && !look(any).picked_up);
+                sides[0].diff_elements[0].second_remote_relay_group_id = 3;
+                for (const bool alpha : {false, true}) {
+                    sides[0].diff_elements[0].is_alpha_plane = alpha;
+                    for (const auto& b : changed.buses()) {
+                        for (const auto type : {FaultType::LLLG, FaultType::LG_A, FaultType::LL_BC, FaultType::LLG_BC}) {
+                            const auto op = look(FaultSpec::bus_fault(b.id, type));
+                            VAIL_CHECK(op.silent_because.empty() && !op.picked_up);
+                        }
+                    }
+                }
+                // The same currents through windings that shift them differently do not cancel.
+                auto& t = changed.transformers_3w_mut()[0];
+                const auto through = ShortCircuitSolver::simulate_fault(changed, any);
+                t.conn_tertiary = WindingConnection::DeltaLeading;
+                sides[0].diff_elements[0].is_alpha_plane = false;
+                VAIL_CHECK(ProtectionEngine::evaluate_relays(changed, sides, through)[0].element_ops.at(0).picked_up);
+                t.conn_tertiary = third;
+                sides[0].diff_elements[0].second_remote_relay_group_id = 2;
+                VAIL_CHECK(look(any).silent_because == "R2 is not at another end of the same branch");
+                sides[0].diff_elements[0].second_remote_relay_group_id = 3;
+                sides[2].in_service = false;
+                VAIL_CHECK(look(any).silent_because == "R3 is out of service");
+            }
+        }
+    }
+
     // The alpha plane restrains in the sector around 180 degrees that the setting names.
     auto& plane = pair[0].diff_elements[0];
     pair[1].in_service = true;

@@ -695,7 +695,7 @@ void RelaysPanel::commit(const QString& what) {
     emit edited(what, relays);
 }
 
-void RelaysPanel::number(QFormLayout* form, const QString& label, const QString& unit, const Number& value, Real lowest, const QString& tip) {
+UnitEdit* RelaysPanel::number(QFormLayout* form, const QString& label, const QString& unit, const Number& value, Real lowest, const QString& tip) {
     auto* edit = new UnitEdit(unit);
     edit->setToolTip(tip);
     edit->setObjectName(label);
@@ -719,6 +719,7 @@ void RelaysPanel::number(QFormLayout* form, const QString& label, const QString&
         value() = v;
         commit(tr("Change %1").arg(label));
     });
+    return edit;
 }
 
 void RelaysPanel::choice(QFormLayout* form, const QString& label, const std::vector<std::pair<QString, int>>& options,
@@ -844,6 +845,19 @@ void RelaysPanel::overcurrent_form(QFormLayout* form) {
             {tr("Reverse"), static_cast<int>(DirectionMode::Reverse)}},
            [this] { return static_cast<int>(oc().direction); }, [this](int v) { oc().direction = static_cast<DirectionMode>(v); });
     if (oc().direction != DirectionMode::NonDirectional) {
+        if (oc().quantity == OCQuantity::NeutralResidual3I0 && !is_neutral(draft_.end)) {
+            std::vector<std::pair<QString, int>> references{{tr("Voltage (3V0)"), -1}};
+            for (const auto& rg : study_->relay_groups) {
+                if (is_neutral(rg.end)) references.emplace_back(tr("Current in %1").arg(QString::fromStdString(rg.name)), rg.id);
+            }
+            choice(form, tr("Compares with"), references,
+                   [this] { return oc().polarization == protection::PolarizationMethod::DualPolarized ? oc().polarizing_relay_group_id : -1; },
+                   [this](int v) {
+                       oc().polarization = v == -1 ? protection::PolarizationMethod::ZeroSeqVoltage : protection::PolarizationMethod::DualPolarized;
+                       oc().polarizing_relay_group_id = v;
+                   },
+                   tr("What tells the direction of the ground current. The list has every relay in a neutral. While a neutral has no current, the voltage decides"));
+        }
         number(form, tr("Torque angle"), "°", [this]() -> Real& { return oc().mta_deg; }, -360.0);
     }
     ratios(form, [this]() -> protection::InstrumentTransformers& { return oc().transformers; });
@@ -936,7 +950,15 @@ void RelaysPanel::zone_form(QFormLayout* form) {
     number(form, tr("Angle"), "°", [this]() -> Real& { return zone().line_angle_deg; }, -360.0);
     number(form, tr("Least current"), tr("% of CT"), [this]() -> Real& { return zone().min_current_pct; }, 0.0,
            tr("With less current than this, the impedance is not reliable and the zone does not trip"));
-    number(form, tr("Reach behind"), ohm, [this]() -> Real& { return zone().reverse_offset_ohms; }, 0.0);
+    auto* behind = number(form, tr("Reach behind"), ohm, [this]() -> Real& { return zone().reverse_offset_ohms; }, 0.0);
+    refresh_.push_back([this, behind] {
+        const bool both = zone().direction == DirectionMode::NonDirectional;
+        const bool circle = zone().shape == DistanceZoneShape::Mho;
+        behind->setEnabled((both && circle) || zone().reverse_offset_ohms > 0.0); // one that is there can still be taken out
+        behind->setToolTip(!both ? tr("Only for a zone that looks both ways. This one never trips for a fault on the other side of the relay. To use it, set Direction to Both")
+                           : circle ? tr("How far the circle reaches on the other side of the relay")
+                                    : tr("Only for a circle. A quadrilateral that looks both ways reaches as far behind as ahead"));
+    });
     if (zone().shape == DistanceZoneShape::Quadrilateral) {
         number(form, tr("R, right"), ohm, [this]() -> Real& { return zone().quad_r_right_ohms; }, 0.0);
         number(form, tr("R, left"), ohm, [this]() -> Real& { return zone().quad_r_left_ohms; }, 0.0);

@@ -104,6 +104,45 @@ void check_file() {
     VAIL_CHECK(refused(broken));
 }
 
+void check_warnings() {
+    auto s = sample();
+    auto& net = s.network;
+    const int swing = std::find_if(net.buses().begin(), net.buses().end(), [](const auto& b) { return b.type == BusType::Slack; })->id;
+    auto source = std::find_if(net.generators_mut().begin(), net.generators_mut().end(), [swing](const auto& g) { return g.bus_id == swing; });
+    source->q_min_mvar = -9999.0;
+    source->q_max_mvar = 9999.0;
+    const auto flow = study::solve(net, study::FlowSetup{});
+    VAIL_CHECK(flow.result && flow.issues.empty());
+    const auto at = std::find_if(flow.result->bus_results.begin(), flow.result->bus_results.end(), [swing](const auto& b) { return b.bus_id == swing; });
+    const Real needs = at->q_gen_mvar;
+
+    // The swing bus keeps its voltage, and a warning says that its source cannot.
+    for (const bool over : {true, false}) {
+        source->q_max_mvar = over ? needs - 5.0 : needs + 50.0;
+        source->q_min_mvar = over ? needs - 50.0 : needs + 5.0;
+        const auto r = study::solve(net, study::FlowSetup{});
+        VAIL_CHECK(r.result->converged && r.issues.size() == 1 && !r.issues[0].blocks_solution);
+        VAIL_CHECK(r.issues[0].text.find(over ? "more than" : "less than") != std::string::npos && r.issues[0].refs == (std::vector<Ref>{{Kind::Generator, source->id}}));
+        VAIL_CHECK(study::evaluate(s).flows[0].swing_over);
+        VAIL_CHECK(study::solve(net, study::FlowSetup{.q_limits = false}).issues.empty());
+    }
+    source->q_min_mvar = -9999.0;
+    source->q_max_mvar = 9999.0;
+    VAIL_CHECK(!study::evaluate(s).flows[0].swing_over);
+
+    // Two sources that ask for different voltages at one bus
+    auto second = *source;
+    second.id = 99;
+    second.name = "SECOND";
+    net.add_generator(second);
+    VAIL_CHECK(edit::check(net).empty());
+    net.generators_mut().back().v_set_pu += 0.01;
+    const auto found = edit::check(net);
+    VAIL_CHECK(found.size() == 1 && !found[0].blocks_solution && found[0].refs.size() == 2 && found[0].text.find("SECOND") != std::string::npos);
+    net.generators_mut().back().in_service = false;
+    VAIL_CHECK(edit::check(net).empty());
+}
+
 void check_results() {
     auto s = sample();
     const auto first = study::evaluate(s);
@@ -237,6 +276,7 @@ void run_study_tests() {
     check_times();
     check_conditions();
     check_file();
+    check_warnings();
     check_results();
     check_building();
 }

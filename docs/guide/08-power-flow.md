@@ -38,8 +38,8 @@ The generators and inverters at a bus add up: their MW, their Mvar, and their Mv
 current limit of an inverter matters only in a [short circuit](09-short-circuit.md). At a load bus, a source delivers the Mvar that you
 entered, and its voltage set point has no effect.
 
-> **Limitation:** If several sources at one bus have different set points, Vail uses only one of them: that of the last inverter, or that
-> of the last generator if there is no inverter. Give all sources at a bus the same set point.
+If several sources at one bus have different set points, Vail uses only one of them: that of the last inverter, or that of the last generator
+if there is no inverter. A warning names the sources and the voltage that counts. Give all sources at a bus the same set point.
 
 A bus of type **Regulated (PV)** needs a source in service. Without one, nothing can hold its voltage, so Vail solves it as a load bus. The
 check before the study tells you: "Bus 6 regulates voltage but has no source in service." With `PV_BESS_1` out, bus 6 of the sample drops
@@ -316,7 +316,9 @@ A bus can also come back. Suppose that its source is held at the upper limit, an
 has more than it needs, and Vail makes the bus a regulated one again. At the lower limit, the same holds for a voltage below the set point.
 A bus may return four times at most, so that two sources can't keep each other switching.
 
-> **Limitation:** The limits of the swing generator aren't tested. Compare its Mvar with its limits yourself.
+The swing bus is different. It has to keep its voltage, because it is the reference for all others. If its sources give more or less Mvar than
+their limits allow, then Vail doesn't change the solution, and warns you. The warning is in the list below the diagram, in the results of a
+power flow study, and in `flow.warnings` in a script. To fix it, add Mvar support or lower the set point.
 
 > **Try it:** Solve the sample network with a load of 10%. The inverter at bus 6 holds 1.0 per unit with −18.4 Mvar, which is well within its
 > limits. During the first iterations, it can touch its lowest value of −35 Mvar. The return to regulation is what makes the result right.

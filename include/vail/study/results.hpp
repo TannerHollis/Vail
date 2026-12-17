@@ -23,6 +23,7 @@ struct FlowOutcome {
     int low{0};        // buses below their lowest voltage
     int high{0};       // buses above their highest
     int overloaded{0}; // branches above their rating
+    bool swing_over{false}; // the sources at the swing bus give more or less Mvar than they can
 };
 
 struct StudyResults {

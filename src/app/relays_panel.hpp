@@ -21,6 +21,8 @@ class QTreeWidgetItem;
 
 namespace vail::app {
 
+class UnitEdit;
+
 /// The relays of the model in the main window: their settings, operating times and coordination pairs. It changes nothing
 /// itself: the signals ask the window to.
 class RelaysPanel : public RelayView {
@@ -89,7 +91,7 @@ private:
     void curve_form(QFormLayout* form);
     void zone_form(QFormLayout* form);
     void update_note();
-    void number(QFormLayout* form, const QString& label, const QString& unit, const Number& value, Real lowest, const QString& tip = {});
+    UnitEdit* number(QFormLayout* form, const QString& label, const QString& unit, const Number& value, Real lowest, const QString& tip = {});
     void choice(QFormLayout* form, const QString& label, const std::vector<std::pair<QString, int>>& options,
                 const std::function<int()>& get, const std::function<void(int)>& set, const QString& tip = {});
     void check(QFormLayout* form, const QString& label, const std::function<bool&()>& value, const QString& tip = {});

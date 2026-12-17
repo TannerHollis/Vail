@@ -346,7 +346,7 @@ The following figure draws the test for the fault of the first example, with the
 The code follows equation (10.6) closely. It ignores the sign of the torque angle, so 75 and −75 mean the same.
 
 ```cpp src/protection/protection_engine.cpp
-    const Complex v_ref = v_pol * phasor_deg(1.0, -std::abs(oc.mta_deg));
+    const Complex v_ref = v_pol * phasor_deg(1.0, -mta_deg);
     const Real torque = (i_op * std::conj(v_ref)).real();
     const bool seq_dir_ok = (oc.direction == DirectionMode::Forward) ? (torque >= 0.0) : (torque < 0.0);
 
@@ -379,9 +379,24 @@ Two special cases remain:
 With 100 Ω at 90% of line 1 and the sample's power flow, `RG2_SUBB_L1` measures 600 A of 3I0 on its 240 A pickup. The load flows the other
 way, and 67N still sees a forward fault. It operates in 5.07 s.
 
-> **Limitation:** The choice of polarization is in scripts only, as `element.polarization`. For elements that measure 3I0, it has no
-> effect. For the others, `V0` compares the zero-sequence current and voltage instead, and `V2` the negative-sequence ones. The choice
-> `dual` is the same as `V0`: the current in a transformer neutral isn't used as a reference.
+### Compare with the current in a neutral {#neutral-current}
+
+Near a strong ground source, $V_0$ can be too small for a real relay to measure. The current in a transformer neutral is a second reference.
+It comes up from ground and goes on to the fault, so it is in phase with $3 I_0$ in a branch that leads there. No torque angle is needed.
+
+To use it, follow these steps:
+
+1. Add a relay in the neutral of the transformer or grounding bank.
+2. Select the directional element that measures **Ground (3I0)**.
+3. Set **Compares with** to **Current in** that relay.
+
+While the neutral carries less than 5% of the current in the element, the element compares with the voltage. The second opinion still applies.
+
+> **Caution:** Choose a neutral whose current always comes *up* during a ground fault. That holds for a delta-wye transformer. The current in
+> the neutral of an autotransformer can turn around, depending on the side of the fault.
+
+In a script, set `element.polarization` to `"dual"` and `element.polarizing_relay` to the relay in the neutral. Scripts have two more
+choices for elements that don't measure 3I0: `V0` compares the zero-sequence current and voltage, and `V2` the negative-sequence ones.
 
 ### Worked example: is the fault forward? {#example-direction}
 

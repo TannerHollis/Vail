@@ -1291,6 +1291,22 @@ private slots:
         QVERIFY(std::abs(x.x0_pu - 0.13) < 1e-12); // left alone, so its nameplate value now means twice as much
     }
 
+    void sketches_have_no_gaps() {
+        // From the bus to the symbol, the conductor never stops.
+        for (const Kind kind : {Kind::Generator, Kind::Inverter, Kind::Load, Kind::Shunt, Kind::GroundingBank}) {
+            for (const bool reactor : {false, true}) {
+                EquipmentSketch sketch;
+                sketch.resize(460, 116);
+                sketch.set_contents({kind, {}, {}, {{"BUS", 138.0, {}}}, true, reactor});
+                const QImage image = sketch.grab().toImage();
+                if (qEnvironmentVariableIsSet("VAIL_SHOTS")) image.save(qEnvironmentVariable("VAIL_SHOTS") + QString("/k%1%2.png").arg(static_cast<int>(kind)).arg(reactor));
+                const QRgb page = image.pixel(5, 5);
+                const int y = image.height() / 2;
+                for (int x = 460 / 2 - 58; x <= 460 / 2 + 20; ++x) QVERIFY2(image.pixel(x, y) != page, qPrintable(QString("kind %1, x %2").arg(static_cast<int>(kind)).arg(x)));
+            }
+        }
+    }
+
     void dialogs_show_what_they_edit() {
         Study s{benchmarks::create_aspen_benchmark_6bus(), {}, {}};
         Ref r{Kind::Line, 1};
@@ -2075,6 +2091,48 @@ private slots:
         QVERIFY(c.window.statusBar()->currentMessage().contains("Z2P"));
         c.doc().undo_stack().undo();
         QCOMPARE(zone("Z2P").enabled_by, std::string("FD"));
+    }
+
+    void settings_without_effect_are_locked() {
+        Coordination c;
+        const auto choose = [&](const QString& label, const QString& name) {
+            auto* box = c.field<QComboBox>(label);
+            const int at = box ? box->findText(name) : -1;
+            if (at < 0) return false;
+            box->setCurrentIndex(at);
+            emit box->activated(at);
+            QCoreApplication::processEvents();
+            return true;
+        };
+        // Reach behind is only for a circle that looks both ways. One that is set can always be taken out.
+        c.relays->select({1, RelayRef::Part::Zone, "Z1P"});
+        QVERIFY(!c.field<QLineEdit>("Reach behind")->isEnabled() && c.field<QLineEdit>("Reach behind")->toolTip().contains("Both"));
+        QVERIFY(choose("Direction", "Both"));
+        auto* behind = c.field<QLineEdit>("Reach behind");
+        QVERIFY(behind->isEnabled());
+        behind->setText("2");
+        emit behind->editingFinished();
+        QCoreApplication::processEvents();
+        QVERIFY(choose("Direction", "Forward, into the branch"));
+        QVERIFY(c.field<QLineEdit>("Reach behind")->isEnabled());
+
+        // A ground element can compare with the current in a neutral.
+        const Ref t1{Kind::Transformer2W, 1};
+        End neutral = End::First;
+        for (const End end : protection::ends_of(c.doc().network(), t1)) if (is_neutral(end)) neutral = end;
+        QVERIFY(is_neutral(neutral));
+        c.relays->add_relay(t1, neutral);
+        const auto& groups = c.doc().study().relay_groups;
+        const int in_neutral = groups.back().id;
+        const QString name = "Current in " + QString::fromStdString(groups.back().name);
+        c.relays->select({1, RelayRef::Part::Overcurrent, "67N"});
+        QVERIFY(choose("Compares with", name));
+        const auto ground = [&] { return *find_element(c.doc().study().relay_groups[0].oc_elements, "67N"); };
+        QVERIFY(ground().polarization == protection::PolarizationMethod::DualPolarized && ground().polarizing_relay_group_id == in_neutral);
+        QVERIFY(choose("Compares with", "Voltage (3V0)"));
+        QVERIFY(ground().polarization == protection::PolarizationMethod::ZeroSeqVoltage && ground().polarizing_relay_group_id == -1);
+        c.relays->select(c.phase);
+        QVERIFY(!c.field<QComboBox>("Compares with"));
     }
 
     void relays_in_a_neutral_and_on_three_windings() {

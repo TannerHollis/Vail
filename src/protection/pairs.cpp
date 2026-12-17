@@ -199,7 +199,11 @@ std::vector<RelayGroup> with_remotes(const std::vector<RelayGroup>& relays, cons
     for (std::size_t i = 0; i < wanted.size(); ++i) { // grows on the way
         const RelayGroup& rg = *wanted[i];
         add(rg.pilot_scheme.remote_relay_group_id);
-        for (const auto& d : rg.diff_elements) add(d.remote_relay_group_id);
+        for (const auto& d : rg.diff_elements) {
+            add(d.remote_relay_group_id);
+            add(d.second_remote_relay_group_id);
+        }
+        for (const auto& e : rg.oc_elements) if (e.polarization == PolarizationMethod::DualPolarized) add(e.polarizing_relay_group_id);
         out.push_back(rg);
     }
     return out;

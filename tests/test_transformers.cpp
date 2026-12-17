@@ -231,6 +231,53 @@ void relay_in_a_neutral() {
     VAIL_CHECK(edit::relay_problem(net, relays, relays[1]) && judged(FaultType::LG_A).second[1].element_ops.empty());
 }
 
+/// The current in a neutral tells where a ground fault is when the voltage would not.
+void polarized_by_a_neutral() {
+    auto net = network(WindingConnection::DeltaLagging, WindingConnection::WyeGrounded);
+    Generator far{}; // a source with a ground of its own at the other end of the line
+    far.id = 2; far.bus_id = 3;
+    far.xd_sub_pu = far.x2_pu = 0.10; far.x0_pu = 0.05;
+    net.add_generator(far);
+    std::vector<RelayGroup> relays{ground_relay(1, {Kind::Line, 1}, End::First, 0.2), ground_relay(2, {Kind::Transformer2W, 1}, End::SecondNeutral, 0.6)};
+    auto& e = relays[0].oc_elements[0];
+    e.direction = DirectionMode::Forward;
+    e.polarization = PolarizationMethod::DualPolarized;
+    e.mta_deg = 70.0;
+    const auto forward = [&](const FaultSpec& spec) {
+        return ProtectionEngine::evaluate_relays(net, relays, ShortCircuitSolver::simulate_fault(net, spec))[0].element_ops.at(0).picked_up;
+    };
+    const auto ahead = FaultSpec::sliding_fault(1, 50.0, FaultType::LG_A), behind = FaultSpec::bus_fault(2, FaultType::LG_A);
+    for (const int reference : {-1, 2}) { // both ways agree
+        e.polarizing_relay_group_id = reference;
+        VAIL_CHECK(forward(ahead) && !forward(behind));
+    }
+    // A neutral with a capacitive path turns the zero-sequence voltage around. The current still points to the fault.
+    auto& x = net.transformers_2w_mut()[0];
+    x.xg_secondary_pu = -0.10;
+    e.polarizing_relay_group_id = -1;
+    VAIL_CHECK(!forward(ahead));
+    e.polarizing_relay_group_id = 2;
+    VAIL_CHECK(forward(ahead) && !forward(behind));
+
+    // While the neutral is open, it has no current, and the voltage decides again. A bank gives the bus its ground.
+    x.xg_secondary_pu = 0.0;
+    x.conn_secondary = WindingConnection::WyeUngrounded;
+    GroundingBank bank{};
+    bank.bus_id = 2;
+    bank.x0_pu = 0.10;
+    net.add_grounding_bank(bank);
+    VAIL_CHECK(forward(ahead) && !forward(behind));
+    x.conn_secondary = WindingConnection::WyeGrounded;
+
+    // The pair logic takes the neutral along, and deleting its relay forgets it.
+    VAIL_CHECK(with_remotes(relays, {1}).size() == 2 && !edit::relay_problem(net, relays, relays[0]));
+    auto wrong = relays[0];
+    wrong.oc_elements[0].polarizing_relay_group_id = 1;
+    VAIL_CHECK(edit::relay_problem(net, relays, wrong).has_value());
+    edit::remove_relay(relays, 2);
+    VAIL_CHECK(relays.size() == 1 && relays[0].oc_elements[0].polarizing_relay_group_id == -1);
+}
+
 void relay_on_three_windings() {
     auto net = network(WindingConnection::WyeGrounded, WindingConnection::WyeGrounded);
     net.transformers_2w_mut().clear();
@@ -286,6 +333,7 @@ void run_transformer_tests() {
     entered_shift_adds_up();
     grounding_bank();
     relay_in_a_neutral();
+    polarized_by_a_neutral();
     relay_on_three_windings();
     older_places();
 }

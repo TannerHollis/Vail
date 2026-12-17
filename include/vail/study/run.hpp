@@ -50,6 +50,10 @@ struct Outcome {
 
 /// The same on a network that has the conditions already.
 [[nodiscard]] Outcome<powerflow::PowerFlowResult> solve(NetworkModel net, const FlowSetup& setup);
+
+/// A warning when the sources at the swing bus would have to give more or less Mvar than their limits allow. The solver has nothing else
+/// that can hold the reference voltage, so it does not enforce these limits.
+[[nodiscard]] std::optional<edit::Issue> swing_issue(const NetworkModel& net, const powerflow::PowerFlowResult& result);
 [[nodiscard]] Outcome<shortcircuit::FaultResult> solve(const NetworkModel& net, const FaultSetup& setup);
 
 /// The same fault at each of these percents of its line, with the breakers at both ends closed.

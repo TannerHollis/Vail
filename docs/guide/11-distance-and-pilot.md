@@ -257,7 +257,8 @@ The zones of `RG1_SUBA_L1` and `RG3_SUBA_L2` look into the lines, away from the 
 in zone 2. A zone that looks back from bus 2 operates.
 
 > **Limitation:** With **Direction** set to **Forward, into the branch**, the same check stops a zone for faults behind the relay, even if
-> **Reach behind** would include them. If a zone has to see in both directions, then choose **Both** and set a reach behind.
+> **Reach behind** would include them. The field is locked for such a zone while it is 0. If a zone has to see in both directions, then
+> choose **Both** and set a reach behind. A quadrilateral with **Both** reaches as far behind as ahead.
 
 ### Worked example: inside or outside {#example-mho}
 
@@ -497,6 +498,12 @@ sequence on one side. Vail corrects this as a transformer relay does: it takes o
 the shift of the windings, and scales them with the ratio of the voltages. The positive and the negative sequence turn in opposite
 directions. The CT ratio of the far end then has no effect, because the tap settings of a real relay make up for it.
 
+A transformer with three windings needs a relay at each side. Vail corrects the currents of both far sides in the same way and adds them.
+Their sum is then the far current of the methods that follow. Set the two relays as `remote_relay` and `second_remote_relay`.
+
+If an element has nothing to compare, then it doesn't operate, and `silent` in the result of the fault says why. For example, the relay at
+the other end is out of service.
+
 Real currents never cancel exactly, so the element needs a restraint. Vail has two methods:
 
 - **Alpha plane.** For an external fault, the ratio of the far current to the near current is close to −1. The element restrains in an area
@@ -525,8 +532,7 @@ The angle setting is the width of the part that restrains. With the starting val
 > **Limitation:** The window doesn't show differential elements. Add them in a script with `relay.differential.add`. The following points
 > limit where you can use them:
 >
-> - An element compares two ends of the same line or two-winding transformer. At a three-winding transformer, it never operates.
-> - The relay at the other end has to be set and in service. Without it, there is nothing to compare, and the element doesn't operate.
+> - Every other end needs a relay that is set and in service. Without it, there is nothing to compare, and the element doesn't operate.
 > - A fault on a ground-grounded transformer can look smaller than it is, because the zero sequence is taken out.
 
 ### Worked example: line differential {#example-differential}

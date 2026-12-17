@@ -276,7 +276,7 @@ void editing() {
     const auto differential = [&] {
         const auto seen = ProtectionEngine::evaluate_relays(net, relays, fault);
         for (const auto& op : seen[0].element_ops) {
-            if (op.element_id == "87L") return true;
+            if (op.element_id == "87L") return op.silent_because.empty();
         }
         return false;
     };
@@ -314,7 +314,8 @@ void editing() {
     VAIL_CHECK_NEAR(op_of(paired, 0, "87L")->operating_quantity,
                     std::max({std::abs(a.a / 160.0 + b.a / 240.0), std::abs(a.b / 160.0 + b.b / 240.0), std::abs(a.c / 160.0 + b.c / 240.0)}), 1e-9);
     partner.transformers.ct_primary_amps = 0.0;
-    VAIL_CHECK(!op_of(seen_with([&](auto& r) { r[1].diff_elements = {partner}; }), 0, "87L"));
+    const auto blind = op_of(seen_with([&](auto& r) { r[1].diff_elements = {partner}; }), 0, "87L");
+    VAIL_CHECK(blind && !blind->picked_up && blind->silent_because == relays[1].name + " has no CT ratio");
 
     // A pair is judged with only the relays it needs. A signal from any other relay they listen to must still arrive.
     const auto some = with_remotes(relays, {1, 3});

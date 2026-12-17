@@ -1,5 +1,7 @@
 #include "one_line_items.hpp"
 
+#include "symbols.hpp"
+
 #include <vail/protection/coordination.hpp>
 
 #include <vail/edit/diagram.hpp>
@@ -21,15 +23,12 @@ namespace vail::app {
 namespace {
 
 constexpr Real kStem = 22.0;
-constexpr Real kSymbol = 11.0; // radius
-constexpr Real kWinding = 9.0; // radius
 constexpr Real kMark = 12.0;     // from a bus to the middle of a breaker
 constexpr Real kEndText = 20.0;  // from a bus to the flow text, clear of the breaker
 constexpr Real kFlowText = 80.0; // from a bus to the end of that text
 constexpr Real kGap = 22.0;      // between a bus and what is disconnected from it
 constexpr Real kArrow = 30.0;    // from a bus to the arrow for fault current
 constexpr Real kNeutral = 12.0;  // from a winding to the middle of the CT in its neutral
-constexpr Real kBankLead = 14.0; // between a grounding bank and its ground
 const QPointF kWindingsOf3[] = {{-6, -4}, {6, -4}, {0, 6}}; // from the middle of a three-winding transformer
 constexpr Real kDimmed = 0.5;    // opacity of what is out of service
 
@@ -175,16 +174,6 @@ std::pair<QString, QString> fault_flow(const DrawContext& ctx, Ref ref, const Bu
         return {text(ends.from, from), text(ends.to, to)};
     }
     return {};
-}
-
-void add_ground(QPainterPath& path, QPointF at, QPointF out) {
-    const QPointF across(-out.y(), out.x());
-    for (int i = 0; i < 3; ++i) {
-        const QPointF c = at + out * (3.0 * i);
-        const Real half = 7.0 - 2.5 * i;
-        path.moveTo(c - across * half);
-        path.lineTo(c + across * half);
-    }
 }
 
 } // namespace
@@ -507,64 +496,29 @@ void EquipmentItem::refresh_hanging() {
         }
         return std::pair{at + out * kStem, out};
     };
+    const auto draw = [this](QPointF at, QPointF out, bool reactor = false) {
+        const Symbol symbol = symbol_of(ref_.kind, at, out, reactor);
+        strokes_.addPath(symbol.strokes);
+        outlines_.addPath(symbol.outlines);
+        solids_.addPath(symbol.solids);
+    };
     const auto mw_mvar = [](Real p, Real q) { return QString("%1 MW, %2 Mvar").arg(p, 0, 'g', 5).arg(q, 0, 'g', 5); };
 
     if (const auto* g = ref_.kind == Kind::Generator ? find_id(net.generators(), ref_.id) : nullptr) {
         const auto [at, out] = place(*g, QString("%1 MW").arg(g->p_mw, 0, 'g', 5));
-        const QPointF c = at + out * kSymbol;
-        outlines_.addEllipse(c, kSymbol, kSymbol);
-        // One cycle of a sine wave marks a rotating machine.
-        strokes_.moveTo(c + QPointF(-6, 0));
-        strokes_.cubicTo(c + QPointF(-4, -8), c + QPointF(-2, -8), c);
-        strokes_.cubicTo(c + QPointF(2, 8), c + QPointF(4, 8), c + QPointF(6, 0));
+        draw(at, out);
     } else if (const auto* i = ref_.kind == Kind::Inverter ? find_id(net.ibrs(), ref_.id) : nullptr) {
         const auto [at, out] = place(*i, QString("%1 MW").arg(i->p_mw, 0, 'g', 5));
-        const QPointF c = at + out * kSymbol;
-        outlines_.addRect(QRectF(c - QPointF(kSymbol, kSymbol), QSizeF(2 * kSymbol, 2 * kSymbol)));
-        strokes_.moveTo(c + QPointF(-kSymbol, kSymbol));
-        strokes_.lineTo(c + QPointF(kSymbol, -kSymbol));
-        for (const Real y : {-6.0, -3.5}) { // DC side
-            strokes_.moveTo(c + QPointF(-8, y));
-            strokes_.lineTo(c + QPointF(-2, y));
-        }
-        strokes_.moveTo(c + QPointF(1, 6)); // AC side
-        strokes_.cubicTo(c + QPointF(3, 2), c + QPointF(6, 10), c + QPointF(8, 5));
+        draw(at, out);
     } else if (const auto* l = ref_.kind == Kind::Load ? find_id(net.loads(), ref_.id) : nullptr) {
         const auto [at, out] = place(*l, mw_mvar(l->p_mw, l->q_mvar));
-        const QPointF across(-out.y(), out.x());
-        solids_.moveTo(at + out * 14.0);
-        solids_.lineTo(at + across * 7.0);
-        solids_.lineTo(at - across * 7.0);
-        solids_.closeSubpath();
+        draw(at, out);
     } else if (const auto* s = ref_.kind == Kind::Shunt ? find_id(net.shunts(), ref_.id) : nullptr) {
         const auto [at, out] = place(*s, QString("%1 Mvar").arg(s->b_mvar, 0, 'g', 5));
-        const QPointF across(-out.y(), out.x());
-        if (s->b_mvar >= 0.0) {
-            for (const Real d : {0.0, 5.0}) {
-                strokes_.moveTo(at + out * d - across * 8.0);
-                strokes_.lineTo(at + out * d + across * 8.0);
-            }
-            strokes_.moveTo(at + out * 5.0);
-        } else {
-            strokes_.moveTo(at);
-            for (int k = 0; k < 3; ++k) {
-                strokes_.quadTo(at + out * (4.0 * k + 2.0) + across * 8.0, at + out * (4.0 * (k + 1)));
-            }
-        }
-        strokes_.lineTo(at + out * 14.0);
-        add_ground(strokes_, at + out * 14.0, out);
+        draw(at, out, s->b_mvar < 0.0);
     } else if (const auto* b = ref_.kind == Kind::GroundingBank ? find_id(net.grounding_banks(), ref_.id) : nullptr) {
         const auto [at, out] = place(*b, {}, 2.0 * (kWinding - kSymbol) + kBankLead + 6.0);
-        const QPointF c = at + out * kWinding;
-        outlines_.addEllipse(c, kWinding, kWinding);
-        strokes_.moveTo(c + QPointF(-4, -4)); // a zigzag
-        strokes_.lineTo(c + QPointF(4, -4));
-        strokes_.lineTo(c + QPointF(-4, 4));
-        strokes_.lineTo(c + QPointF(4, 4));
-        const QPointF ground = at + out * (2.0 * kWinding + kBankLead);
-        strokes_.moveTo(at + out * 2.0 * kWinding);
-        strokes_.lineTo(ground);
-        add_ground(strokes_, ground, out);
+        draw(at, out);
     }
 }
 
