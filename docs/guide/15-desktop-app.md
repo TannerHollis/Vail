@@ -78,7 +78,7 @@ int main(int argc, char** argv) {
     // ...
     vail::app::ThemeManager::instance().apply(QSettings().value("theme").toString());
     QApplication::setWindowIcon(QIcon(":/icons/vail.svg"));
-    vail::app::color_native_frames();
+    vail::app::use_own_title_bars();
 
     vail::app::MainWindow window;
     window.show();
@@ -687,7 +687,11 @@ This works because Windows asks a window two questions, and `Window::nativeEvent
 - **What is at this point?** An edge, the title bar, the maximize button, or an ordinary part of the window. Windows then does the
   moving and resizing itself. On Windows 11, it also shows its layouts when you point at the maximize button.
 
-Dialogs keep the title bar that Windows draws. On Windows 11, `color_native_frames()` gives it the colors of the theme.
+Dialogs and message boxes have the same title bar, without menus. Qt makes some of them itself, so `use_own_title_bars()` watches every
+window of the program, and puts the bar at the top of the layout of each dialog before it opens. A new dialog needs no code for this.
+
+Two kinds of window keep the title bar that Windows draws: the dialogs to open and save files, which belong to Windows, and panels that
+you pull out of the main window. On Windows 11, the panels have the colors of the theme.
 
 If you add a menu, use `menus()`. The `menuBar()` function of Qt would put a second menu bar in place of the title bar.
 

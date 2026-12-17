@@ -23,6 +23,8 @@
 #include <vail/edit/diagram.hpp>
 #include <vail/study/run.hpp>
 
+#include <QMessageBox>
+#include <QVBoxLayout>
 #include <QMenuBar>
 #include <QAction>
 #include <QBuffer>
@@ -277,7 +279,10 @@ private:
     }
 
 private slots:
-    void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
+    void initTestCase() {
+        QStandardPaths::setTestModeEnabled(true);
+        use_own_title_bars();
+    }
 
     void init() {
         accept_ = true;
@@ -713,6 +718,38 @@ private slots:
             if (button->accessibleName() == "Close") button->click();
         }
         QVERIFY(!window.isVisible());
+#endif
+    }
+
+    void dialogs_have_a_bar_of_their_own() {
+#ifndef Q_OS_WIN
+        QSKIP("Only on Windows");
+#else
+        // Also one that Qt makes.
+        QDialog plain;
+        plain.setWindowTitle("Plain");
+        auto* field = new QLineEdit;
+        (new QVBoxLayout(&plain))->addWidget(field);
+        plain.resize(300, 200);
+        QMessageBox box(QMessageBox::Question, "Unsaved Changes", "Save your changes to this study first?", QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+        for (QDialog* d : {&plain, static_cast<QDialog*>(&box)}) {
+            for (int twice = 0; twice < 2; ++twice) {
+                d->show();
+                QVERIFY(QTest::qWaitForWindowExposed(d));
+                const auto bars = d->findChildren<TitleBar*>();
+                QCOMPARE(bars.size(), 1);
+                QCOMPARE(bars[0]->geometry(), QRect(0, 0, d->width(), bars[0]->height()));
+                QVERIFY(!bars[0]->maximize_button() && bars[0]->part_at({150, 17}) == TitleBar::Part::Empty);
+                for (QWidget* child : d->findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
+                    if (child != bars[0] && child->isVisible()) QVERIFY(child->y() >= bars[0]->height());
+                }
+                if (qEnvironmentVariableIsSet("VAIL_SHOTS")) d->grab().save(qEnvironmentVariable("VAIL_SHOTS") + (d == &box ? "/box.png" : "/plain.png"));
+                if (d == &plain) QCOMPARE(d->height(), 200 + bars[0]->height());
+                bars[0]->findChild<CaptionButton*>()->click();
+                QVERIFY(!d->isVisible());
+            }
+        }
+        QCOMPARE(plain.result(), static_cast<int>(QDialog::Rejected));
 #endif
     }
 

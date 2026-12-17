@@ -19,7 +19,7 @@ int main(int argc, char** argv) {
     vail::app::ThemeManager::instance().apply(QSettings().value("theme").toString());
     QApplication::setWindowIcon(QIcon(":/icons/vail.svg"));
 
-    vail::app::color_native_frames();
+    vail::app::use_own_title_bars();
 
     vail::app::MainWindow window;
     window.show();

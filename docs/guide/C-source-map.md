@@ -37,13 +37,13 @@ The following table counts all lines, with comments and blank lines. Icons and o
 | --- | --- | ---: | ---: |
 | `include/vail` | Declarations of the core library | 30 | 3,986 |
 | `src` without `src/app`, `src/python`, `src/c_api`, `src/cli` | The core library | 28 | 11,693 |
-| `src/app` | The desktop application | 64 | 19,859 |
+| `src/app` | The desktop application | 64 | 19,942 |
 | `src/python` | The compiled Python module | 1 | 2,081 |
 | `src/c_api`, `src/cli` | C interface and command-line program | 2 | 777 |
 | `python/vail` | The Python package | 13 | 8,292 |
 | `python/pyvail`, `python/tools` | Older package, and a tool | 3 | 1,391 |
-| `tests`, `python/tests`, `python/test_pyvail.py` | Tests | 19 | 9,307 |
-| **All** | | | **57,386** |
+| `tests`, `python/tests`, `python/test_pyvail.py` | Tests | 19 | 9,344 |
+| **All** | | | **57,506** |
 
 ## Core library {#core}
 
@@ -261,7 +261,7 @@ The following files are in `src/app`. A row with two names has a header and a so
 | `message_pipe.hpp` | 32 | The format of messages to and from Python |
 | `results_panel.hpp`, `.cpp` | 538 | Plots and tables from scripts |
 | `theme.hpp`, `.cpp` | 396 | Themes, all colors, the style sheet, and icons |
-| `title_bar.hpp`, `.cpp` | 447 | The title bar of a window, with its menus and buttons |
+| `title_bar.hpp`, `.cpp` | 530 | The title bar of a window, with its menus and buttons |
 | `vail.rc` | 1 | Gives the program file its icon |
 | `resources/` |  | 49 icons as SVG files, the program icon, and `vail.qrc`, which lists what goes into the program |
 
@@ -336,7 +336,7 @@ The following tests are in C++, in the folder `tests`.
 | --- | ---: | --- |
 | `test_main.cpp` | 48 | Runs all groups of core tests, and counts failures |
 | `test_harness.hpp` | 44 | `VAIL_CHECK` and the other checks that the core tests use |
-| `test_app.cpp` | 3,026 | The window, with mouse and keyboard events |
+| `test_app.cpp` | 3,063 | The window, with mouse and keyboard events |
 | `test_cases.cpp` | 140 | Cases: file, editing, and solving |
 | `test_coordination.cpp` | 516 | Curves, zones, load blocking, enabling conditions, and damage curves |
 | `test_edit.cpp` | 195 | Edits of a whole study, and the diagram geometry |

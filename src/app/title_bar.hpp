@@ -29,15 +29,20 @@ private:
     bool pressed_{false};
 };
 
-/// The icon, menus, title, and buttons at the top of a window, in the colors of the theme.
+/// The icon, menus, title, and buttons at the top of a window, in the colors of the theme. That of a dialog has no menus, and only
+/// a button to close it.
 class TitleBar : public QWidget {
     Q_OBJECT
 
 public:
-    explicit TitleBar(QWidget* window);
+    enum class Kind { Window, Dialog };
+    TitleBar(QWidget* window, Kind kind);
 
+    /// Null in a dialog, as is the button to maximize.
     [[nodiscard]] QMenuBar* menus() const { return menus_; }
     [[nodiscard]] CaptionButton* maximize_button() const { return maximize_; }
+    /// Draw it again, after the window has changed.
+    void refresh();
 
     enum class Part { Control, Icon, Empty };
     /// What is at a point of the bar. The window can be moved by its empty parts.
@@ -48,9 +53,9 @@ protected:
 
 private:
     [[nodiscard]] QRect icon_area() const;
-    QMenuBar* menus_;
-    CaptionButton* minimize_;
-    CaptionButton* maximize_;
+    QMenuBar* menus_{nullptr};
+    CaptionButton* minimize_{nullptr};
+    CaptionButton* maximize_{nullptr};
     CaptionButton* close_;
 };
 
@@ -83,7 +88,8 @@ private:
     QRect normal_; // where it is when it isn't maximized
 };
 
-/// Give the title bars that Windows draws, such as those of dialogs, the colors of the theme from now on. Needs Windows 11.
-void color_native_frames();
+/// Give every dialog and message box such a bar from now on. The title bars that Windows still draws, as for a floating panel, get the
+/// colors of the theme, which needs Windows 11.
+void use_own_title_bars();
 
 } // namespace vail::app

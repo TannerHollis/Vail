@@ -2,6 +2,7 @@
 
 #include "theme.hpp"
 
+#include <QAbstractNativeEventFilter>
 #include <QApplication>
 #include <QEvent>
 #include <QHBoxLayout>
@@ -87,20 +88,36 @@ void CaptionButton::paintEvent(QPaintEvent*) {
 
 // --- Bar ---------------------------------------------------------------------------------------------------------------
 
-TitleBar::TitleBar(QWidget* window)
-    : QWidget(window), menus_(new QMenuBar), minimize_(new CaptionButton(CaptionButton::Role::Minimize, this)),
-      maximize_(new CaptionButton(CaptionButton::Role::Maximize, this)), close_(new CaptionButton(CaptionButton::Role::Close, this)) {
+TitleBar::TitleBar(QWidget* window, Kind kind) : QWidget(window), close_(new CaptionButton(CaptionButton::Role::Close, this)) {
     setFixedHeight(kHeight);
-    menus_->setNativeMenuBar(false);
-    menus_->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
     auto* across = new QHBoxLayout(this);
     across->setContentsMargins(icon_area().right() + 5, 0, 0, 0);
     across->setSpacing(0);
-    across->addWidget(menus_, 0, Qt::AlignVCenter);
+    if (kind == Kind::Window) {
+        menus_ = new QMenuBar;
+        menus_->setNativeMenuBar(false);
+        menus_->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+        across->addWidget(menus_, 0, Qt::AlignVCenter);
+    }
     across->addStretch(1);
-    for (auto* button : {minimize_, maximize_, close_}) across->addWidget(button);
-    connect(minimize_, &QAbstractButton::clicked, window, &QWidget::showMinimized);
+    if (kind == Kind::Window) {
+        minimize_ = new CaptionButton(CaptionButton::Role::Minimize, this);
+        maximize_ = new CaptionButton(CaptionButton::Role::Maximize, this);
+        for (auto* button : {minimize_, maximize_}) across->addWidget(button);
+        connect(minimize_, &QAbstractButton::clicked, window, &QWidget::showMinimized);
+    }
+    across->addWidget(close_);
     connect(close_, &QAbstractButton::clicked, window, &QWidget::close);
+    connect(&ThemeManager::instance(), &ThemeManager::changed, this, &TitleBar::refresh);
+}
+
+void TitleBar::refresh() {
+    if (maximize_) {
+        maximize_->setAccessibleName(window()->isMaximized() ? tr("Restore") : tr("Maximize"));
+        maximize_->set_native(false, false);
+    }
+    update();
+    for (auto* button : {minimize_, maximize_, close_}) if (button) button->update();
 }
 
 QRect TitleBar::icon_area() const { return {11, (kHeight - kIcon) / 2, kIcon, kIcon}; }
@@ -120,31 +137,127 @@ void TitleBar::paintEvent(QPaintEvent*) {
     p.fillRect(QRect(0, height() - 1, width(), 1), t.border);
     window()->windowIcon().paint(&p, icon_area());
 
-    // In the middle of the window if there is room, and else in the middle of what the menus leave
     QString title = window()->windowTitle();
     title.replace("[*]", window()->isWindowModified() ? "*" : "");
-    const int from = (menus_->actions().isEmpty() ? icon_area().right() : menus_->geometry().right()) + 14;
-    const int to = minimize_->x() - 14;
+    const bool dialog = !menus_;
+    const int from = dialog ? icon_area().right() + 9 : (menus_->actions().isEmpty() ? icon_area().right() : menus_->geometry().right()) + 14;
+    const int to = (dialog ? close_ : minimize_)->x() - 14;
     if (to <= from) return;
     title = p.fontMetrics().elidedText(title, Qt::ElideRight, to - from);
     const int wide = p.fontMetrics().horizontalAdvance(title);
     const int centered = (width() - wide) / 2;
-    const int x = centered >= from && centered + wide <= to ? centered : from + (to - from - wide) / 2;
+    // In the middle of a window if there is room, and else in the middle of what the menus leave.
+    const int x = dialog ? from : centered >= from && centered + wide <= to ? centered : from + (to - from - wide) / 2;
     p.setPen(window()->isActiveWindow() ? t.text : t.muted);
     p.drawText(QRect(x, 0, wide + 2, height() - 1), Qt::AlignLeft | Qt::AlignVCenter, title);
 }
+
+// --- The window under the bar ----------------------------------------------------------------------------------------------
+
+#ifdef Q_OS_WIN
+namespace {
+
+/// Qt counts on no frame around such a window. With these styles, Windows moves, resizes, snaps, and animates it as any other.
+void keep_native(HWND handle, bool dialog) {
+    const LONG_PTR style = GetWindowLongPtrW(handle, GWL_STYLE);
+    const LONG_PTR wanted = WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | (dialog ? 0 : WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
+    SetWindowLongPtrW(handle, GWL_STYLE, (style & ~static_cast<LONG_PTR>(WS_POPUP)) | wanted);
+    const MARGINS shadow{0, 0, 1, 0}; // only a window with some frame has one
+    DwmExtendFrameIntoClientArea(handle, &shadow);
+    SetWindowPos(handle, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+}
+
+/// Answer what Windows asks about the frame of a window. `bar` may be null until the window is shown.
+bool answer(const QWidget& w, TitleBar* bar, const MSG* m, qintptr* result) {
+    auto* maximize = bar ? bar->maximize_button() : nullptr;
+    const bool blocked = QApplication::activeModalWidget() && QApplication::activeModalWidget() != &w;
+    switch (m->message) {
+        case WM_NCCALCSIZE: {
+            if (!m->wParam) break;
+            // The whole window is ours. A maximized one reaches past the screen, so it ends at the taskbar.
+            RECT& area = reinterpret_cast<NCCALCSIZE_PARAMS*>(m->lParam)->rgrc[0];
+            if (IsZoomed(m->hwnd)) {
+                MONITORINFO screen{};
+                screen.cbSize = sizeof screen;
+                if (GetMonitorInfoW(MonitorFromRect(&area, MONITOR_DEFAULTTONEAREST), &screen)) {
+                    area.left = std::max(area.left, screen.rcWork.left);
+                    area.top = std::max(area.top, screen.rcWork.top);
+                    area.right = std::min(area.right, screen.rcWork.right);
+                    area.bottom = std::min(area.bottom, screen.rcWork.bottom);
+                    // A taskbar that hides itself only comes back if the window leaves it an edge.
+                    APPBARDATA taskbar{};
+                    taskbar.cbSize = sizeof taskbar;
+                    if (SHAppBarMessage(ABM_GETSTATE, &taskbar) & ABS_AUTOHIDE) --area.bottom;
+                }
+            }
+            *result = 0;
+            return true;
+        }
+        case WM_NCHITTEST: {
+            POINT native{GET_X_LPARAM(m->lParam), GET_Y_LPARAM(m->lParam)};
+            ScreenToClient(m->hwnd, &native);
+            const QPoint at = (QPointF(native.x, native.y) / w.devicePixelRatioF()).toPoint();
+            const bool resizable = w.minimumSize() != w.maximumSize() && !IsZoomed(m->hwnd);
+            if (resizable) {
+                const bool left = at.x() < kEdge, right = at.x() >= w.width() - kEdge, top = at.y() < kEdge, bottom = at.y() >= w.height() - kEdge;
+                if (left || right || top || bottom) {
+                    *result = top ? (left ? HTTOPLEFT : right ? HTTOPRIGHT : HTTOP) : bottom ? (left ? HTBOTTOMLEFT : right ? HTBOTTOMRIGHT : HTBOTTOM) : left ? HTLEFT : HTRIGHT;
+                    return true;
+                }
+            }
+            *result = HTCLIENT;
+            const QPoint in_bar = bar ? bar->mapFrom(&w, at) : QPoint(-1, -1);
+            if (bar && bar->rect().contains(in_bar)) {
+                const auto part = bar->part_at(in_bar);
+                if (maximize && maximize->geometry().contains(in_bar)) *result = HTMAXBUTTON; // Windows 11 offers its layouts there
+                else if (part == TitleBar::Part::Icon) *result = HTSYSMENU;
+                else if (part == TitleBar::Part::Empty) *result = HTCAPTION;
+            }
+            return true;
+        }
+        case WM_NCMOUSEMOVE: {
+            if (!maximize) break;
+            const bool over = m->wParam == HTMAXBUTTON && !blocked;
+            maximize->set_native(over, over && maximize->native_pressed());
+            TRACKMOUSEEVENT leave{sizeof(TRACKMOUSEEVENT), TME_LEAVE | TME_NONCLIENT, m->hwnd, 0};
+            TrackMouseEvent(&leave);
+            break;
+        }
+        case WM_NCMOUSELEAVE:
+        case WM_MOUSEMOVE:
+            if (maximize) maximize->set_native(false, false);
+            break;
+        case WM_NCLBUTTONDOWN:
+        case WM_NCLBUTTONDBLCLK:
+            if (!maximize || m->wParam != HTMAXBUTTON) break;
+            if (!blocked) maximize->set_native(true, true);
+            *result = 0;
+            return true;
+        case WM_NCLBUTTONUP:
+            if (!maximize || m->wParam != HTMAXBUTTON) break;
+            if (maximize->native_pressed()) {
+                maximize->set_native(false, false);
+                maximize->click();
+            }
+            *result = 0;
+            return true;
+        default: break;
+    }
+    return false;
+}
+
+} // namespace
+#endif
 
 // --- Window --------------------------------------------------------------------------------------------------------------
 
 Window::Window(QWidget* parent) : QMainWindow(parent) {
 #ifdef Q_OS_WIN
-    // Qt then counts on no frame around the window. Windows gets its own back in event().
     if (native_windows()) setWindowFlag(Qt::FramelessWindowHint);
-    bar_ = new TitleBar(this);
+    bar_ = new TitleBar(this, TitleBar::Kind::Window);
     menus_ = bar_->menus();
     setMenuWidget(bar_);
     connect(bar_->maximize_button(), &QAbstractButton::clicked, this, [this] { set_maximized(!isMaximized()); });
-    connect(&ThemeManager::instance(), &ThemeManager::changed, bar_, qOverload<>(&QWidget::update));
 #else
     menus_ = menuBar();
 #endif
@@ -191,12 +304,7 @@ bool Window::event(QEvent* event) {
         case QEvent::WindowActivate:
         case QEvent::WindowDeactivate:
         case QEvent::WindowStateChange:
-            if (bar_) {
-                bar_->maximize_button()->setAccessibleName(isMaximized() ? tr("Restore") : tr("Maximize"));
-                bar_->maximize_button()->set_native(false, false);
-                bar_->update();
-                for (auto* button : bar_->findChildren<CaptionButton*>()) button->update();
-            }
+            if (bar_) bar_->refresh();
             break;
 #ifdef Q_OS_WIN
         case QEvent::Move:
@@ -220,15 +328,7 @@ bool Window::event(QEvent* event) {
             }
             break;
         case QEvent::WinIdChange:
-            if (bar_ && native_windows() && internalWinId()) {
-                // With these, Windows moves, resizes, snaps, and animates the window as any other.
-                const HWND handle = reinterpret_cast<HWND>(internalWinId());
-                const LONG_PTR style = GetWindowLongPtrW(handle, GWL_STYLE);
-                SetWindowLongPtrW(handle, GWL_STYLE, (style & ~static_cast<LONG_PTR>(WS_POPUP)) | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
-                const MARGINS shadow{0, 0, 1, 0}; // only a window with some frame has one
-                DwmExtendFrameIntoClientArea(handle, &shadow);
-                SetWindowPos(handle, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
-            }
+            if (bar_ && native_windows() && internalWinId()) keep_native(reinterpret_cast<HWND>(internalWinId()), false);
             break;
 #endif
         default: break;
@@ -239,82 +339,12 @@ bool Window::event(QEvent* event) {
 bool Window::nativeEvent(const QByteArray& type, void* message, qintptr* result) {
 #ifdef Q_OS_WIN
     const MSG* m = static_cast<MSG*>(message);
-    if (!bar_ || !native_windows() || !internalWinId() || m->hwnd != reinterpret_cast<HWND>(internalWinId())) return QMainWindow::nativeEvent(type, message, result);
-    auto* maximize = bar_->maximize_button();
-    const bool blocked = QApplication::activeModalWidget() && QApplication::activeModalWidget() != this;
-    switch (m->message) {
-        case WM_NCCALCSIZE: {
-            if (!m->wParam) break;
-            // The whole window is ours. A maximized one reaches past the screen, so it ends at the taskbar.
-            RECT& area = reinterpret_cast<NCCALCSIZE_PARAMS*>(m->lParam)->rgrc[0];
-            if (IsZoomed(m->hwnd)) {
-                MONITORINFO screen{};
-                screen.cbSize = sizeof screen;
-                if (GetMonitorInfoW(MonitorFromRect(&area, MONITOR_DEFAULTTONEAREST), &screen)) {
-                    area.left = std::max(area.left, screen.rcWork.left);
-                    area.top = std::max(area.top, screen.rcWork.top);
-                    area.right = std::min(area.right, screen.rcWork.right);
-                    area.bottom = std::min(area.bottom, screen.rcWork.bottom);
-                    // A taskbar that hides itself only comes back if the window leaves it an edge.
-                    APPBARDATA taskbar{};
-                    taskbar.cbSize = sizeof taskbar;
-                    if (SHAppBarMessage(ABM_GETSTATE, &taskbar) & ABS_AUTOHIDE) --area.bottom;
-                }
-            }
-            *result = 0;
-            return true;
-        }
-        case WM_NCHITTEST: {
-            POINT native{GET_X_LPARAM(m->lParam), GET_Y_LPARAM(m->lParam)};
-            ScreenToClient(m->hwnd, &native);
-            const QPoint at = (QPointF(native.x, native.y) / devicePixelRatioF()).toPoint();
-            if (!IsZoomed(m->hwnd)) {
-                const bool left = at.x() < kEdge, right = at.x() >= width() - kEdge, top = at.y() < kEdge, bottom = at.y() >= height() - kEdge;
-                if (left || right || top || bottom) {
-                    *result = top ? (left ? HTTOPLEFT : right ? HTTOPRIGHT : HTTOP) : bottom ? (left ? HTBOTTOMLEFT : right ? HTBOTTOMRIGHT : HTBOTTOM) : left ? HTLEFT : HTRIGHT;
-                    return true;
-                }
-            }
-            *result = HTCLIENT;
-            const QPoint in_bar = bar_->mapFrom(this, at);
-            if (bar_->rect().contains(in_bar)) {
-                const auto part = bar_->part_at(in_bar);
-                if (maximize->geometry().contains(in_bar)) *result = HTMAXBUTTON; // Windows 11 offers its layouts there
-                else if (part == TitleBar::Part::Icon) *result = HTSYSMENU;
-                else if (part == TitleBar::Part::Empty) *result = HTCAPTION;
-            }
-            return true;
-        }
-        case WM_NCMOUSEMOVE: {
-            const bool over = m->wParam == HTMAXBUTTON && !blocked;
-            maximize->set_native(over, over && maximize->native_pressed());
-            TRACKMOUSEEVENT leave{sizeof(TRACKMOUSEEVENT), TME_LEAVE | TME_NONCLIENT, m->hwnd, 0};
-            TrackMouseEvent(&leave);
-            break;
-        }
-        case WM_NCMOUSELEAVE:
-        case WM_MOUSEMOVE: maximize->set_native(false, false); break;
-        case WM_NCLBUTTONDOWN:
-        case WM_NCLBUTTONDBLCLK:
-            if (m->wParam != HTMAXBUTTON) break;
-            if (!blocked) maximize->set_native(true, true);
-            *result = 0;
-            return true;
-        case WM_NCLBUTTONUP:
-            if (m->wParam != HTMAXBUTTON) break;
-            if (maximize->native_pressed()) {
-                maximize->set_native(false, false);
-                set_maximized(!IsZoomed(m->hwnd));
-            }
-            *result = 0;
-            return true;
-        default: break;
-    }
+    if (bar_ && native_windows() && internalWinId() && m->hwnd == reinterpret_cast<HWND>(internalWinId()) && answer(*this, bar_, m, result)) return true;
 #endif
     return QMainWindow::nativeEvent(type, message, result);
 }
 
-// --- The bars that Windows draws -------------------------------------------------------------------------------------------
+// --- Dialogs ---------------------------------------------------------------------------------------------------------------
 
 #ifdef Q_OS_WIN
 namespace {
@@ -333,22 +363,69 @@ void color_frame(const QWidget* window) {
     set(DWMWA_TEXT_COLOR, t.text);
 }
 
-class FrameColors : public QObject {
+TitleBar* bar_of(const QWidget* dialog) { return dialog->findChild<TitleBar*>(QString(), Qt::FindDirectChildrenOnly); }
+
+/// Watches every window of the program, because Qt makes some itself, such as message boxes.
+class Frames : public QObject, public QAbstractNativeEventFilter {
 public:
     using QObject::QObject;
+
     bool eventFilter(QObject* object, QEvent* event) override {
-        if (event->type() == QEvent::Show && object->isWidgetType() && static_cast<QWidget*>(object)->isWindow()) color_frame(static_cast<QWidget*>(object));
+        if (!object->isWidgetType()) return false;
+        auto* w = static_cast<QWidget*>(object);
+        if (!w->isWindow()) return false;
+        const bool dialog = w->windowType() == Qt::Dialog;
+        switch (event->type()) {
+            case QEvent::WindowTitleChange:
+                // The first time, it has no window of Windows yet. It can only lose its frame then.
+                if (dialog && native_windows() && !w->testAttribute(Qt::WA_WState_Created)) w->setWindowFlag(Qt::FramelessWindowHint);
+                [[fallthrough]];
+            case QEvent::WindowActivate:
+            case QEvent::WindowDeactivate:
+                if (auto* bar = dialog ? bar_of(w) : nullptr) bar->refresh();
+                break;
+            case QEvent::WinIdChange:
+                if (dialog && ours(w) && w->internalWinId()) keep_native(reinterpret_cast<HWND>(w->internalWinId()), true);
+                break;
+            case QEvent::Polish: // before it gets its size
+                if (dialog) add_bar(w);
+                break;
+            case QEvent::Show:
+                if (dialog) add_bar(w);
+                if (native_windows()) color_frame(w);
+                break;
+            default: break;
+        }
         return false;
+    }
+
+    bool nativeEventFilter(const QByteArray&, void* message, qintptr* result) override {
+        const MSG* m = static_cast<MSG*>(message);
+        if (m->message != WM_NCCALCSIZE && m->message != WM_NCHITTEST) return false; // it has no button to maximize
+        const QWidget* w = QWidget::find(reinterpret_cast<WId>(m->hwnd));
+        return w && w->isWindow() && w->windowType() == Qt::Dialog && ours(w) && answer(*w, bar_of(w), m, result);
+    }
+
+private:
+    static bool ours(const QWidget* w) { return native_windows() && w->windowFlags().testFlag(Qt::FramelessWindowHint); }
+
+    static void add_bar(QWidget* w) {
+        // The dialogs for files belong to Windows.
+        if (!w->layout() || w->layout()->menuBar() || w->testAttribute(Qt::WA_DontShowOnScreen) || (native_windows() && !ours(w))) return;
+        w->layout()->setMenuBar(new TitleBar(w, TitleBar::Kind::Dialog));
+        if (w->testAttribute(Qt::WA_Resized)) w->resize(w->width(), w->height() + kHeight); // it asked for that much below the bar
     }
 };
 
 } // namespace
 #endif
 
-void color_native_frames() {
+void use_own_title_bars() {
 #ifdef Q_OS_WIN
+    auto* frames = new Frames(qApp);
+    qApp->installEventFilter(frames);
     if (!native_windows()) return;
-    qApp->installEventFilter(new FrameColors(qApp));
+    qApp->installNativeEventFilter(frames);
     QObject::connect(&ThemeManager::instance(), &ThemeManager::changed, qApp, [] {
         for (const QWidget* w : QApplication::topLevelWidgets()) color_frame(w);
     });
