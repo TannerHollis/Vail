@@ -1,3 +1,4 @@
+#include "file_type.hpp"
 #include "main_window.hpp"
 #include "theme.hpp"
 #include "title_bar.hpp"
@@ -20,6 +21,7 @@ int main(int argc, char** argv) {
     QApplication::setWindowIcon(QIcon(":/icons/vail.svg"));
 
     vail::app::use_own_title_bars();
+    vail::app::take_file_type();
 
     vail::app::MainWindow window;
     window.show();

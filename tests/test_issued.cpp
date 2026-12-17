@@ -97,9 +97,9 @@ void files() {
     const Study s = finished();
     const auto results = study::evaluate(s);
     VAIL_CHECK(issue_warnings(s, results).empty());
-    const auto saved = save_version(folder.file("North.json"), s, nullptr, nullptr, false);
+    const auto saved = save_version(folder.file("North.vail"), s, nullptr, nullptr, false);
     const History h(saved.text);
-    const std::string path = folder.file("North - issued.json");
+    const std::string path = folder.file("North - issued.vail");
     issue_version(path, h.versions().front(), h.text(), results);
 
     // The file has the study, the results, and which version it was.
@@ -122,7 +122,7 @@ void files() {
     // Work goes on in another file, which is no issued study. Its changes can still go back.
     Study next = s;
     next.network.lines_mut().front().x1_pu *= 1.1;
-    const auto copy = save_version(folder.file("Next.json"), next, &opened, &s, false);
+    const auto copy = save_version(folder.file("Next.vail"), next, &opened, &s, false);
     VAIL_CHECK(!issued_of(copy.text) && common_version(History(copy.text), h)->stamp.id == h.versions().front().stamp.id);
 
     // Changed afterwards, also by a program that only changes the ends of the lines.
@@ -148,7 +148,7 @@ void files() {
     overwrite(path, text.substr(0, start + 2000));
     VAIL_CHECK(!reason([&] { export_version(path, h.versions().front(), h.text()); }).empty()); // still no file to write over
 
-    VAIL_CHECK(!reason([&] { issue_version(folder.file("Empty.json"), h.versions().front(), h.text(), {}); }).empty());
+    VAIL_CHECK(!reason([&] { issue_version(folder.file("Empty.vail"), h.versions().front(), h.text(), {}); }).empty());
 }
 
 void warnings() {

@@ -1,6 +1,7 @@
 #include <vail/project/model_file.hpp>
 
 #include <vail/core/identity.hpp>
+#include <vail/io/gzip.hpp>
 #include <vail/io/json.hpp>
 
 #include <algorithm>
@@ -32,6 +33,7 @@ constexpr std::size_t kHead = 4096;      // the stamp is within the first bytes
 constexpr auto kPatience = 10s;          // for someone else who is saving
 constexpr auto kPause = 50ms;
 constexpr const char* kSaved = "\n  \"saved\": ";
+constexpr std::string_view kMark = "Vail study "; // in a compressed file, before the stamp
 
 fs::path to_path(const std::string& p) { return fs::path(std::u8string(p.begin(), p.end())); }
 std::string to_text(const fs::path& p) {
@@ -39,17 +41,27 @@ std::string to_text(const fs::path& p) {
     return {u.begin(), u.end()};
 }
 
-/// The stamp in the first lines of a file. Only the place where save_model() puts it counts.
+Stamp stamp_from(std::string_view line);
+
+/// The stamp in the first bytes of a file. Only the place where save_model() puts it counts.
 Stamp stamp_in(std::string_view head) {
+    if (io::is_gzip(head)) {
+        const auto comment = io::gzip_comment(head);
+        return comment && comment->starts_with(kMark) ? stamp_from(std::string_view(*comment).substr(kMark.size())) : Stamp{};
+    }
     const auto at = head.find(kSaved);
     if (at == std::string_view::npos) return {};
     const auto from = at + std::string_view(kSaved).size();
     const auto to = head.find('\n', from);
     if (to == std::string_view::npos) return {};
-    std::string line(head.substr(from, to - from));
-    while (!line.empty() && (line.back() == ',' || line.back() == '\r' || line.back() == ' ')) line.pop_back();
+    std::string_view line = head.substr(from, to - from);
+    while (!line.empty() && (line.back() == ',' || line.back() == '\r' || line.back() == ' ')) line.remove_suffix(1);
+    return stamp_from(line);
+}
+
+Stamp stamp_from(std::string_view line) {
     try {
-        const auto value = io::json::parse(line);
+        const auto value = io::json::parse(std::string(line));
         const auto* o = value.object();
         const auto text = [o](const char* key) {
             const auto* v = o ? io::json::find(*o, key) : nullptr;
@@ -62,17 +74,43 @@ Stamp stamp_in(std::string_view head) {
     }
 }
 
+std::string stamp_line(const Stamp& stamp) {
+    io::json::Object o{{"id", {stamp.id}}, {"by", {stamp.by}}, {"at", {stamp.at}}};
+    if (!stamp.file.empty()) o.emplace_back("file", io::json::Value{stamp.file});
+    if (!stamp.exported.empty()) o.emplace_back("exported", io::json::Value{stamp.exported});
+    std::string out;
+    io::json::write(out, io::json::Value{std::move(o)});
+    return out;
+}
+
 std::string stamped(const std::string& text, const Stamp& stamp) {
     const auto version = text.find("\n  \"version\": ");
     const auto end = version == std::string::npos ? version : text.find('\n', version + 1);
     if (end == std::string::npos) throw std::runtime_error("This is not the text of a study.");
-    io::json::Object o{{"id", {stamp.id}}, {"by", {stamp.by}}, {"at", {stamp.at}}};
-    if (!stamp.file.empty()) o.emplace_back("file", io::json::Value{stamp.file});
-    if (!stamp.exported.empty()) o.emplace_back("exported", io::json::Value{stamp.exported});
-    std::string out = text.substr(0, end) + kSaved;
-    io::json::write(out, io::json::Value{std::move(o)});
-    out += ",";
-    return out += text.substr(end);
+    return text.substr(0, end) + kSaved + stamp_line(stamp) + "," + text.substr(end);
+}
+
+bool plain_text(const fs::path& path) {
+    std::string end = to_text(path.extension());
+    std::transform(end.begin(), end.end(), end.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return end == ".json";
+}
+
+/// The stamp is in front, where glance() finds it. The study has a part of its own, so damage behind it can't reach it. Other programs show
+/// one text.
+std::string packed(const std::string& text, const Stamp& stamp, const fs::path& path) {
+    std::size_t cut = text.size();
+    for (const std::string_view later : {"\n  \"history\": [", "\n  \"issued\": {"}) {
+        if (const auto at = text.find(later); at != std::string::npos) cut = std::min(cut, at + later.size()); // what is missing then shows
+    }
+    std::string name = to_text(path.stem()) + ".json"; // for programs that unpack it
+    for (char& c : name) if (static_cast<unsigned char>(c) < 32 || static_cast<unsigned char>(c) > 126) c = '_';
+    const std::string_view all = text;
+    std::string out = io::gzip(all.substr(0, cut), std::string(kMark) + stamp_line(stamp), name);
+    if (cut < all.size()) out += io::gzip(all.substr(cut));
+    const auto check = io::gunzip(out);
+    if (!check.whole || check.text != text) throw std::runtime_error("The study could not be compressed. Save it as a .json file.");
+    return out;
 }
 
 std::string now_text() {
@@ -262,13 +300,14 @@ ModelText read_model(const std::string& path) {
     for (int attempt = 0;; ++attempt) {
         ModelText out;
         read_size_and_time(file, out.state);
-        out.text = read_bytes(file, std::string::npos);
+        std::string bytes = read_bytes(file, std::string::npos);
         // Something else than Vail may be writing into the file itself.
-        if (out.text.size() != out.state.size && attempt < 20) {
+        if (bytes.size() != out.state.size && attempt < 20) {
             std::this_thread::sleep_for(kPause);
             continue;
         }
-        out.state.stamp = stamp_in(std::string_view(out.text).substr(0, kHead));
+        out.state.stamp = stamp_in(std::string_view(bytes).substr(0, kHead));
+        out.text = io::readable_text(std::move(bytes));
         out.state.sha256 = sha256(out.text);
         return out;
     }
@@ -322,7 +361,7 @@ FileState save_model(const std::string& path, const std::string& study_text, con
     fs::path finished = target;
     finished += "." + new_identity().text + ".tmp";
     try {
-        write_bytes(finished, text);
+        write_bytes(finished, plain_text(target) ? text : packed(text, stamp, target));
     } catch (...) {
         std::error_code ignored;
         fs::remove(finished, ignored);

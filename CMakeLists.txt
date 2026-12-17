@@ -39,6 +39,7 @@ set(VAIL_CORE_SOURCES
     src/protection/damage.cpp
     src/io/model_io.cpp
     src/io/psse.cpp
+    src/io/gzip.cpp
     src/io/json.cpp
     src/io/study_json.cpp
     src/edit/diagram.cpp
@@ -148,6 +149,7 @@ if(VAIL_BUILD_APP)
             src/app/equipment_dialog.cpp src/app/equipment_dialog.hpp
             src/app/equipment_sketch.cpp src/app/equipment_sketch.hpp
             src/app/symbols.cpp src/app/symbols.hpp
+            src/app/file_type.cpp src/app/file_type.hpp
             src/app/form_kit.hpp
             src/app/local_copies.cpp src/app/local_copies.hpp
             src/app/main_window.cpp src/app/main_window.hpp
@@ -226,6 +228,7 @@ if(VAIL_BUILD_TESTS)
         tests/test_history.cpp
         tests/test_issued.cpp
         tests/test_model_file.cpp
+        tests/test_gzip.cpp
         tests/test_exchange.cpp
     )
     target_link_libraries(vail_tests PRIVATE vail_core vail_c_api)

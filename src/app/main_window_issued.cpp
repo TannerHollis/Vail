@@ -64,9 +64,9 @@ bool MainWindow::issue_study(QString path) {
     const QFileInfo open(doc_.path());
     if (path.isEmpty()) {
         const QString name = tr("%1 - issued %2").arg(open.completeBaseName(), QDate::currentDate().toString(Qt::ISODate));
-        QString free = open.dir().filePath(name + ".json");
-        for (int n = 2; QFileInfo::exists(free); ++n) free = open.dir().filePath(QString("%1 (%2).json").arg(name).arg(n));
-        path = QFileDialog::getSaveFileName(this, title, free, tr(kFilter));
+        QString free = open.dir().filePath(name);
+        for (int n = 2; QFileInfo::exists(free + ".vail"); ++n) free = open.dir().filePath(QString("%1 (%2)").arg(name).arg(n));
+        path = ask_where(title, free);
         if (path.isEmpty()) return false;
     }
     if (QFileInfo(path) == open) {

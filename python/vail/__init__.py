@@ -2,7 +2,7 @@
 
     import vail
 
-    study = vail.open("north.json")
+    study = vail.open("north.vail")
     line = study.lines["NORTH TIE"]
     fault = study.fault(line.point(50), "1LG", r_ohm=5)
     print(fault.amps, fault.branches[line].start.zero)

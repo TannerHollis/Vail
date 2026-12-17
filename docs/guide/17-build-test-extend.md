@@ -25,7 +25,7 @@ leaves out the parts that need it.
 | Python | 3.10 or later, with its development files | The `vail` package and its tests |
 | `matplotlib` and `pandas` | Any recent version | Plots and data frames in scripts |
 
-There are no other libraries to install. The JSON reader, the sparse solver, and the workbook writer are part of the source code, and
+There are no other libraries to install. The JSON reader, the compression, the sparse solver, and the workbook writer are part of the source code, and
 so are the two small Python packages for completion, in `third_party`.
 
 > **Limitation:** `CMakeLists.txt` has settings for macOS and Linux, but two parts exist for Windows only: the search for installed

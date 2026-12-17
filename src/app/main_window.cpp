@@ -880,9 +880,21 @@ bool MainWindow::save() {
 }
 
 bool MainWindow::save_as() {
-    const QString path = QFileDialog::getSaveFileName(
-        this, tr("Save Study"), doc_.path().isEmpty() ? tr("Untitled.json") : doc_.path(), tr(kFilter));
+    const QFileInfo open(doc_.path());
+    const QString path = ask_where(tr("Save Study"), doc_.path().isEmpty() ? tr("Untitled") : open.dir().filePath(open.completeBaseName()));
     return !path.isEmpty() && save_to(path);
+}
+
+QString MainWindow::ask_where(const QString& title, const QString& suggestion) {
+    const QString usual = tr("Vail study (*.vail)"), text = tr("Text that other programs can read (*.json)");
+    QString chosen = usual;
+    QString path = QFileDialog::getSaveFileName(this, title, suggestion + ".vail", usual + ";;" + text, &chosen);
+    const QString end = QFileInfo(path).suffix().toLower();
+    if (path.isEmpty() || end == "vail" || end == "json") return path;
+    // Not every system adds it. The dialog has then asked about another name.
+    path += chosen == text ? ".json" : ".vail";
+    const QString question = tr("%1 exists already. Do you want to replace it?").arg(QFileInfo(path).fileName());
+    return !QFileInfo::exists(path) || QMessageBox::question(this, title, question) == QMessageBox::Yes ? path : QString();
 }
 
 bool MainWindow::save_to(const QString& path) {

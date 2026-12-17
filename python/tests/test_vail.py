@@ -2,6 +2,7 @@
 
 import importlib.util
 import base64
+import gzip
 import json
 import math
 import subprocess
@@ -171,18 +172,18 @@ class Model(unittest.TestCase):
         study = vail.sample("14-bus")
         study.buses[1].name = "Zürich №1"
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "Übung.json"
+            path = Path(folder) / "Übung.vail"
             study.save(path)
             again = vail.open(path)
             self.assertEqual(again._core.to_text(), study._core.to_text())
-            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["buses"][0]["name"], "Zürich №1")
+            self.assertEqual(json.loads(gzip.decompress(path.read_bytes()))["buses"][0]["name"], "Zürich №1")
             again.save()
             with self.assertRaises(vail.StudyError):
-                vail.open(Path(folder) / "missing.json")
+                vail.open(Path(folder) / "missing.vail")
 
     def test_save_never_overwrites_what_others_saved(self):
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "north.json"
+            path = Path(folder) / "north.vail"
             vail.sample().save(path)
             mine, theirs = vail.open(path), vail.open(path)
             theirs.loads[1].p_mw = 11
@@ -194,7 +195,7 @@ class Model(unittest.TestCase):
                 with self.assertRaisesRegex(vail.StudyError, "after you opened it"):
                     study.save(path)
             self.assertEqual(vail.open(path).loads[1].p_mw, 12)
-            mine.save(Path(folder) / "mine.json")
+            mine.save(Path(folder) / "mine.vail")
             mine.save()
             self.assertEqual(vail.open(mine.path).loads[1].p_mw, 13)
         with self.assertRaises(vail.StudyError):
@@ -969,7 +970,7 @@ class Window:
         if m.get("base", self.revision) != self.revision:
             return {"error": "The study was changed in the window."}
         if m["what"] == "save":
-            return {"path": m["path"] or "renamed.json"}
+            return {"path": m["path"] or "renamed.vail"}
         return {"refs": self.selection} if m["what"] == "selected" else {}
 
 
@@ -1172,7 +1173,7 @@ vail.study.power_flow().plot()
         self.assertEqual(sent(), ["Next"])
 
     def test_save_leaves_the_file_name_to_the_window(self):
-        self.assertEqual(self.run_ok("vail.study.loads[1].p_mw = 5\nvail.study.save()\nprint(vail.study.path)"), "renamed.json\n")
+        self.assertEqual(self.run_ok("vail.study.loads[1].p_mw = 5\nvail.study.save()\nprint(vail.study.path)"), "renamed.vail\n")
         self.assertEqual([m["what"] for m in self.window.asked], ["commit", "save"])
         self.assertEqual((self.window.asked[1]["path"], self.window.asked[1]["base"]), (None, 2))
 
@@ -1760,7 +1761,7 @@ class Compare(unittest.TestCase):
         self.assertEqual(new.id, 4)
         self.assertNotEqual(new.uid, old)
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "a.json"
+            path = Path(folder) / "a.vail"
             study.save(path)
             self.assertEqual(vail.open(path).lines[4].uid, new.uid)
             self.assertFalse(vail.compare(path, study))
@@ -1823,7 +1824,7 @@ class Merge(unittest.TestCase):
     def test_files(self):
         base, mine, theirs = self.versions()
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "a.json"
+            path = Path(folder) / "a.vail"
             base.save(path)
             mine = vail.open(path)
             base = mine.copy()
@@ -1843,7 +1844,7 @@ class Merge(unittest.TestCase):
 
     def test_history(self):
         with tempfile.TemporaryDirectory() as folder:
-            path, copy, sent = (os.path.join(folder, f) for f in ("north.json", "copy.json", "sent.json"))
+            path, copy, sent = (os.path.join(folder, f) for f in ("north.vail", "copy.vail", "sent.vail"))
             study = vail.sample("6-bus")
             first = study.buses[1].name
             self.assertEqual(study.history(), ())
@@ -1869,7 +1870,7 @@ class Merge(unittest.TestCase):
             both = vail.bring_in(mine, copy).study
             self.assertEqual([both.buses[n].name for n in (1, 2, 3)], ["ONE", "COPY", "MINE"])
             both.save()
-            self.assertEqual(both.history()[0].brought, ("copy.json",))
+            self.assertEqual(both.history()[0].brought, ("copy.vail",))
             self.assertEqual(len(both.history()), 4)
             with self.assertRaisesRegex(vail.StudyError, "in common"):
                 vail.bring_in(mine, vail.sample("14-bus"))
@@ -1893,12 +1894,39 @@ class Merge(unittest.TestCase):
             both.save()
             left = vail.open(path).history()
             self.assertEqual([v.cleared for v in left], [0, 5])
-            with open(path, encoding="utf-8") as file:
+            with gzip.open(path, "rt", encoding="utf-8") as file:
                 self.assertNotIn("As sent out", file.read())
+
+    def test_compressed_files(self):
+        """A .vail file is gzip, so this compares with another program that has it."""
+        import random
+        with tempfile.TemporaryDirectory() as folder:
+            path, plain = Path(folder) / "nörth.vail", Path(folder) / "north.json"
+            study = vail.sample("6-bus")
+            study.save(path)
+            study.loads[1].p_mw = 91
+            study.save()
+            study.save(plain)
+            text = gzip.decompress(path.read_bytes())
+            self.assertEqual(json.loads(text)["loads"][0]["p_mw"], 91)
+            self.assertTrue(plain.read_bytes().startswith(b"{"))
+            self.assertLess(path.stat().st_size * 4, len(text))
+            for level in range(10):
+                path.write_bytes(gzip.compress(text, level))
+                self.assertEqual(vail.open(path).loads[1].p_mw, 91)
+                self.assertEqual(len(vail.open(path).history()), 2)
+            # Names with all kinds of letters, through the one and back through the other.
+            chance = random.Random(4)
+            for _ in range(60):
+                for bus in study.buses:
+                    bus.name = "".join(chr(chance.choice((chance.randrange(32, 127), chance.randrange(0xA1, 0xD800)))) for _ in range(chance.randrange(1, 60)))
+                study.save(path)
+                names = [b["name"] for b in json.loads(gzip.decompress(path.read_bytes()))["buses"]]
+                self.assertEqual(names, [b.name for b in study.buses])
 
     def test_issued(self):
         with tempfile.TemporaryDirectory() as folder:
-            path, sent = (os.path.join(folder, f) for f in ("north.json", "north - issued.json"))
+            path, sent = (os.path.join(folder, f) for f in ("north.vail", "north - issued.vail"))
             study = vail.sample("6-bus")
             study.pairs.find_worst()
             with self.assertRaisesRegex(vail.StudyError, "Save"):

@@ -37,7 +37,7 @@ These words of version control never appear in the window: commit, branch, merge
 
 ### Two people, one file
 
-1. Ana and Ben both open `North.json` from the server.
+1. Ana and Ben both open `North.vail` from the server.
 2. Ben changes a rating and saves. The file now has his version.
 3. Ana adds a line and saves. The file isn't the one that she opened, so Vail shows: *Ben saved this model at 10:32, after you opened it.*
 4. Ana chooses **Review Changes**. The list shows his rating and her line. Nothing overlaps, so everything is already ticked.
@@ -47,9 +47,9 @@ If both had changed the same rating, the list would show both values, and Ana wo
 
 ### A study that must not affect the model
 
-1. Open `North.json`, and choose **Save As** with the name `North - Line 5.json`.
-2. Work on it for as long as you like. `North.json` doesn't change.
-3. To finish, open `North.json` and choose **File > Bring In Changes** with the name of the copy. Vail lists what is new in the copy.
+1. Open `North.vail`, and choose **Save As** with the name `North - Line 5.vail`.
+2. Work on it for as long as you like. `North.vail` doesn't change.
+3. To finish, open `North.vail` and choose **File > Bring In Changes** with the name of the copy. Vail lists what is new in the copy.
 4. Leave out what was only a trial, and save.
 
 ### What did we send them in May?
@@ -121,7 +121,7 @@ version, and compares the whole file in the background.
 ### OneDrive {#onedrive}
 
 OneDrive copies files between computers with a delay. If two people save within that delay, both saves succeed, and OneDrive later keeps
-one of them under another name, such as `North-ANA-PC.json`. No program can prevent this, but Vail notices it. Each version stores the name
+one of them under another name, such as `North-ANA-PC.vail`. No program can prevent this, but Vail notices it. Each version stores the name
 that its file had. If a file beside the model has another name than it was saved under, and a version that the model doesn't know, then the
 status bar offers to bring in its changes. The same holds for people who were offline.
 
@@ -180,7 +180,7 @@ What this costs, and how to limit it:
 - **Size.** A version is stored as its differences from the next one. A whole model follows when the differences since the last one add up to
   an eighth of the model. The model of today is stored whole, so that opening stays fast.
 - **Damage.** Each version has a fingerprint (SHA-256). If a part of the history is damaged, the model of today still opens.
-- **Reading it elsewhere.** The model of today stays readable text, as it is now. Only the history is compressed.
+- **Reading it elsewhere.** A `.vail` file is compressed with gzip, so other programs can unpack the text. A `.json` file has the text itself.
 - **Things you didn't mean to send.** A file with its history also contains what you deleted. This is why **Export** exists, and why
   attaching a model to a mail is worth a hint in the guide.
 
@@ -193,7 +193,7 @@ Measured with small changes, 1,000 saves, and a model of 3,000 buses without rel
 | Open the model | | 31 ms |
 | Restore the oldest version | | 1.24 s |
 
-The 6-bus sample grows from 57 to 578 KB.
+The 6-bus sample grows from 57 to 578 KB. These are sizes without compression.
 
 **Descriptions write themselves.** The comparison gives them: *Line 5 added, 2 ratings changed*. You can add a name to a version
 at any time afterwards, such as "As sent to the utility". Saves that change nothing add nothing. Nothing is ever thrown away by itself.
@@ -252,6 +252,16 @@ with each change of the solver.
 **Done when:** an issued study opens with the same numbers after the model has changed; and a changed source impedance is reported with the
 pairs that it affects.
 
+## The file: .vail (built)
+
+- **Compressed text.** The contents stay the JSON text of before. A binary format such as BSON was measured and gives nothing: it repeats every field
+  name too. Compressed, a model with 3,000 buses goes from 4.3 to 0.43 MB.
+- **gzip, and no format of our own.** Any other program can unpack a study, also in 20 years.
+- **The newest version shows in the first 4 KB.** The stamp is in the comment of the gzip header, so the check on a server stays quick.
+- **Two parts.** The study and what follows it (the history, or issued results) have a checksum each. Damage to the history can't touch the study.
+- **Checked before it counts.** Vail unpacks each file that it made and compares it with the study, before it replaces the old file.
+- **`.json` stays.** It is plain text, and **Save** never changes the type of a file that someone already uses.
+
 ## Where the code goes
 
 | Part | Place | Notes |
@@ -260,6 +270,7 @@ pairs that it affects.
 | Review of three models | `src/project/merge.cpp` | Built. No Qt, so that scripts and tests can use it |
 | History in the file | `src/project/history.cpp`, `src/project/delta.cpp` | Built. Version 7 of the file |
 | Check before saving, copies on your computer | `src/project/model_file.cpp`, `src/app/local_copies.cpp` | Built |
+| Compression, double-click | `src/io/gzip.cpp`, `src/app/file_type.cpp` | Built |
 | Issued studies | `src/project/issued.cpp`, `src/app/issued_panel.cpp` | Built |
 | Review, history | `src/app/review_panel.cpp`, `src/app/history_panel.cpp` | Built |
 | Scripts | `python/vail` | `study.save()` follows the same rule: it refuses to overwrite a file that changed, and says so |

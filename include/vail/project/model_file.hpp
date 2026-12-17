@@ -8,6 +8,7 @@
 #include <vector>
 
 /// Model files that several people open and save. See docs/PROJECTS.md. Paths are UTF-8.
+/// The files are compressed. One whose name ends in .json is plain text. Reading goes by the contents, so a renamed file opens too.
 namespace vail::project {
 
 /// Who saved a version of a model, and when. It is in the first lines of the file, so it can be read without the rest.
@@ -23,9 +24,9 @@ struct Stamp {
 /// A file as it was when it was read or written.
 struct FileState {
     Stamp stamp;
-    std::uint64_t size{0};
+    std::uint64_t size{0}; // on the disk
     std::int64_t modified{0}; // as the file system counts. Only good for telling that it is the same
-    std::string sha256;       // of the contents. Empty if only the first lines were read
+    std::string sha256;       // of the text in it. Empty if only the first lines were read
 
     [[nodiscard]] bool known() const { return !sha256.empty(); }
 };

@@ -126,7 +126,7 @@ void test_differences() {
 void test_every_version() {
     const Folder folder;
     std::mt19937 random(21);
-    Person ana(folder.file("north.json"), sample());
+    Person ana(folder.file("north.vail"), sample());
     std::vector<std::string> saved{ana.text()};
     VAIL_CHECK(ana.history().versions().size() == 1 && ana.history().versions()[0].what.empty());
     for (int i = 0; i < 150; ++i) {
@@ -168,7 +168,7 @@ void test_every_version() {
 
 void test_names_and_files_from_before() {
     const Folder folder;
-    const std::string path = folder.file("north.json");
+    const std::string path = folder.file("north.vail");
     // Without a history, and without even a stamp.
     Study s = sample();
     edit::settle_identities(s);
@@ -207,7 +207,7 @@ void test_names_and_files_from_before() {
 void test_damage() {
     const Folder folder;
     std::mt19937 random(8);
-    Person ana(folder.file("north.json"), sample());
+    Person ana(folder.file("north.vail"), sample());
     std::vector<std::string> saved{ana.text()};
     for (int i = 0; i < 12; ++i) {
         ana.study.network.loads_mut()[0].p_mw += 1.0;
@@ -263,7 +263,7 @@ void test_damage() {
 
 void test_clearing() {
     const Folder folder;
-    Person ana(folder.file("north.json"), sample());
+    Person ana(folder.file("north.vail"), sample());
     const auto change = [](Person& p) {
         p.study.network.loads_mut()[0].p_mw += 1.0;
         p.save();
@@ -275,7 +275,7 @@ void test_clearing() {
     for (int i = 0; i < 5; ++i) change(ana);
     const auto old = ana.history();
     Person copy(ana.path);
-    copy.save_as(folder.file("copy.json"));
+    copy.save_as(folder.file("copy.vail"));
     ana.pending.clear = true;
     ana.save(); // also without another change
     auto h = ana.history();
@@ -295,11 +295,11 @@ void test_clearing() {
 
 void test_export() {
     const Folder folder;
-    Person ana(folder.file("north.json"), sample());
+    Person ana(folder.file("north.vail"), sample());
     ana.study.network.loads_mut()[0].p_mw += 1.0;
     ana.save();
     const auto h = ana.history();
-    const std::string out = folder.file("sent.json");
+    const std::string out = folder.file("sent.vail");
     export_version(out, h.versions()[1], h.text_of(1));
     const auto sent = read_model(out);
     VAIL_CHECK(!sent.state.stamp.exported.empty() && sent.state.stamp.id == h.versions()[1].stamp.id && sent.text.find("history") == std::string::npos);
@@ -308,7 +308,7 @@ void test_export() {
     Person ben(out);
     ben.study.network.loads_mut()[1].p_mw += 7.0;
     VAIL_CHECK(fails([&] { ben.save(); }) && read_model(out).text == sent.text);
-    ben.save_as(folder.file("back.json"));
+    ben.save_as(folder.file("back.vail"));
     VAIL_CHECK(ben.file.state.stamp.exported.empty() && ben.history().versions().size() == 2);
     const auto common = common_version(ana.history(), ben.history());
     VAIL_CHECK(common && common->text == h.text_of(1));
@@ -317,10 +317,10 @@ void test_export() {
 /// Two files with the same start change separately, and bring their changes over now and then, however they are called or moved.
 void test_common_versions() {
     const Folder folder;
-    Person north(folder.file("North.json"), sample());
+    Person north(folder.file("North.vail"), sample());
     const std::string start = north.text();
     Person copy(north.path);
-    copy.save_as(folder.file("North - Line 5.json")); // nothing changed, so it is the same version
+    copy.save_as(folder.file("North - Line 5.vail")); // nothing changed, so it is the same version
     VAIL_CHECK(copy.file.state.stamp.id == north.file.state.stamp.id);
     north.study.network.loads_mut()[0].p_mw = 11.0;
     north.save();
@@ -328,8 +328,8 @@ void test_common_versions() {
     copy.save();
     copy.study.network.lines_mut()[0].x1_pu = 0.5; // a trial that stays out
     copy.save();
-    fs::rename(copy.path, folder.file("by mail.json"));
-    copy = Person(folder.file("by mail.json"));
+    fs::rename(copy.path, folder.file("by mail.vail"));
+    copy = Person(folder.file("by mail.vail"));
     VAIL_CHECK(common_version(north.history(), copy.history())->text == start);
 
     const auto bring = [](Person& into, const Person& from, const Choices& choices) {
@@ -349,7 +349,7 @@ void test_common_versions() {
     for (const auto& d : look.decisions()) if (d.kind == RecordKind::Line) leave_out[d.id] = Side::Mine;
     VAIL_CHECK(bring(north, copy, leave_out) == 3);
     VAIL_CHECK(north.study.network.loads()[1].p_mw == 22.0 && north.study.network.lines()[0].x1_pu != 0.5);
-    VAIL_CHECK(north.history().versions()[0].brought.size() == 1 && north.history().versions()[0].brought[0].file == "by mail.json");
+    VAIL_CHECK(north.history().versions()[0].brought.size() == 1 && north.history().versions()[0].brought[0].file == "by mail.vail");
 
     // What was left out isn't offered again as new, and what came over isn't either.
     copy.study.network.loads_mut()[1].q_mvar = 3.0;
@@ -371,14 +371,14 @@ void test_common_versions() {
     // A third file that only knows one of them through the other.
     Person third(north.path);
     third.study.network.loads_mut()[0].name = "THIRD";
-    third.save_as(folder.file("third.json"));
+    third.save_as(folder.file("third.vail"));
     copy.study.network.loads_mut()[0].q_mvar = 1.0;
     copy.save();
     (void)bring(third, copy, {});
     VAIL_CHECK(third.study.network.loads()[0].name == "THIRD" && third.study.network.loads()[0].q_mvar == 1.0);
 
     // Files that never had anything to do with each other.
-    Person stranger(folder.file("stranger.json"), sample());
+    Person stranger(folder.file("stranger.vail"), sample());
     VAIL_CHECK(!common_version(stranger.history(), north.history()));
 }
 

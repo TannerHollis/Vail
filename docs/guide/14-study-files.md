@@ -1,7 +1,7 @@
 # Study files and exchange formats
 
-A study is one text file. It holds the network, the one-line diagram, the relays, the cases, and the coordination work, and you can
-read all of it in a text editor. This chapter explains each part of the file, how Vail reads and writes it, what protects your work
+A study is one `.vail` file. It holds the network, the one-line diagram, the relays, the cases, and the coordination work. Inside is
+compressed text, which you can also save uncompressed and read in a text editor. This chapter explains each part of the file, how Vail reads and writes it, what protects your work
 while it does, and what the other file formats in the program keep and lose.
 
 > **In this chapter:** You learn how to do the following:
@@ -15,7 +15,7 @@ while it does, and what the other file formats in the program keep and lose.
 
 ## What a study file is
 
-A study file uses JavaScript Object Notation (JSON), a text format with only six kinds of value: an object in braces, a list in
+The text in a study file uses JavaScript Object Notation (JSON), a text format with only six kinds of value: an object in braces, a list in
 brackets, text in quotation marks, a number, `true` or `false`, and `null`. An *object* is a set of keys with a value each. The
 following sample is the start of the file for the 6-bus study. Long records are shortened with `...`, which a real file doesn't have.
 
@@ -37,17 +37,67 @@ following sample is the start of the file for the 6-bus study. Long records are 
 Each record is one line of text. That choice matters when you keep studies under version control: a change of one time dial shows up
 as one changed line, not as a wall of differences.
 
+### Compressed or plain {#compressed}
+
+The name of a file decides how Vail writes it:
+
+| Ending | Contents | Use it to |
+|---|---|---|
+| `.vail` | Compressed text | Work. This is what Vail suggests |
+| `.json` | The same text, not compressed | Read a study in a text editor, or give it to another program |
+
+To change from one to the other, click **File > Save As** and choose the type. The history goes along. Vail opens both, also the `.json` files
+from before there was a `.vail`. **Save** leaves the type of the file as it is.
+
+A `.vail` file has about a tenth of the size. This matters most on a slow server. The following numbers are for a model with 3,000 buses, 3,000
+lines, and 3,000 loads:
+
+| | `.json` | `.vail` |
+|---|---|---|
+| Size | 4.3 MB | 0.43 MB |
+| Size after 1,000 saves with small changes | 4.5 MB | 0.61 MB |
+| Save on this computer | 0.05 s | 0.11 s |
+| Open | 0.05 s | 0.06 s |
+
+The compression is *gzip*, which nearly every programming language and packing program can read. To unpack a study without Vail, open it in a
+program such as 7-Zip, or run the following script:
+
+```python
+import gzip
+import json
+import tempfile
+from pathlib import Path
+
+import vail
+
+path = Path(tempfile.mkdtemp()) / "north.vail"
+vail.sample("6-bus").save(path)
+
+with gzip.open(path, "rt", encoding="utf-8") as file:
+    study = json.load(file)
+print(study["buses"][1]["name"])
+```
+
+The output is as follows:
+
+```output
+SUBA_138
+```
+
+On Windows, Vail makes itself the program for `.vail` files the first time it starts, so you can open a study with a double-click. If you choose another
+program for them in Windows, Vail leaves that alone.
+
 ### Why text
 
-A binary file is smaller and faster to read, but only the program that wrote it can open it. A text file gives you four things that a
-study needs over its long life:
+A binary format with its own layout can be a little faster to read, but only the program that wrote it can open it. Text, also when it is
+compressed, gives you four things that a study needs over its long life:
 
 - You can read it in 20 years without Vail.
 - You can compare two versions with any comparison tool.
 - You can check what a script or another program wrote.
-- You can repair a damaged file by hand.
+- You can repair a wrong record by hand.
 
-The cost is size, and it is small. The 6-bus study takes about 26,600 characters, and most of them are the settings of four relays.
+The cost is size, and the compression takes most of that away. The 6-bus study takes about 26,600 characters, and most of them are the settings of four relays.
 
 ### Numbers that survive the trip
 
@@ -252,7 +302,7 @@ hand. Any text editor works, including Notepad.
 ### Worked example: from a line to its relay settings
 
 **Step 1: make a file.** In Vail, click **File > Open Sample > 6-Bus Protection System**. Then press <kbd>Ctrl</kbd>+<kbd>S</kbd>, and
-save the study in a temporary folder. Open the file in the text editor, and turn off line wrapping.
+save the study in a temporary folder with the type **Text that other programs can read (\*.json)**. Open the file in the text editor, and turn off line wrapping.
 
 **Step 2: find the line.** Search for `LINE_2_3_CKT1`. The record says `"bus_from": 2`, `"bus_to": 3`, `"r1_pu": 0.012`, and
 `"x1_pu": 0.08`.
@@ -336,7 +386,7 @@ The list follows every change that you make while the panel is open. It works as
 > **Limitation:** Two files from before version 6 have no identities, so their items are matched by number. If both were changed since
 > they were copied, then line 12 can be a different line in each. The panel shows a message when this is possible.
 
-From Python, `vail.compare("north-may.json", "north.json")` returns the same list. [Python](16-python.md#compare) shows an example.
+From Python, `vail.compare("north-may.vail", "north.vail")` returns the same list. [Python](16-python.md#compare) shows an example.
 
 ## One list of fields for everything
 
@@ -604,6 +654,8 @@ To recognize a version, Vail gives each save a line of its own near the top of t
   "saved": {"id": "x2v6nd0k3mqa81hfrt5c", "by": "ana", "at": "2026-12-17T08:32:10Z", ...},
 ```
 
+A compressed file has the same data in front, uncompressed. This way, Vail can tell from the first 4 KB whether a file on a server is newer.
+
 The `id` is random, so no two saves share one. `by` is the name of the user in Windows, `at` is the time in UTC, and `file` is the name that the file had. The line isn't part of
 the study, so it doesn't count as a difference. `save_model()` compares this line, the size, and the time of the file. If all of them are the
 same, so is the file. If one differs, then the contents decide, because a sync program can change the time of a file without changing
@@ -748,7 +800,7 @@ stays, also when someone clears the history again.
 
 ### How the versions are stored
 
-The study of today stays at the start of the file as readable text. The last key, `history`, has one line for each version:
+The study of today stays at the start of the text. The last key, `history`, has one line for each version:
 
 ```json six-bus.json
   "history": [
@@ -759,13 +811,15 @@ The study of today stays at the start of the file as readable text. The last key
 
 A version is stored as the difference between its text and the text of the next newer one. To restore it, Vail starts from the study of today
 and goes back step by step. When the differences add up to an eighth of the study, Vail stores a whole version, so that the way back
-stays short. The `sha256` of each version proves that the restored text is exactly the one that was saved. If a part of the history is damaged,
-the study of today still opens, and the panel says how many versions are lost.
+stays short. The `sha256` of each version proves that the restored text is exactly the one that was saved.
 
-For a study with 3,000 buses and no relays, 1,000 saves with small changes made the file grow from 4.2 to 4.7 MB. The 6-bus study grew from 57 to
-578 KB, because the description and the difference of each save weigh more there.
+In a `.vail` file, the study and the history are compressed separately, each with a checksum. If a part of the history is damaged, the study of
+today still opens, and the panel says how many versions are lost. If the study itself is damaged, Vail doesn't open the file, because the numbers in it
+could be wrong.
 
-> **Limitation:** The history is a record, not proof. Anyone can change a text file, and the name is the user name in Windows.
+The history adds little: [Compressed or plain](#compressed) has the numbers for 1,000 saves.
+
+> **Limitation:** The history is a record, not proof. Anyone can change a file, and the name is the user name in Windows.
 
 ## Issue a study {#issue}
 
@@ -805,7 +859,7 @@ do the following:
 3. Read the column that has the name of the model. **Only Differences** hides all results that are still the same.
 4. Click **Search Again**.
 
-![The main window with the Issued Results panel at the bottom. For each pair of relays it lists the checks with the issued result, the result in north.json, and the conditions.](images/14-issued.png "An issued study beside the model of today. Seven results of the first pair are different.")
+![The main window with the Issued Results panel at the bottom. For each pair of relays it lists the checks with the issued result, the result in north.vail, and the conditions.](images/14-issued.png "An issued study beside the model of today. Seven results of the first pair are different.")
 
 Steps 3 and 4 answer two questions:
 
@@ -999,6 +1053,8 @@ The following table lists the files behind this chapter.
 |---|---|
 | `src/io/study_fields.hpp` | The list of fields of every stored type |
 | `src/io/study_json.cpp` | Writer, reader, conversions, and reference checks |
+| `src/io/gzip.cpp`, `include/vail/io/gzip.hpp` | Compression in the gzip format |
+| `src/app/file_type.cpp` | Makes Windows open `.vail` files with Vail |
 | `src/io/json.cpp`, `include/vail/io/json.hpp` | The JSON parser and the text writer |
 | `include/vail/io/model_io.hpp` | The functions that the rest of the program calls |
 | `src/io/psse.cpp` | PSS/E raw and sequence data |
@@ -1018,6 +1074,7 @@ The following table lists the files behind this chapter.
 | `src/study/search_common.cpp` | The fingerprint of the network and the relays |
 | `src/app/document.cpp` | Opening and saving in the window, and the undo history |
 | `tests/test_study_file.cpp` | Round trips, old versions, and damaged files |
+| `tests/test_gzip.cpp` | Compressed files, 3,000 random damages to their bytes, and 600 to whole studies |
 | `tests/test_model_file.cpp` | Newer versions, copies, and four programs that save one file at once |
 | `tests/test_compare.cpp` | Identities, and 300 random pairs of studies that are compared and then made equal |
 | `tests/test_merge.cpp` | Each row of the table of results, and 600 random rounds of edits on two sides |
@@ -1027,7 +1084,8 @@ The following table lists the files behind this chapter.
 
 ## What to remember
 
-- A study is one JSON file with one record in each line. Records name each other by number, or by kind and number.
+- A study is one `.vail` file. It holds compressed JSON text with one record in each line, and a `.json` file holds the same text as it is.
+- Records name each other by number, or by kind and number.
 - An identity stays with an item through every version, so Vail can list what differs between two of them.
 - One list of fields drives the file, copy and paste, and Python, so a field can't be stored in one and missing in another.
 - Every field is written, also when it has its default. A missing key takes the default, and an unknown key is lost at the next save.

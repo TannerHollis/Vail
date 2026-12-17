@@ -45,6 +45,7 @@ void run_compare_tests();
 void run_merge_tests();
 void run_history_tests();
 void run_issued_tests();
+void run_gzip_tests();
 void run_model_file_tests(const char* program);
 int save_over_and_over(const char* path, const char* name);
 } // namespace vail::tests

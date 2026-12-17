@@ -88,7 +88,7 @@ class Comparison(tuple[Change, ...]):
 
 
 def compare(before: Study | str | os.PathLike[str], after: Study | str | os.PathLike[str]) -> Comparison:
-    """Find what differs between two studies, or files: vail.compare("north.json", study)
+    """Find what differs between two studies, or files: vail.compare("north.vail", study)
 
     Items are matched by their identity, so another name or number is a change, and not a deleted and a new item.
     """

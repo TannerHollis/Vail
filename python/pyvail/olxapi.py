@@ -56,7 +56,7 @@ def VersionInfo() -> str:
 
 
 def LoadDataFile(file_path: str, read_only: int = 0) -> int:
-    """Load a study file (.json), PSS/E data (.raw, with a .seq of the same name beside it), or 'BENCHMARK_6BUS'."""
+    """Load a study file (.vail or .json), PSS/E data (.raw, with a .seq of the same name beside it), or 'BENCHMARK_6BUS'."""
     global _ACTIVE_SESSION
     if file_path.upper() == "BENCHMARK_6BUS" or not file_path:
         _ACTIVE_SESSION = VailSession.from_benchmark_6bus()
@@ -66,7 +66,7 @@ def LoadDataFile(file_path: str, read_only: int = 0) -> int:
         _ACTIVE_SESSION = VailSession()
 
     lower = file_path.lower()
-    if lower.endswith(".json"):
+    if lower.endswith((".vail", ".json")):
         ok = _ACTIVE_SESSION.load_json(file_path)
         if ok:
             _ACTIVE_SESSION.solve_power_flow()
@@ -82,7 +82,7 @@ def LoadDataFile(file_path: str, read_only: int = 0) -> int:
 
 
 def SaveDataFile(file_path: str) -> int:
-    """Save the active case to a study file (.json). Vail can't write the formats of ASPEN, so it refuses those."""
+    """Save the active case to a study file (.vail, or .json for plain text). Vail can't write the formats of ASPEN, so it refuses those."""
     global _ACTIVE_SESSION
     if _ACTIVE_SESSION is None:
         return OLXAPI_FAILURE

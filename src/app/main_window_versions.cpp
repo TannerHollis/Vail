@@ -265,7 +265,7 @@ bool MainWindow::export_version(const QString& id, QString path) {
     if (path.isEmpty()) {
         QString name = v->version.name.empty() ? v->version.stamp.at.empty() ? tr("first version") : QString::fromStdString(v->version.stamp.at).left(10) : QString::fromStdString(v->version.name);
         for (QChar& c : name) if (QStringLiteral("<>:\"/\\|?*").contains(c) || c.unicode() < 32) c = '-';
-        path = QFileDialog::getSaveFileName(this, tr("Export Study"), open.dir().filePath(QString("%1 - %2.json").arg(open.completeBaseName(), name)), tr(kFilter));
+        path = ask_where(tr("Export Study"), open.dir().filePath(QString("%1 - %2").arg(open.completeBaseName(), name)));
         if (path.isEmpty()) return false;
     }
     if (QFileInfo(path) == open) {

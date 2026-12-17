@@ -3,6 +3,7 @@
 #include <vail/edit/relay_edit.hpp>
 #include <vail/edit/records.hpp>
 #include <vail/edit/study_edit.hpp>
+#include <vail/io/gzip.hpp>
 #include <vail/io/json.hpp>
 #include <vail/io/model_io.hpp>
 #include <vail/protection/coordination.hpp>
@@ -435,6 +436,8 @@ std::string JsonModelIO::study_text(const std::string& file_text) {
 }
 
 SystemStudyBundle JsonModelIO::from_json_string(const std::string& json_text) {
+    const auto first = json_text.find_first_not_of(" \t\r\n\xEF\xBB\xBF");
+    if (first == std::string::npos || json_text[first] != '{') throw std::runtime_error("This is not a Vail study file, or it is damaged.");
     const Value doc = json::parse(study_text(json_text));
     if (!doc.object()) throw std::runtime_error("This is not a Vail study file.");
     Reader r{*doc.object(), ""};
@@ -523,7 +526,7 @@ SystemStudyBundle JsonModelIO::load_file(const std::string& filepath) {
     if (!ifs) throw std::runtime_error("The file could not be opened.");
     std::ostringstream ss;
     ss << ifs.rdbuf();
-    return from_json_string(ss.str());
+    return from_json_string(readable_text(ss.str()));
 }
 
 } // namespace vail::io

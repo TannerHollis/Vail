@@ -98,11 +98,13 @@ History::History(const std::string& file) {
 
     if (const auto start = file.find(kStart); start != std::string::npos) {
         std::size_t at = file.find('\n', start + 1);
+        bool complete = false;
         while (at != std::string::npos) {
             const auto end = file.find('\n', at + 1);
             std::string line = file.substr(at + 1, end == std::string::npos ? end : end - at - 1);
             at = end;
             while (!line.empty() && (line.back() == ',' || line.back() == '\r' || line.back() == ' ')) line.pop_back();
+            complete |= line == "  ]";
             if (line == "  ]" || line == "}" || line.empty()) continue;
             std::optional<Version> v;
             try {
@@ -113,6 +115,7 @@ History::History(const std::string& file) {
             if (v) versions_.push_back(std::move(*v));
             else ++damaged_;
         }
+        if (!complete && !damaged_) damaged_ = 1; // cut off between two lines
     }
     // The version on top is the one that the file shows. A file from before the history has only a stamp.
     if (!shown.id.empty() && (versions_.empty() || versions_.front().stamp.id != shown.id)) {

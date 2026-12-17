@@ -34,7 +34,7 @@ class QTabWidget;
 
 namespace vail::app {
 
-inline constexpr const char* kFilter = QT_TRANSLATE_NOOP("MainWindow", "Vail studies (*.json)"); // in the file dialogs
+inline constexpr const char* kFilter = QT_TRANSLATE_NOOP("MainWindow", "Vail studies (*.vail *.json)"); // in the dialogs that open a file
 
 class MainWindow : public Window {
     Q_OBJECT
@@ -116,6 +116,8 @@ private:
     void open_version(const QString& id);
     void export_study();
     void name_version(const QString& id);
+    /// Where to write a study. Empty if the user cancels.
+    QString ask_where(const QString& title, const QString& suggestion);
     /// Only a saved version can be sent out. False if the user does not save.
     bool saved_first(const QString& title);
     // Issued studies: main_window_issued.cpp

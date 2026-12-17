@@ -85,7 +85,7 @@ class Merged(tuple[MergedChange, ...]):
 
 def merge(base: Study | str | os.PathLike[str], mine: Study | str | os.PathLike[str], theirs: Study | str | os.PathLike[str],
           choose: Literal["mine", "theirs"] | Callable[[MergedChange], Literal["mine", "theirs"] | None] | None = None) -> Merged:
-    """Bring the changes of two studies together that both started from base: vail.merge("monday.json", study, "north.json").study
+    """Bring the changes of two studies together that both started from base: vail.merge("monday.vail", study, "north.vail").study
 
     What only one of them changed is taken. If both changed the same values in different ways, choose decides: "mine", "theirs", or a
     function that gets the MergedChange and returns one of these, or None to leave it open. None of the three studies changes.
@@ -96,7 +96,7 @@ def merge(base: Study | str | os.PathLike[str], mine: Study | str | os.PathLike[
 
 def bring_in(study: Study | str | os.PathLike[str], copy: Study | str | os.PathLike[str],
              choose: Literal["mine", "theirs"] | Callable[[MergedChange], Literal["mine", "theirs"] | None] | None = None) -> Merged:
-    """Bring the changes of a copy into a study: vail.bring_in("north.json", "north - line 5.json").study
+    """Bring the changes of a copy into a study: vail.bring_in("north.vail", "north - line 5.vail").study
 
     The copy was made from the study with Save As, or the other way round. Their histories show the last version that both have in
     common. Raises StudyError if there is none. In the result, "mine" is the study and "theirs" the copy.

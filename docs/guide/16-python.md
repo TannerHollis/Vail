@@ -34,7 +34,7 @@ print(fault.amps)
 vail.view.show(fault)
 ```
 
-Outside the window, replace the third line with `study = vail.open("north.json")` or `study = vail.sample("6-bus")`, and leave out the
+Outside the window, replace the third line with `study = vail.open("north.vail")` or `study = vail.sample("6-bus")`, and leave out the
 last line, because there is no diagram to show it on. The following picture shows a longer version of this script after a run.
 
 ![The Vail window with a one-line diagram on the left, the Scripts panel with a script on the right, and the Output panel with printed currents below.](images/16-window.png "A script in the window. The diagram shows the fault that the script asked for, and the **Output** panel shows what it printed.")
@@ -307,8 +307,8 @@ def relays_from_me(conflict):
     return "mine" if conflict.kind in ("Relay group", "Distance zone") else "theirs"
 ```
 
-Each of the three can also be a file. If `theirs` is `"north.json"`, then
-`result.study.save("north.json")` replaces that file only if nobody has saved it since.
+Each of the three can also be a file. If `theirs` is `"north.vail"`, then
+`result.study.save("north.vail")` replaces that file only if nobody has saved it since.
 
 ### Versions and copies {#history}
 
@@ -323,22 +323,22 @@ import vail
 
 folder = Path(tempfile.mkdtemp())
 study = vail.sample("6-bus")
-study.save(folder / "north.json")
+study.save(folder / "north.vail")
 study.lines[1].rate_a_mva = 200
 study.save(name="As sent out")
 
-study.save(folder / "north - trial.json")
+study.save(folder / "north - trial.vail")
 study.loads[1].p_mw = 95
 study.save()
 
-north = vail.open(folder / "north.json")
+north = vail.open(folder / "north.vail")
 for version in north.history():
     print(version.name or "-", "|", version.what or "First version")
 print(north.history()[-1].study().lines[1].rate_a_mva)
 
-result = vail.bring_in(north, folder / "north - trial.json")
+result = vail.bring_in(north, folder / "north - trial.vail")
 result.study.save()
-print(result.study.history()[0].brought, vail.open(folder / "north.json").loads[1].p_mw)
+print(result.study.history()[0].brought, vail.open(folder / "north.vail").loads[1].p_mw)
 ```
 
 The output is as follows:
@@ -347,7 +347,7 @@ The output is as follows:
 As sent out | Line LINE_2_3_CKT1 changed
 - | First version
 150.0
-('north - trial.json',) 95.0
+('north - trial.vail',) 95.0
 ```
 
 The function `vail.bring_in` finds the last version that both files have in common, and returns the same kind of result as `vail.merge`. It also
@@ -369,18 +369,18 @@ folder = Path(tempfile.mkdtemp())
 study = vail.sample("6-bus")
 study.pairs.find_worst()
 study.pairs.accept()
-study.save(folder / "north.json")
-print(study.issue(folder / "north - issued.json"))
+study.save(folder / "north.vail")
+print(study.issue(folder / "north - issued.vail"))
 
 for source in study.generators:
     source.xd_sub_pu *= 1.6
     source.x2_pu *= 1.6
 study.save()
 
-issued = vail.open(folder / "north - issued.json")
+issued = vail.open(folder / "north - issued.vail")
 print(len(issued.issued.results), "results, solved again:", issued.check_issued().same)
 
-check = issued.check_issued(folder / "north.json", search=True)
+check = issued.check_issued(folder / "north.vail", search=True)
 for result in check.changed()[:3]:
     print(result.item, "|", result.issued, "|", result.now)
 ```

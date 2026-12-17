@@ -9,6 +9,7 @@
 #include "../src/app/local_copies.hpp"
 #include "../src/app/coordination_panel.hpp"
 #include "../src/app/equipment_dialog.hpp"
+#include "../src/app/file_type.hpp"
 #include "../src/app/main_window.hpp"
 #include "../src/app/one_line_scene.hpp"
 #include "../src/app/panels.hpp"
@@ -1343,7 +1344,7 @@ private slots:
     void saves_and_reopens() {
         draw_two_buses();
         QTemporaryDir dir;
-        const QString path = dir.filePath(QString::fromUtf8("st\xC3\xBC""dy.json"));
+        const QString path = dir.filePath(QString::fromUtf8("st\xC3\xBC""dy.vail"));
         QVERIFY(doc_->modified());
         doc_->save(path);
         QVERIFY(!doc_->modified());
@@ -1353,7 +1354,7 @@ private slots:
         QCOMPARE(saved(), text);
 
         // A bad file leaves the open study alone.
-        QFile bad(dir.filePath("bad.json"));
+        QFile bad(dir.filePath("bad.vail"));
         QVERIFY(bad.open(QIODevice::WriteOnly));
         bad.write("{\"buses\": [");
         bad.close();
@@ -3122,7 +3123,7 @@ private slots:
         QVERIFY(doc.modified() && name_in(path) == "THEIRS");
         QVERIFY(answer("Review Changes", [&] { trigger(w.window, "Save"); }));
         QVERIFY(!w.window.findChild<QDockWidget*>("review")->isHidden() && doc.modified());
-        const QString mine = folder.filePath("mine.json");
+        const QString mine = folder.filePath("mine.vail");
         doc.save(mine); // what Save As does after its file dialog
         QVERIFY(!doc.modified() && newer->isHidden() && doc.path() == mine && name_in(path) == "THEIRS");
         QVERIFY(w.window.findChild<QDockWidget*>("review")->isHidden()); // nothing left to review
@@ -3152,7 +3153,7 @@ private slots:
 
     void reviews_both_versions() {
         QTemporaryDir folder;
-        const QString path = folder.filePath("north.json");
+        const QString path = folder.filePath("north.vail");
         Pairs w;
         w.window.resize(1500, 950);
         w.window.show();
@@ -3265,7 +3266,7 @@ private slots:
 
     void issued_studies() {
         QTemporaryDir folder;
-        const QString path = folder.filePath("north.json"), sent = folder.filePath("north - issued.json");
+        const QString path = folder.filePath("north.vail"), sent = folder.filePath("north - issued.vail");
         Pairs w;
         w.window.resize(1500, 950);
         w.window.show();
@@ -3339,13 +3340,13 @@ private slots:
         QVERIFY(note().contains("gives the same results"));
         QVERIFY(!button("Search Again")->isVisible() && button("Save Report...")->isEnabled());
         answer("OK");
-        QVERIFY(!w.window.issue_study(folder.filePath("again.json")) && said.contains("issued already"));
+        QVERIFY(!w.window.issue_study(folder.filePath("again.vail")) && said.contains("issued already"));
 
         // Against the model of today, first as it was solved, then with a new search.
         QVERIFY(w.window.check_issued(path));
         QTRY_VERIFY_WITH_TIMEOUT(!runner->busy(), 60000);
-        QVERIFY(note().contains("different in north.json") && note().contains("search again"));
-        QVERIFY(tree->headerItem()->text(2).contains("north.json"));
+        QVERIFY(note().contains("different in north.vail") && note().contains("search again"));
+        QVERIFY(tree->headerItem()->text(2).contains("north.vail"));
         auto* only = panel->findChild<QCheckBox*>();
         const auto shown = [&] {
             int n = 0;
@@ -3370,7 +3371,7 @@ private slots:
         // The report has the issued numbers.
         const QString pdf = qEnvironmentVariableIsSet("VAIL_SHOTS") ? qEnvironmentVariable("VAIL_SHOTS") + "/report.pdf" : folder.filePath("report.pdf");
         QVERIFY(w.window.save_report(pdf) && QFileInfo(pdf).size() > 5000);
-        QVERIFY(panel->report("North").contains("Line 1 upgrade") && panel->report("North").contains("In north.json"));
+        QVERIFY(panel->report("North").contains("Line 1 upgrade") && panel->report("North").contains("In north.vail"));
 
         // It stays as it was, and work goes on in another file.
         s = w.study();
@@ -3379,7 +3380,7 @@ private slots:
         answer("Cancel");
         trigger(w.window, "Save");
         QVERIFY(said.contains("issued study") && doc.modified());
-        doc.save(folder.filePath("next.json"));
+        doc.save(folder.filePath("next.vail"));
         QVERIFY(dock->isHidden() && !w.window.windowTitle().contains("issued") && Document::read(sent).network.buses()[0].name != "LATER");
 
         // Stopping a check, and closing in the middle of one.
@@ -3394,7 +3395,7 @@ private slots:
         QVERIFY(file.open(QIODevice::ReadOnly));
         const QByteArray bytes = file.readAll();
         file.close();
-        QFile cut(folder.filePath("cut.json"));
+        QFile cut(folder.filePath("cut.vail"));
         QVERIFY(cut.open(QIODevice::WriteOnly));
         cut.write(bytes.left(bytes.size() - 100));
         cut.close();
@@ -3404,9 +3405,50 @@ private slots:
         QVERIFY(w.window.check_issued(path, true));
     }
 
+    void vail_files() {
+#ifdef Q_OS_WIN
+        // Windows opens .vail files with this program, unless the user decided otherwise.
+        const QString root = "HKEY_CURRENT_USER\\Software\\Vail\\Test classes", here = QCoreApplication::applicationFilePath();
+        QSettings classes(root, QSettings::NativeFormat);
+        classes.clear();
+        const auto command = [&] {
+            classes.sync();
+            return classes.value("Vail.Study/shell/open/command/.").toString();
+        };
+        QVERIFY(take_file_type(root, "C:/gone/vail_studio.exe") && command() == "\"C:\\gone\\vail_studio.exe\" \"%1\"");
+        QVERIFY(classes.value(".vail/.").toString() == "Vail.Study");
+        QVERIFY(take_file_type(root, here) && command().contains(QDir::toNativeSeparators(here))); // the other one is gone
+        QVERIFY(!take_file_type(root, here));
+        QVERIFY(!take_file_type(root, "C:/other/vail_studio.exe") && command().contains(QDir::toNativeSeparators(here))); // this one is still there
+        classes.setValue(".vail/.", "Another.Program");
+        classes.sync();
+        QVERIFY(!take_file_type(root, here) && classes.value(".vail/.").toString() == "Another.Program");
+        classes.clear();
+#endif
+        // A study from before opens, stays text when it is saved, and keeps its history in a compressed copy.
+        QTemporaryDir folder;
+        Pairs w;
+        auto& doc = w.window.document();
+        const QString old = folder.filePath("north.json"), now = folder.filePath("north.vail");
+        doc.save(old);
+        const auto start = [](const QString& path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.read(2) : QByteArray();
+        };
+        QVERIFY(w.window.open_file(old));
+        Study s = w.study();
+        s.network.loads_mut()[0].p_mw += 5.0;
+        doc.commit("Edit", s);
+        trigger(w.window, "Save");
+        QVERIFY(!doc.modified() && start(old).startsWith("{"));
+        doc.save(now);
+        QVERIFY(start(now) == QByteArray("\x1F\x8B") && QFileInfo(now).size() * 4 < QFileInfo(old).size());
+        QVERIFY(w.window.open_file(now) && doc.history().versions().size() >= 2 && io::JsonModelIO::to_json_string(w.study()) == io::JsonModelIO::to_json_string(s));
+    }
+
     void version_history() {
         QTemporaryDir folder;
-        const QString path = folder.filePath("north.json");
+        const QString path = folder.filePath("north.vail");
         Pairs w;
         w.window.resize(1500, 950);
         w.window.show();
@@ -3476,7 +3518,7 @@ private slots:
         }
         button("Compare")->click();
         QVERIFY(!w.window.findChild<QDockWidget*>("changes")->isHidden() && !w.scene->differences().equipment.empty());
-        const QString sent = folder.filePath("sent.json");
+        const QString sent = folder.filePath("sent.vail");
         const QString id = QString::fromStdString(doc.history().versions()[2].stamp.id);
         QVERIFY(w.window.export_version(id, sent));
         answer("OK");
@@ -3518,13 +3560,13 @@ private slots:
         trigger(w.window, "Save");
         QVERIFY(said.contains("exported version") && doc.modified());
         QVERIFY(Document::read(sent).network.buses()[1].name != "EDITED");
-        doc.save(folder.filePath("edited.json"));
+        doc.save(folder.filePath("edited.vail"));
         QVERIFY(!doc.modified() && !w.window.windowTitle().contains("exported"));
     }
 
     void brings_in_changes() {
         QTemporaryDir folder;
-        const QString path = folder.filePath("north.json"), copy = folder.filePath("north - line 5.json");
+        const QString path = folder.filePath("north.vail"), copy = folder.filePath("north - line 5.vail");
         Pairs w;
         w.window.resize(1500, 950);
         w.window.show();
@@ -3570,7 +3612,7 @@ private slots:
         doc.undo_stack().redo();
         doc.save(path);
         QVERIFY(names(Document::read(path)) == "COPY,COPY 2,HERE");
-        QVERIFY(doc.history().versions()[0].brought.size() == 1 && doc.history().versions()[0].brought[0].file == "north - line 5.json");
+        QVERIFY(doc.history().versions()[0].brought.size() == 1 && doc.history().versions()[0].brought[0].file == "north - line 5.vail");
         answer();
         QVERIFY(!w.window.start_bringing_in(copy) && said.contains("no changes"));
 
@@ -3589,15 +3631,15 @@ private slots:
         {
             Document other;
             other.reset({benchmarks::create_ieee14_protection_benchmark(), {}, {}});
-            other.save(folder.filePath("other.json"));
+            other.save(folder.filePath("other.vail"));
         }
         answer();
-        QVERIFY(!w.window.start_bringing_in(folder.filePath("other.json")) && said.contains("no version in common"));
+        QVERIFY(!w.window.start_bringing_in(folder.filePath("other.vail")) && said.contains("no version in common"));
 
         // OneDrive renames the file of the one who was later. It is found, and offered.
         auto* offer = w.window.findChild<QToolButton*>("copies");
         QVERIFY(offer->isHidden());
-        const QString renamed = folder.filePath("north-LAPTOP.json");
+        const QString renamed = folder.filePath("north-LAPTOP.vail");
         QVERIFY(QFile::copy(path, renamed));
         {
             Document laptop;
@@ -3605,13 +3647,13 @@ private slots:
             Study s = laptop.study();
             s.network.buses_mut()[4].name = "LAPTOP";
             laptop.commit("Edit", s);
-            laptop.save(path); // named north.json when it was saved
+            laptop.save(path); // named north.vail when it was saved
         }
-        QVERIFY(QFile::remove(folder.filePath("swap.json")) || true);
-        QVERIFY(QFile::rename(path, folder.filePath("swap.json")) && QFile::rename(renamed, path) && QFile::rename(folder.filePath("swap.json"), renamed));
+        QVERIFY(QFile::remove(folder.filePath("swap.vail")) || true);
+        QVERIFY(QFile::rename(path, folder.filePath("swap.vail")) && QFile::rename(renamed, path) && QFile::rename(folder.filePath("swap.vail"), renamed));
         QVERIFY(w.window.open_file(path));
         QTRY_VERIFY(!offer->isHidden());
-        QVERIFY(offer->text().contains("north-LAPTOP.json"));
+        QVERIFY(offer->text().contains("north-LAPTOP.vail"));
         offer->click();
         QVERIFY(!dock->isHidden());
         review->save_button()->click();
@@ -3629,7 +3671,7 @@ private slots:
         };
         clear();
         QTemporaryDir folder;
-        const QString path = folder.filePath("north.json");
+        const QString path = folder.filePath("north.vail");
         const QString kept = local_folder("unsaved");
         const auto folders = [&] { return QDir(kept).entryList(QDir::Dirs | QDir::NoDotAndDotDot); };
         const auto rename = [](Document& doc, const char* name) {
@@ -3666,7 +3708,7 @@ private slots:
             project::Pending pending; // what the next save has to do comes back too
             pending.clear = true;
             pending.names["v"] = "Sent";
-            pending.brought.push_back({"copy.json", "a", {"b", "c"}});
+            pending.brought.push_back({"copy.vail", "a", {"b", "c"}});
             doc.commit("Clear History", doc.study(), pending, Document::Change::Drawing);
             QTRY_VERIFY(folders().size() == 1 && QFile::exists(kept + "/" + folders()[0] + "/study.json"));
             crash();
@@ -3692,13 +3734,13 @@ private slots:
         QVERIFY(doc.history().versions().size() == 1);
         QVERIFY_THROWS_EXCEPTION(project::FileChanged, doc.save(path));
         QVERIFY(WorkCopy::left_behind().empty() && folders().size() == 1); // kept on until it is saved
-        doc.save(folder.filePath("mine.json"));
+        doc.save(folder.filePath("mine.vail"));
         QVERIFY(folders().isEmpty() && !doc.modified());
     }
 
     void compares_with_a_file() {
         QTemporaryDir folder;
-        const QString path = folder.filePath("north.json");
+        const QString path = folder.filePath("north.vail");
         Pairs w;
         w.window.resize(1500, 950);
         w.window.show();
