@@ -105,8 +105,8 @@ int main() {
     }
     std::cout << "\n";
 
-    // 4. IEEE C37.010 Circuit Breaker Duty & IEEE 1584-2018 Arc-Flash Analysis
-    std::cout << "[4] IEEE C37.010 Breaker Duty & IEEE 1584-2018 Arc-Flash Hazard Summary\n";
+    // 4. IEEE C37.010 Circuit Breaker Duty
+    std::cout << "[4] IEEE C37.010 Breaker Duty\n";
     const std::vector<shortcircuit::BreakerRatingSpec> breakers = {
         {1, "CB_SUBA_138", 2, 138.0, 40.0, 2.0},
         {2, "CB_SUBB_138", 3, 138.0, 40.0, 2.0},
@@ -122,12 +122,7 @@ int main() {
                   << std::setw(5) << d.interrupting_duty_ka << " kA ("
                   << std::setw(4) << std::setprecision(1) << d.duty_pct << "% of " << d.rated_interrupting_ka << " kA)\n";
     }
-    const auto af = shortcircuit::BreakerDutyAnalyzer::evaluate_arc_flash_ieee1584(
-        net, 3, step_l2.total_clearing_time_sec, 36.0, 152.0, sc_opts);
-    std::cout << "  * Arc-Flash at " << af.bus_name << " (t_clear = " << std::setprecision(3) << af.clearing_time_sec
-              << " s): Incident Energy = " << std::setprecision(2) << af.incident_energy_cal_cm2
-              << " cal/cm^2 | Boundary = " << std::setprecision(1) << af.arc_flash_boundary_inches
-              << " in | PPE Category = " << af.ppe_category << "\n\n";
+    std::cout << "\n";
 
     // 5. GPU vs. Multi-Threaded CPU Batch Fault Sweep Benchmark (100,000 Faults)
     constexpr std::size_t kBatchSize = 100000;

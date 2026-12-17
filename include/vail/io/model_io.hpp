@@ -5,7 +5,9 @@
 #include <vail/shortcircuit/short_circuit_solver.hpp>
 #include <vail/study/cases.hpp>
 
+#include <chrono>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace vail::io {
@@ -43,52 +45,63 @@ public:
     [[nodiscard]] static SystemStudyBundle load_file(const std::string& filepath);
 };
 
-/// ASPEN OneLiner .DXT text format exporter & importer.
-class AspenDxtIO {
+/// The main equipment of a study as plain text, one piece in each line, for reading and for small conversions. The layout is
+/// Vail's own. It holds less than a study file does, so it does not replace one.
+class EquipmentTextIO {
 public:
-    [[nodiscard]] static std::string to_dxt_string(
-        const NetworkModel& net,
-        const std::vector<protection::RelayGroup>& relays = {});
+    [[nodiscard]] static std::string to_text(const NetworkModel& net, const std::vector<protection::RelayGroup>& relays = {});
 
-    [[nodiscard]] static SystemStudyBundle from_dxt_string(const std::string& dxt_text);
+    /// Throws std::runtime_error with the number of the line when a value is not a number.
+    [[nodiscard]] static SystemStudyBundle from_text(const std::string& text);
 };
 
-/// PSS/E .RAW (Power Flow) + .SEQ (Sequence Short-Circuit Data) parser & exporter.
+/// PSS/E power flow (RAW) and sequence (SEQ) data. Reads versions 29 to 35 and writes version 33.
 class PsseRawSeqIO {
 public:
+    /// Inverters, grounding banks, buried tertiary deltas, the windings of three-winding transformers, relays, and cases have
+    /// no place in these files. A line with one open breaker is written as out of service.
     [[nodiscard]] static std::string to_raw_string(const NetworkModel& net);
     [[nodiscard]] static std::string to_seq_string(const NetworkModel& net);
-    [[nodiscard]] static NetworkModel from_raw_and_seq_strings(
-        const std::string& raw_text,
-        const std::string& seq_text = "");
+
+    /// Without sequence data, the zero sequence of the result is a guess. The warnings of the result say so, and name what
+    /// else the model could not take over. Throws std::runtime_error on a file that it can't read.
+    [[nodiscard]] static SystemStudyBundle from_raw_and_seq_strings(const std::string& raw_text, const std::string& seq_text = "");
 };
 
-/// IEEE C37.111 COMTRADE (1999 ASCII .cfg + .dat) Transient Fault Waveform Synthesizer.
+/// Makes a recording of a fault in the format of fault recorders: COMTRADE, IEEE C37.111-1999, as text.
 class ComtradeWriter {
 public:
     struct WaveformOptions {
-        std::string station_name{"VAIL_SUBSTATION"};
-        std::string device_id{"DIGITAL_FAULT_RECORDER_1"};
+        std::string station_name{"VAIL"};
+        std::string device_id{"CALCULATED"};
         Real sample_rate_hz{4800.0}; // 80 samples per cycle at 60 Hz
-        Real pre_fault_sec{0.050};   // 3 cycles pre-fault
+        Real pre_fault_sec{0.050};
         Real fault_duration_sec{0.150};
         Real post_clear_sec{0.050};
-        Real fault_inception_angle_deg{0.0};
+        Real fault_inception_angle_deg{0.0}; // of the voltage of phase A, from its rise through zero
+        std::chrono::system_clock::time_point start{std::chrono::system_clock::now()}; // of the recording, in UTC
     };
 
-    /// Synthesize transient point-on-wave 3-phase voltages (kV_LN) and currents (Amps, including decaying DC offset)
-    /// for a monitored branch terminal during a fault, returning pair of {cfg_content, dat_content}.
+    /// The voltages to ground (kV) and the currents into the branch (A) at one end of any line or transformer, with the
+    /// decaying direct current after the fault starts. Returns the contents of the .cfg and the .dat file.
+    /// The state before the fault comes from the same solver, so it holds load current with a power flow profile.
+    /// Throws std::runtime_error when the fault has no solution or nothing is connected at that end.
     [[nodiscard]] static std::pair<std::string, std::string> generate_comtrade_strings(
         const NetworkModel& net,
-        const shortcircuit::FaultResult& fault_res,
-        int monitored_branch_id,
+        const shortcircuit::FaultSpec& fault,
+        const shortcircuit::ShortCircuitOptions& solver_options,
+        Ref branch,
+        End end,
         const WaveformOptions& opts = WaveformOptions{});
 
+    /// Write both files, with .cfg and .dat added to this UTF-8 path. False if that fails.
     static bool write_comtrade_files(
         const std::string& base_filepath_no_ext,
         const NetworkModel& net,
-        const shortcircuit::FaultResult& fault_res,
-        int monitored_branch_id,
+        const shortcircuit::FaultSpec& fault,
+        const shortcircuit::ShortCircuitOptions& solver_options,
+        Ref branch,
+        End end,
         const WaveformOptions& opts = WaveformOptions{});
 };
 

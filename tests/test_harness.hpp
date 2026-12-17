@@ -39,4 +39,6 @@ void run_study_tests();
 void run_pair_tests();
 void run_transformer_tests();
 void run_open_conductor_tests();
+void run_sparse_tests();
+void run_exchange_tests();
 } // namespace vail::tests

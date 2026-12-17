@@ -34,6 +34,10 @@ int main() {
         vail::tests::run_transformer_tests();
         std::cout << "Running open conductor tests...\n";
         vail::tests::run_open_conductor_tests();
+        std::cout << "Running sparse solver tests...\n";
+        vail::tests::run_sparse_tests();
+        std::cout << "Running exchange format tests...\n";
+        vail::tests::run_exchange_tests();
 
         std::cout << "All tests passed.\n";
         return 0;

@@ -539,6 +539,7 @@ The following table lists the files of this chapter. Headers (`.hpp`) are in `in
 | `compute/gpu_backend.cpp` | Batches of faults, in C++ and OpenCL |
 | `shortcircuit/` | Uses the complex solver |
 | `powerflow/` | Uses the real solver |
+| `tests/test_sparse.cpp` | Compares the solver with elimination on full matrices |
 | `tests/test_gpu_compute.cpp` | Compares the GPU with the processor |
 
 ## What to remember

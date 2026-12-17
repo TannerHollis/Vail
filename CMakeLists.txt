@@ -38,6 +38,7 @@ set(VAIL_CORE_SOURCES
     src/protection/pairs.cpp
     src/protection/damage.cpp
     src/io/model_io.cpp
+    src/io/psse.cpp
     src/io/json.cpp
     src/io/study_json.cpp
     src/edit/diagram.cpp
@@ -198,6 +199,8 @@ if(VAIL_BUILD_TESTS)
         tests/test_pairs.cpp
         tests/test_transformers.cpp
         tests/test_open_conductors.cpp
+        tests/test_sparse.cpp
+        tests/test_exchange.cpp
     )
     target_link_libraries(vail_tests PRIVATE vail_core vail_c_api)
     add_test(NAME vail_unit_tests COMMAND vail_tests)

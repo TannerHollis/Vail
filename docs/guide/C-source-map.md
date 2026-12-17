@@ -35,15 +35,15 @@ The following table counts all lines, with comments and blank lines. Icons and o
 
 | Folder | What it is | Files | Lines |
 | --- | --- | ---: | ---: |
-| `include/vail` | Declarations of the core library | 30 | 3,994 |
-| `src` without `src/app`, `src/python`, `src/c_api`, `src/cli` | The core library | 26 | 10,887 |
+| `include/vail` | Declarations of the core library | 30 | 3,978 |
+| `src` without `src/app`, `src/python`, `src/c_api`, `src/cli` | The core library | 28 | 11,645 |
 | `src/app` | The desktop application | 62 | 19,077 |
 | `src/python` | The compiled Python module | 1 | 2,081 |
-| `src/c_api`, `src/cli` | C interface and command-line program | 2 | 796 |
+| `src/c_api`, `src/cli` | C interface and command-line program | 2 | 777 |
 | `python/vail` | The Python package | 13 | 8,292 |
-| `python/pyvail`, `python/tools` | Older package, and a tool | 3 | 1,400 |
-| `tests`, `python/tests`, `python/test_pyvail.py` | Tests | 17 | 8,399 |
-| **All** | | | **54,926** |
+| `python/pyvail`, `python/tools` | Older package, and a tool | 3 | 1,391 |
+| `tests`, `python/tests`, `python/test_pyvail.py` | Tests | 19 | 9,064 |
+| **All** | | | **56,305** |
 
 ## Core library {#core}
 
@@ -114,15 +114,15 @@ The following headers are in `include/vail/shortcircuit`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `short_circuit_solver.hpp` | 256 | Fault descriptions, results, and `ShortCircuitSolver` |
-| `breaker_duty.hpp` | 77 | Breaker duty and arc flash calculations |
+| `short_circuit_solver.hpp` | 257 | Fault descriptions, results, and `ShortCircuitSolver` |
+| `breaker_duty.hpp` | 54 | Breaker duty |
 
 The following files are in `src/shortcircuit`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `short_circuit_solver.cpp` | 1,242 | Fault types, pre-fault voltages, sliding faults, inverters, and branch currents |
-| `breaker_duty.cpp` | 129 | Breaker duty and arc flash |
+| `short_circuit_solver.cpp` | 1,251 | Fault types, pre-fault voltages, sliding faults, inverters, and branch currents |
+| `breaker_duty.cpp` | 72 | Breaker duty |
 
 ### protection: relays
 
@@ -206,7 +206,7 @@ The following headers are in `include/vail/io`.
 | File | Lines | What it holds |
 | --- | ---: | --- |
 | `json.hpp` | 31 | A small JSON reader and writer that keeps every digit |
-| `model_io.hpp` | 95 | Study files, and the ASPEN DXT, PSS/E, and COMTRADE formats |
+| `model_io.hpp` | 108 | Study files, equipment text, PSS/E data, and COMTRADE |
 
 The following files are in `src/io`.
 
@@ -215,7 +215,9 @@ The following files are in `src/io`.
 | `json.cpp` | 238 | The JSON reader and writer |
 | `study_fields.hpp` | 306 | The list of fields of every type, written once for the study file and for Python |
 | `study_json.cpp` | 489 | Reads and writes study files, with checks of numbers and references |
-| `model_io.cpp` | 441 | ASPEN DXT, PSS/E RAW and SEQ, and COMTRADE |
+| `model_io.cpp` | 311 | Equipment text and COMTRADE |
+| `psse.cpp` | 848 | PSS/E raw and sequence data |
+| `records.hpp` | 88 | Lines of text with fields in them |
 
 ## Desktop application {#app}
 
@@ -304,26 +306,26 @@ The window and the package `vail` don't use these files. The C interface is for 
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `vail_c_api.h` | 284 | Plain C functions over the calculations, used by `pyvail` |
+| `vail_c_api.h` | 277 | Plain C functions over the calculations, used by `pyvail` |
 
 The following table is `src/c_api`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `vail_c_api.cpp` | 624 | The C functions |
+| `vail_c_api.cpp` | 610 | The C functions |
 
 The package `pyvail` in `python/pyvail` uses the C interface.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `__init__.py` | 628 | Python classes over the C functions |
-| `olxapi.py` | 174 | Functions with the names of the ASPEN OlxAPI |
+| `__init__.py` | 616 | Python classes over the C functions |
+| `olxapi.py` | 177 | Functions with the names of the ASPEN OlxAPI |
 
 The following table is `src/cli`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `main.cpp` | 172 | A demonstration program for the command line. It takes no arguments |
+| `main.cpp` | 167 | A demonstration program for the command line. It takes no arguments |
 
 ## Tests {#tests}
 
@@ -331,8 +333,8 @@ The following tests are in C++, in the folder `tests`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `test_main.cpp` | 44 | Runs all groups of core tests, and counts failures |
-| `test_harness.hpp` | 42 | `VAIL_CHECK` and the other checks that the core tests use |
+| `test_main.cpp` | 48 | Runs all groups of core tests, and counts failures |
+| `test_harness.hpp` | 44 | `VAIL_CHECK` and the other checks that the core tests use |
 | `test_app.cpp` | 2,803 | The window, with mouse and keyboard events |
 | `test_cases.cpp` | 140 | Cases: file, editing, and solving |
 | `test_coordination.cpp` | 496 | Curves, zones, load blocking, enabling conditions, and damage curves |
@@ -341,7 +343,9 @@ The following tests are in C++, in the folder `tests`.
 | `test_open_conductors.cpp` | 322 | Open conductors, breakers of transformers, inverters at low voltage, and pilot roles |
 | `test_pairs.cpp` | 907 | Pairs, verdicts, searches, coverage, and renaming |
 | `test_powerflow.cpp` | 191 | Power flow |
-| `test_protection.cpp` | 378 | Relay operation, stepped events, breaker duty, arc flash, and foreign file formats |
+| `test_protection.cpp` | 362 | Relay operation, stepped events, breaker duty, and the C interface |
+| `test_sparse.cpp` | 158 | The sparse solver against elimination on full matrices |
+| `test_exchange.cpp` | 466 | PSS/E data, equipment text, COMTRADE, and fault sweeps with inverters |
 | `test_shortcircuit.cpp` | 256 | Faults, checked with the laws of circuits |
 | `test_studies.cpp` | 284 | Studies: conditions, file, results, building, and trip times |
 | `test_study_file.cpp` | 149 | Study files keep every value |
@@ -357,7 +361,7 @@ The second is in `python`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `test_pyvail.py` | 73 | Tests of `pyvail` |
+| `test_pyvail.py` | 124 | Tests of `pyvail` |
 
 ## Other files {#other}
 

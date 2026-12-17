@@ -163,13 +163,18 @@ VAIL_API int32_t vail_get_bus_count(VailSessionHandle session);
 VAIL_API int32_t vail_get_line_count(VailSessionHandle session);
 
 // ============================================================================
-// File I/O API (Git-JSON, ASPEN .DXT, PSS/E .RAW+.SEQ, COMTRADE)
+// File I/O API (study files, equipment text, PSS/E RAW and SEQ)
 // ============================================================================
 
 VAIL_API int32_t vail_save_json(VailSessionHandle session, const char* filepath);
 VAIL_API int32_t vail_load_json(VailSessionHandle session, const char* filepath);
-VAIL_API int32_t vail_export_aspen_dxt(VailSessionHandle session, const char* filepath);
+/// The main equipment in a text layout of Vail's own. It holds less than a study file.
+VAIL_API int32_t vail_export_text(VailSessionHandle session, const char* filepath);
+/// seq_path may be null or empty. If the import fails, it returns 0 and leaves the study as it was.
 VAIL_API int32_t vail_import_psse_raw(VailSessionHandle session, const char* raw_path, const char* seq_path);
+/// What the last import of PSS/E data could not take over, or why it failed, one message in each line. Empty if all went
+/// well. Returns the length that the whole text needs with its closing zero.
+VAIL_API int32_t vail_get_import_messages(VailSessionHandle session, char* out_buf, size_t buf_len);
 
 // ============================================================================
 // Power Flow API
@@ -246,7 +251,7 @@ VAIL_API int32_t vail_run_gpu_batch_fault_sweep(
     double* out_elapsed_ms);
 
 // ============================================================================
-// Stepped-Event Protection, Breaker Duty & Arc-Flash API
+// Stepped-Event Protection API
 // ============================================================================
 
 VAIL_API int32_t vail_run_stepped_event(
@@ -260,18 +265,6 @@ VAIL_API int32_t vail_run_stepped_event(
     double* out_total_clearing_time_sec,
     VailSteppedEventRecord* out_timeline,
     int32_t max_timeline_records);
-
-VAIL_API int32_t vail_evaluate_arc_flash(
-    VailSessionHandle session,
-    int32_t bus_id,
-    double clearing_time_sec,
-    double working_distance_inches,
-    double electrode_gap_mm,
-    double* out_bolted_fault_ka,
-    double* out_arcing_current_ka,
-    double* out_incident_energy_cal_cm2,
-    double* out_afb_inches,
-    int32_t* out_ppe_category);
 
 /// Export full simulation state & interactive results as a JSON document string
 VAIL_API int32_t vail_export_Interactive_state_json(

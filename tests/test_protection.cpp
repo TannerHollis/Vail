@@ -191,7 +191,7 @@ void run_import_tests() {
     l.r1_pu = 0.01; l.x1_pu = 0.10; l.r0_pu = 0.07; l.x0_pu = 0.42; l.b0_pu = 0.01;
     net.add_line(l);
     const std::string raw = io::PsseRawSeqIO::to_raw_string(net);
-    const auto back = io::PsseRawSeqIO::from_raw_and_seq_strings(raw, io::PsseRawSeqIO::to_seq_string(net));
+    const auto back = io::PsseRawSeqIO::from_raw_and_seq_strings(raw, io::PsseRawSeqIO::to_seq_string(net)).network;
     VAIL_CHECK(back.base_mva() == 200.0 && back.frequency_hz() == 50.0);
     VAIL_CHECK_NEAR(back.lines()[0].r0_pu, 0.07, 1e-9);
     VAIL_CHECK_NEAR(back.lines()[0].x0_pu, 0.42, 1e-9);
@@ -199,10 +199,13 @@ void run_import_tests() {
     // A broken file leaves the study alone, and does not end the program.
     const auto path = (std::filesystem::temp_directory_path() / "vail_broken.raw").string();
     std::string broken = raw;
-    broken.replace(broken.find("138.0"), 5, "abcde");
+    broken.replace(broken.find("138"), 3, "abc");
     std::ofstream(path) << broken;
     auto* session = vail_create_session(100.0, 60.0);
     VAIL_CHECK(session && vail_import_psse_raw(session, path.c_str(), nullptr) == 0);
+    char message[200] = {};
+    VAIL_CHECK(vail_get_import_messages(session, message, sizeof message) > 1);
+    VAIL_CHECK(std::string(message).find("\"abc\" is not a number") != std::string::npos);
     vail_destroy_session(session);
     std::filesystem::remove(path);
 }
@@ -296,7 +299,7 @@ void run_protection_and_io_tests() {
     VAIL_CHECK(step_l2.fault_isolated);
     VAIL_CHECK(step_l2.total_clearing_time_sec < 0.10);
 
-    // 5. IEEE C37.010 Breaker Duty & IEEE 1584-2018 Arc-Flash Analysis
+    // 5. IEEE C37.010 Breaker Duty
     std::vector<shortcircuit::BreakerRatingSpec> brks = {
         {1, "BRK_SUBB_138", 3, 138.0, 40.0, 2.0},
         {2, "BRK_SUBB_230", 4, 230.0, 50.0, 2.0}
@@ -306,33 +309,12 @@ void run_protection_and_io_tests() {
     VAIL_CHECK(duty_res[0].interrupting_duty_ka > 0.0);
     VAIL_CHECK(duty_res[0].momentary_asym_ka > duty_res[0].max_sym_ka);
 
-    const auto af_res = shortcircuit::BreakerDutyAnalyzer::evaluate_arc_flash_ieee1584(
-        net, 3, step_l2.total_clearing_time_sec, 36.0, 152.0, sc_opts);
-    VAIL_CHECK(af_res.incident_energy_cal_cm2 > 0.0);
-    VAIL_CHECK(af_res.arc_flash_boundary_inches > 0.0);
-
-    // 6. Model I/O Round-Trip Tests (JSON, ASPEN .DXT, PSS/E .RAW+.SEQ, and COMTRADE)
+    // 6. Study files. test_exchange.cpp has the other formats
     const std::string json_str = io::JsonModelIO::to_json_string(net, relays);
     const auto bundle_json = io::JsonModelIO::from_json_string(json_str);
     VAIL_CHECK(bundle_json.network.buses().size() == net.buses().size());
     VAIL_CHECK(bundle_json.network.lines().size() == net.lines().size());
     VAIL_CHECK(bundle_json.network.mutuals().size() == net.mutuals().size());
-
-    const std::string dxt_str = io::AspenDxtIO::to_dxt_string(net, relays);
-    const auto bundle_dxt = io::AspenDxtIO::from_dxt_string(dxt_str);
-    VAIL_CHECK(bundle_dxt.network.buses().size() == net.buses().size());
-    VAIL_CHECK(bundle_dxt.relay_groups.size() == relays.size());
-
-    const std::string raw_str = io::PsseRawSeqIO::to_raw_string(net);
-    const std::string seq_str = io::PsseRawSeqIO::to_seq_string(net);
-    const auto net_psse = io::PsseRawSeqIO::from_raw_and_seq_strings(raw_str, seq_str);
-    VAIL_CHECK(net_psse.buses().size() == net.buses().size());
-
-    const auto f_res = shortcircuit::ShortCircuitSolver::simulate_fault(
-        net, shortcircuit::FaultSpec::bus_fault(3, shortcircuit::FaultType::LG_A), sc_opts);
-    const auto [cfg_str, dat_str] = io::ComtradeWriter::generate_comtrade_strings(net, f_res, 1);
-    VAIL_CHECK(cfg_str.find("VAIL_SUBSTATION") != std::string::npos);
-    VAIL_CHECK(dat_str.size() > 1000);
 
     // 7. Phase 3 C ABI Shared Library (vail_c_api) Verification
     VailSessionHandle c_sess = vail_create_benchmark_6bus_session();
@@ -350,6 +332,8 @@ void run_protection_and_io_tests() {
     VAIL_CHECK(vail_simulate_bus_fault(c_sess, 3, 2, 0.0, 0.0, 0,
                                        &c_ia, &c_ib, &c_ic, &c_i3i0,
                                        &c_z1r, &c_z1x, &c_z0r, &c_z0x, &c_xr) == 1);
+    const auto f_res = shortcircuit::ShortCircuitSolver::simulate_fault(
+        net, shortcircuit::FaultSpec::bus_fault(3, shortcircuit::FaultType::LG_A), sc_opts);
     VAIL_CHECK_NEAR(c_ia, std::abs(f_res.i_fault_abc_amps.a), 1e-2);
 
     int32_t se_isolated = 0;

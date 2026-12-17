@@ -1008,8 +1008,9 @@ The batch function works differently. It solves for all columns of the three Z-b
 [sparse solver](07-sparse-solver.md) chapter describes the GPU part. Line ends with an open breaker, outages, and coupled lines go
 through `simulate_fault()`.
 
-> **Limitation:** The batch formulas contain no inverters, even if `include_ibr_contributions` is on. The application and the Python module
-> don't use `run_fault_sweep()`, so their results aren't affected. Keep it in mind if you call the C++ core directly.
+The batch formulas can't contain inverters, because the current of an inverter depends on its voltage during the fault. If an inverter is
+in service and `include_ibr_contributions` is on, every fault goes through `simulate_fault()`, on all processor cores. The result is the
+same as for a single fault, and the GPU has nothing to do.
 
 ## Faults at the same time, and one after another {#several-faults}
 
@@ -1083,9 +1084,6 @@ r.interrupting_asym_factor = std::max(1.0, s_act / s_std);
 > **Limitation:** Breaker duty isn't in the application or the Python module. It's a function of the C++ core, and the demonstration program
 > `vail_cli` prints it for three breakers of the sample network. It treats the whole fault current of the bus as the duty of one breaker, and
 > it doesn't model the decay of the current of nearby generators.
-
-> **Caution:** The same source file has a function for arc flash, with the name of IEEE 1584 in it. It uses a simple formula of its own and
-> doesn't follow that standard. Don't use its result for safety decisions.
 
 ### Worked example: a 40 kA breaker at bus 3 {#example-duty}
 

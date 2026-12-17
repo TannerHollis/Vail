@@ -309,11 +309,14 @@ def _get_lib() -> ctypes.CDLL:
     lib.vail_load_json.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
     lib.vail_load_json.restype = ctypes.c_int32
 
-    lib.vail_export_aspen_dxt.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
-    lib.vail_export_aspen_dxt.restype = ctypes.c_int32
+    lib.vail_export_text.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    lib.vail_export_text.restype = ctypes.c_int32
 
     lib.vail_import_psse_raw.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
     lib.vail_import_psse_raw.restype = ctypes.c_int32
+
+    lib.vail_get_import_messages.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+    lib.vail_get_import_messages.restype = ctypes.c_int32
 
     lib.vail_solve_power_flow.argtypes = [
         ctypes.c_void_p, ctypes.c_int32, ctypes.c_int32, ctypes.c_double,
@@ -369,14 +372,6 @@ def _get_lib() -> ctypes.CDLL:
         ctypes.POINTER(ctypes.c_double), ctypes.POINTER(_VailSteppedEventRecordC), ctypes.c_int32
     ]
     lib.vail_run_stepped_event.restype = ctypes.c_int32
-
-    lib.vail_evaluate_arc_flash.argtypes = [
-        ctypes.c_void_p, ctypes.c_int32, ctypes.c_double, ctypes.c_double, ctypes.c_double,
-        ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double),
-        ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double),
-        ctypes.POINTER(ctypes.c_int32),
-    ]
-    lib.vail_evaluate_arc_flash.restype = ctypes.c_int32
 
     _LIB = lib
     return lib
@@ -597,32 +592,25 @@ class VailSession:
         ]
         return bool(isolated.value), int(steps.value), float(t_clear.value), timeline
 
-    def evaluate_arc_flash(self, bus_id: int, clearing_time_sec: float = 0.066,
-                           working_distance_inches: float = 36.0,
-                           electrode_gap_mm: float = 152.0) -> Dict[str, float]:
-        ibf, iarc, ie, afb = ctypes.c_double(), ctypes.c_double(), ctypes.c_double(), ctypes.c_double()
-        ppe = ctypes.c_int32()
-        self._lib.vail_evaluate_arc_flash(
-            self._handle, bus_id, clearing_time_sec, working_distance_inches, electrode_gap_mm,
-            ctypes.byref(ibf), ctypes.byref(iarc), ctypes.byref(ie), ctypes.byref(afb), ctypes.byref(ppe)
-        )
-        return {
-            "bolted_fault_ka": ibf.value,
-            "arcing_current_ka": iarc.value,
-            "incident_energy_cal_cm2": ie.value,
-            "arc_flash_boundary_inches": afb.value,
-            "ppe_category": int(ppe.value),
-        }
-
     def save_json(self, filepath: str) -> bool:
         return bool(self._lib.vail_save_json(self._handle, filepath.encode("utf-8")))
 
     def load_json(self, filepath: str) -> bool:
         return bool(self._lib.vail_load_json(self._handle, filepath.encode("utf-8")))
 
-    def export_aspen_dxt(self, filepath: str) -> bool:
-        return bool(self._lib.vail_export_aspen_dxt(self._handle, filepath.encode("utf-8")))
+    def export_text(self, filepath: str) -> bool:
+        """Write the main equipment in a text layout of Vail's own. It holds less than a study file."""
+        return bool(self._lib.vail_export_text(self._handle, filepath.encode("utf-8")))
 
     def import_psse_raw(self, raw_path: str, seq_path: str = "") -> bool:
+        """Replace the study with PSS/E data. import_messages then says what was left out, or why it failed."""
         return bool(self._lib.vail_import_psse_raw(
             self._handle, raw_path.encode("utf-8"), seq_path.encode("utf-8")))
+
+    @property
+    def import_messages(self) -> List[str]:
+        """What the last import could not take over, or the reason why it failed."""
+        size = self._lib.vail_get_import_messages(self._handle, None, 0)
+        text = ctypes.create_string_buffer(max(size, 1))
+        self._lib.vail_get_import_messages(self._handle, text, len(text))
+        return text.value.decode("utf-8", errors="replace").splitlines()

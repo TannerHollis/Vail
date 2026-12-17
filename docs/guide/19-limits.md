@@ -61,7 +61,8 @@ The following table lists studies and functions that you might expect from simil
 | Transient stability and power swings | Out-of-step blocking can't be checked |
 | Electromagnetic transients | No switching surges, and no exact waveforms |
 | Harmonics | No filter or resonance studies |
-| Arc flash to a standard | The core has an old function with that name. It doesn't follow IEEE 1584, and neither the application nor Python offers it. |
+| Arc flash | No incident energy and no boundaries. Use a program that follows IEEE 1584, with fault currents and clearing times from Vail. |
+| Files of ASPEN OneLiner | Enter the data, or bring it over as PSS/E data. See [Study files](14-study-files.md). |
 | Breaker duty in the application | The function exists in the C++ core. From Python, use the formulas in [Short circuit](09-short-circuit.md). |
 | A broken conductor that touches the ground | The opening and the ground fault can only be solved one at a time |
 | Optimal power flow, unit commitment, state estimation | No economic studies |
@@ -81,6 +82,7 @@ The numbers in this guide come from three kinds of checks:
 The following things haven't been checked:
 
 - Vail hasn't been compared with a commercial short circuit program on a large real network.
+- The import of PSS/E data hasn't been compared with files from PSS/E itself, and the layout of the sequence data is confirmed only in part.
 - Relay behavior hasn't been compared with event records of real relays.
 - The standards in [Sources](F-sources.md) haven't been used to certify anything. Vail uses formulas from them.
 

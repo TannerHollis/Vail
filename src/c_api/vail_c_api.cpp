@@ -16,7 +16,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <iomanip>
 #include <sstream>
 #include <string>
@@ -29,6 +31,7 @@ struct VailSession_t {
     vail::compute::GpuComputeBackend gpu_backend;
     vail::powerflow::PowerFlowResult last_pf;
     vail::shortcircuit::FaultResult last_fault;
+    std::string import_messages;
 
     VailSession_t(double base_mva, double freq_hz)
         : net(base_mva, freq_hz) {}
@@ -261,28 +264,29 @@ VAIL_API int32_t vail_load_json(VailSessionHandle session, const char* filepath)
     }
 }
 
-VAIL_API int32_t vail_export_aspen_dxt(VailSessionHandle session, const char* filepath) {
+VAIL_API int32_t vail_export_text(VailSessionHandle session, const char* filepath) {
     if (!session || !filepath) return 0;
     std::ofstream ofs(filepath, std::ios::binary);
     if (!ofs) return 0;
-    ofs << vail::io::AspenDxtIO::to_dxt_string(session->net, session->relays);
+    ofs << vail::io::EquipmentTextIO::to_text(session->net, session->relays);
     return 1;
 }
 
 VAIL_API int32_t vail_import_psse_raw(VailSessionHandle session, const char* raw_path, const char* seq_path) {
     if (!session || !raw_path) return 0;
-    std::ifstream ifs_raw(raw_path);
-    if (!ifs_raw) return 0;
-    std::ostringstream ss_raw, ss_seq;
-    ss_raw << ifs_raw.rdbuf();
-    if (seq_path && seq_path[0] != '\0') {
-        std::ifstream ifs_seq(seq_path);
-        if (ifs_seq) ss_seq << ifs_seq.rdbuf();
-    }
+    session->import_messages.clear();
     try {
-        session->net = vail::io::PsseRawSeqIO::from_raw_and_seq_strings(ss_raw.str(), ss_seq.str());
-    } catch (const std::exception&) {
-        return 0; // text where a number belongs, or a branch to a bus that is not there. The study stays as it was
+        const auto read = [](const std::string& path) {
+            std::ifstream in(std::filesystem::path(std::u8string(path.begin(), path.end())), std::ios::binary);
+            if (!in) throw std::runtime_error("The file " + path + " can't be opened.");
+            return std::string(std::istreambuf_iterator<char>(in), {});
+        };
+        auto bundle = vail::io::PsseRawSeqIO::from_raw_and_seq_strings(read(raw_path), seq_path && *seq_path ? read(seq_path) : "");
+        for (const auto& warning : bundle.warnings) session->import_messages += warning + "\n";
+        session->net = std::move(bundle.network);
+    } catch (const std::exception& e) {
+        session->import_messages = std::string(e.what()) + "\n";
+        return 0; // the study stays as it was
     }
     // Relays, cases, and results belong to the study before
     session->relays.clear();
@@ -290,6 +294,12 @@ VAIL_API int32_t vail_import_psse_raw(VailSessionHandle session, const char* raw
     session->last_pf = {};
     session->last_fault = {};
     return 1;
+}
+
+VAIL_API int32_t vail_get_import_messages(VailSessionHandle session, char* out_buf, size_t buf_len) {
+    if (!session) return 0;
+    if (out_buf && buf_len > 0) copy_str(out_buf, buf_len, session->import_messages);
+    return static_cast<int32_t>(session->import_messages.size() + 1);
 }
 
 VAIL_API int32_t vail_solve_power_flow(
@@ -585,30 +595,6 @@ VAIL_API int32_t vail_run_stepped_event(
         return count;
     }
     return static_cast<int32_t>(rep.timeline.size());
-}
-
-VAIL_API int32_t vail_evaluate_arc_flash(
-    VailSessionHandle session,
-    int32_t bus_id,
-    double clearing_time_sec,
-    double working_distance_inches,
-    double electrode_gap_mm,
-    double* out_bolted_fault_ka,
-    double* out_arcing_current_ka,
-    double* out_incident_energy_cal_cm2,
-    double* out_afb_inches,
-    int32_t* out_ppe_category) {
-    if (!session) return 0;
-    vail::shortcircuit::ShortCircuitOptions opts{};
-    opts.pre_fault = vail::shortcircuit::PreFaultCondition::PowerFlow;
-    const auto af = vail::shortcircuit::BreakerDutyAnalyzer::evaluate_arc_flash_ieee1584(
-        session->net, bus_id, clearing_time_sec, working_distance_inches, electrode_gap_mm, opts);
-    if (out_bolted_fault_ka) *out_bolted_fault_ka = af.bolted_fault_ka;
-    if (out_arcing_current_ka) *out_arcing_current_ka = af.estimated_arcing_current_ka;
-    if (out_incident_energy_cal_cm2) *out_incident_energy_cal_cm2 = af.incident_energy_cal_cm2;
-    if (out_afb_inches) *out_afb_inches = af.arc_flash_boundary_inches;
-    if (out_ppe_category) *out_ppe_category = af.ppe_category;
-    return 1;
 }
 
 VAIL_API int32_t vail_export_Interactive_state_json(

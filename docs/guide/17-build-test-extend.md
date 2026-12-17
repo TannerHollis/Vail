@@ -114,7 +114,7 @@ There are three suites, and the following table shows what each one covers.
 | Name in CTest | Program | What it tests |
 |---|---|---|
 | `vail_unit_tests` | `vail_tests.exe` | Solvers, protection, studies, files, editing, and the C interface |
-| `vail_python_tests` | `python/tests/test_vail.py` | The `vail` package, with 81 tests |
+| `vail_python_tests` | `python/tests/test_vail.py` | The `vail` package, with 87 tests |
 | `vail_app_tests` | `vail_app_tests.exe` | The window, driven with a simulated mouse and keyboard |
 
 The window tests run without showing anything on the screen. They need the Qt files on the search path and a few environment
@@ -174,7 +174,7 @@ VAIL_CHECK_NEAR(f3lg.z0_thevenin_pu.imag(), 0.45, 1e-6);
 ## The command-line program
 
 The program `vail_cli` takes no arguments. It is a demonstration that runs one calculation of each kind on the 6-bus sample: a power
-flow, four faults, two relay sequences, breaker duty, arc flash, and 100,000 batch faults on both processors. Use it as a quick check
+flow, four faults, two relay sequences, breaker duty, and 100,000 batch faults on both processors. Use it as a quick check
 after a build:
 
 ```powershell
@@ -208,11 +208,11 @@ VAIL_API int32_t vail_load_json(VailSessionHandle session, const char* filepath)
 ```
 
 The interface covers building a network from buses, lines, transformers, generators, and loads, files, power flow, bus and line faults,
-batches, stepped events, and arc flash. Functions return 1 for success and 0 for failure.
+batches, and stepped events. Functions return 1 for success and 0 for failure. After an import of PSS/E data,
+`vail_get_import_messages()` tells what was left out, or why it failed.
 
-> **Limitation:** A failure has no message, and there are no functions for relays, cases, inverters, three-winding transformers, or
-> grounding banks. Those reach a session only in a study file that it loads. The arc-flash function carries the name of IEEE 1584, but
-> doesn't follow that standard. Don't use it for labels or protective clothing.
+> **Limitation:** Other failures have no message, and there are no functions for relays, cases, inverters, three-winding transformers, or
+> grounding banks. Those reach a session only in a study file that it loads.
 
 ### The wrapper pyvail
 

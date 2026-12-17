@@ -245,7 +245,8 @@ public:
         const ShortCircuitOptions& options = ShortCircuitOptions{});
 
     /// Execute a high-speed GPU / Multi-Core CPU batch sweep over arbitrary fault specs
-    /// (bus faults, sliding line sweeps, fault impedance sweeps, and N-1 outages).
+    /// (bus faults, sliding line sweeps, fault impedance sweeps, and N-1 outages). With inverters in service, each fault runs
+    /// through simulate_fault instead, on all processor cores.
     [[nodiscard]] static std::vector<FaultSweepSummaryItem> run_fault_sweep(
         const NetworkModel& net,
         const std::vector<FaultSpec>& sweep_specs,

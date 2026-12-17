@@ -315,7 +315,6 @@ loads, and run basic studies. It cannot change or delete equipment, read it back
 transformers, relays or the diagram. Each new function has to be written out by hand in three places.
 
 The new module replaces it. `pyvail.olxapi`, which imitates a few ASPEN calls, can be rebuilt on top if it is wanted.
-The wrapper's arc-flash function is labelled IEEE 1584-2018 but does not follow that standard, so it is not carried over.
 
 ## Order of work
 

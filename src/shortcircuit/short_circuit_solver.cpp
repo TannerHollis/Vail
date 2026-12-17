@@ -1,4 +1,5 @@
 #include <vail/compute/sparse_solver.hpp>
+#include <vail/core/parallel.hpp>
 #include <vail/shortcircuit/short_circuit_solver.hpp>
 
 #include <algorithm>
@@ -1055,6 +1056,31 @@ std::vector<FaultSweepSummaryItem> ShortCircuitSolver::run_fault_sweep(
     std::vector<FaultSweepSummaryItem> results(num_specs);
     if (num_specs == 0 || net.buses().empty()) return results;
 
+    const auto solve_alone = [&](std::size_t k) {
+        const auto full = simulate_fault(net, sweep_specs[k], options);
+        auto& r = results[k];
+        r.spec = sweep_specs[k];
+        r.fault_bus_id = full.effective_fault_bus_id;
+        r.base_kv = full.fault_base_kv;
+        r.z0_th_pu = full.z0_thevenin_pu;
+        r.z1_th_pu = full.z1_thevenin_pu;
+        r.z2_th_pu = full.z2_thevenin_pu;
+        r.i_fault_012_pu = full.i_fault_012_pu;
+        r.i_fault_abc_pu = full.i_fault_abc_pu;
+        r.i_fault_abc_amps = full.i_fault_abc_amps;
+        r.v_fault_abc_pu = full.v_fault_abc_pu;
+        r.max_fault_amps = full.max_phase_fault_amps;
+    };
+
+    // The current of an inverter depends on its voltage during the fault, so no impedance stands for it, and each fault needs the
+    // iterations of the full solver.
+    const bool inverters = options.include_ibr_contributions &&
+        std::any_of(net.ibrs().begin(), net.ibrs().end(), [](const auto& ibr) { return ibr.in_service; });
+    if (inverters) {
+        in_parallel(num_specs, solve_alone);
+        return results;
+    }
+
     const std::size_t n = net.buses().size();
     const Real s_base = net.base_mva();
 
@@ -1081,6 +1107,7 @@ std::vector<FaultSweepSummaryItem> ShortCircuitSolver::run_fault_sweep(
     gpu_tasks.reserve(num_specs);
     gpu_spec_map.reserve(num_specs);
 
+    std::vector<std::size_t> one_by_one; // which the impedances of the whole network do not cover
     for (std::size_t k = 0; k < num_specs; ++k) {
         const auto& sp = sweep_specs[k];
         results[k].spec = sp;
@@ -1089,18 +1116,8 @@ std::vector<FaultSweepSummaryItem> ShortCircuitSolver::run_fault_sweep(
             sp.location_kind == FaultLocationKind::LineEndFrom ||
             sp.location_kind == FaultLocationKind::LineEndTo ||
             sp.location_kind == FaultLocationKind::SeriesLine) {
-            // Solve topology-modified cases directly
-            const auto full_res = simulate_fault(net, sp, options);
-            results[k].fault_bus_id = full_res.effective_fault_bus_id;
-            results[k].base_kv = full_res.fault_base_kv;
-            results[k].z0_th_pu = full_res.z0_thevenin_pu;
-            results[k].z1_th_pu = full_res.z1_thevenin_pu;
-            results[k].z2_th_pu = full_res.z2_thevenin_pu;
-            results[k].i_fault_012_pu = full_res.i_fault_012_pu;
-            results[k].i_fault_abc_pu = full_res.i_fault_abc_pu;
-            results[k].i_fault_abc_amps = full_res.i_fault_abc_amps;
-            results[k].v_fault_abc_pu = full_res.v_fault_abc_pu;
-            results[k].max_fault_amps = full_res.max_phase_fault_amps;
+            // These change the network
+            one_by_one.push_back(k);
             continue;
         }
 
@@ -1142,17 +1159,7 @@ std::vector<FaultSweepSummaryItem> ShortCircuitSolver::run_fault_sweep(
                 if (l.id == sp.target_line_id) { line_ptr = &l; break; }
             }
             if (!line_ptr || has_mut) {
-                const auto full_res = simulate_fault(net, sp, options);
-                results[k].fault_bus_id = full_res.effective_fault_bus_id;
-                results[k].base_kv = full_res.fault_base_kv;
-                results[k].z0_th_pu = full_res.z0_thevenin_pu;
-                results[k].z1_th_pu = full_res.z1_thevenin_pu;
-                results[k].z2_th_pu = full_res.z2_thevenin_pu;
-                results[k].i_fault_012_pu = full_res.i_fault_012_pu;
-                results[k].i_fault_abc_pu = full_res.i_fault_abc_pu;
-                results[k].i_fault_abc_amps = full_res.i_fault_abc_amps;
-                results[k].v_fault_abc_pu = full_res.v_fault_abc_pu;
-                results[k].max_fault_amps = full_res.max_phase_fault_amps;
+                if (line_ptr) one_by_one.push_back(k);
                 continue;
             }
 
@@ -1201,6 +1208,8 @@ std::vector<FaultSweepSummaryItem> ShortCircuitSolver::run_fault_sweep(
             gpu_spec_map.push_back(k);
         }
     }
+
+    in_parallel(one_by_one.size(), [&](std::size_t i) { solve_alone(one_by_one[i]); });
 
     if (!gpu_tasks.empty()) {
         std::unique_ptr<compute::GpuComputeBackend> local_backend;

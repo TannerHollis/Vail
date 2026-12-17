@@ -4,12 +4,49 @@ Automated test suite for the Python `pyvail` SDK and `pyvail.olxapi` ASPEN compa
 
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import pyvail
 from pyvail import FaultType, VailSession, olxapi
+
+
+RAW = """0, 100.0, 33, 0, 1, 60.0 / two buses
+
+
+1,'ONE',138.0,3,1,1,1,1.0,0.0
+2,'TWO',138.0,1,1,1,1,1.0,0.0
+0 / END OF BUS DATA, BEGIN LOAD DATA
+2,'1',1,1,1,20.0,5.0
+0 / END OF LOAD DATA, BEGIN FIXED SHUNT DATA
+0 / END OF FIXED SHUNT DATA, BEGIN GENERATOR DATA
+1,'1',20.0,5.0,99.0,-99.0,1.0,0,100.0,0.0,0.1
+0 / END OF GENERATOR DATA, BEGIN BRANCH DATA
+1,2,'1',0.01,0.1,0.02
+0 / END OF BRANCH DATA
+Q
+"""
+
+SEQ = """0, 33
+1,'1',0.0,0.1
+0 / END OF POSITIVE SEQ. MACHINE IMPEDANCE DATA, BEGIN NEGATIVE SEQ. MACHINE IMPEDANCE DATA
+1,'1',0.0,0.1
+0 / END OF NEGATIVE SEQ. MACHINE IMPEDANCE DATA, BEGIN ZERO SEQ. MACHINE IMPEDANCE DATA
+1,'1',0.0,0.01
+0 / END OF ZERO SEQ. MACHINE IMPEDANCE DATA, BEGIN NEGATIVE SEQ. SHUNT DATA
+0 / END OF NEGATIVE SEQ. SHUNT DATA, BEGIN ZERO SEQ. SHUNT DATA
+0 / END OF ZERO SEQ. SHUNT DATA, BEGIN ZERO SEQ. NON-TRANSFORMER BRANCH DATA
+1,2,'1',0.03,0.21,0.015
+0 / END OF ZERO SEQ. NON-TRANSFORMER BRANCH DATA
+Q
+"""
+
+
+def sess_fault(bus: int) -> float:
+    assert olxapi.DoFault(bus, olxapi.FLT_1LG_A) == olxapi.OLXAPI_OK
+    return olxapi.GetSCCurrent(bus)["ia_amps"]
 
 
 def main() -> None:
@@ -45,25 +82,39 @@ def main() -> None:
     assert iso1 and steps1 >= 2 and tc1 > 0.30
     assert iso2 and tc2 < 0.10
 
-    # IEEE 1584-2018 Arc-Flash evaluation via Python SDK
-    af = sess.evaluate_arc_flash(3, clearing_time_sec=tc2)
-    print(f"[5] IEEE 1584-2018 Arc-Flash at Bus 3: IE = {af['incident_energy_cal_cm2']:.2f} cal/cm^2 | AFB = {af['arc_flash_boundary_inches']:.1f} in | PPE Cat = {af['ppe_category']}")
-    assert af["incident_energy_cal_cm2"] > 0.0
-
     # GPU Batch Fault Sweep via Python SDK
     vals, ms = sess.run_gpu_batch_fault_sweep(50000, prefer_gpu=True)
-    print(f"[6] GPU Batch Sweep (50,000 faults): completed in {ms:.2f} ms (sample |I| = {vals[0]:.3f} pu)")
+    print(f"[5] GPU Batch Sweep (50,000 faults): completed in {ms:.2f} ms (sample |I| = {vals[0]:.3f} pu)")
     assert len(vals) == 50000 and vals[0] > 1.0
 
     # ASPEN OlxAPI compatibility layer verification
     assert olxapi.InitOlxAPI() == olxapi.OLXAPI_OK
-    print(f"[7] OlxAPI VersionInfo: {olxapi.VersionInfo()}")
+    print(f"[6] OlxAPI VersionInfo: {olxapi.VersionInfo()}")
     assert olxapi.DoFault(3, olxapi.FLT_1LG_A) == olxapi.OLXAPI_OK
     psc_v = olxapi.GetPSCVoltage(3)
     sc_i = olxapi.GetSCCurrent(3)
     iso_olx, _, tc_olx, events_olx = olxapi.DoSteppedEvent(2, 85.0, olxapi.FLT_1LG_A)
     print(f"    OlxAPI Bus 3 Pre-Fault V = {psc_v['v_mag_pu']:.4f} pu | Post-Fault Branch Ia = {sc_i['ia_amps']:.1f} A | POTT Clear = {tc_olx:.3f} s ({len(events_olx)} events)")
     assert iso_olx and tc_olx < 0.10
+
+    # PSS/E data, with the sequence data beside it, in a folder whose name is not plain ASCII
+    with tempfile.TemporaryDirectory() as folder:
+        raw = Path(folder) / "Übung" / "two.raw"
+        raw.parent.mkdir()
+        raw.write_text(RAW, encoding="utf-8")
+        assert olxapi.LoadDataFile(str(raw)) == olxapi.OLXAPI_OK
+        guess = sess_fault(2)
+        raw.with_suffix(".seq").write_text(SEQ, encoding="utf-8")
+        assert olxapi.LoadDataFile(str(raw)) == olxapi.OLXAPI_OK
+        assert sess_fault(2) > 1.05 * guess  # the sequence data has less zero-sequence impedance than the default
+        assert olxapi.SaveDataFile(str(raw.with_suffix(".dxt"))) == olxapi.OLXAPI_FAILURE
+
+        study = VailSession()
+        assert study.import_psse_raw(str(raw)) and any("Without sequence data" in m for m in study.import_messages)
+        assert study.import_psse_raw(str(raw), str(raw.with_suffix(".seq"))) and study.import_messages == []
+        assert not study.import_psse_raw(str(raw.with_name("missing.raw"))) and "can't be opened" in study.import_messages[0]
+        assert study.export_text(str(Path(folder) / "two.txt"))
+    print("[7] PSS/E import with and without sequence data")
     olxapi.CloseOlxAPI()
 
     print("ALL PYVAIL & OLXAPI PYTHON AUTOMATION TESTS PASSED SUCCESSFULLY!")

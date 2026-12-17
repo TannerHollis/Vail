@@ -575,100 +575,150 @@ script.
 
 ## Exchange formats
 
-The core library has code for four formats of other programs. They are much smaller than the native format.
+The core library can exchange data with other programs. These formats hold much less than the native one.
 
-> **Limitation:** The window has no command to import or export these formats. From outside C++, you can reach only the export to DXT
-> text and the import of PSS/E raw data, through the C interface and the Python package `pyvail`. The tests read these formats back
-> only with Vail itself, not with the programs that they are named after. Treat each as a starting point for a conversion, not as a
-> finished one.
+> **Limitation:** The window and the `vail` package have no command to import or export these formats. Use the C++ functions in
+> `model_io.hpp`. The C interface and the Python package `pyvail` offer the PSS/E import and the equipment text. The tests read these
+> files with Vail itself and with examples written by hand, not with the programs that the formats come from.
 
 The following table compares what each one carries.
 
 | Format | Direction | Keeps | Loses |
 |---|---|---|---|
-| DXT text | Both | Buses, lines, mutuals, two-winding transformers, machines, and the name and place of relays | Loads, shunts, inverters, three-winding transformers, grounding banks, taps, ratings, relay settings, cases, and the diagram |
-| PSS/E raw data | Both | Buses, loads, generators, and lines | Transformers, shunts, inverters, mutuals, relays, and all sequence data |
-| PSS/E sequence data | Export | Sequence impedances of generators, and zero-sequence data of lines | Everything else |
-| COMTRADE | Export | Voltages and currents at one end of one branch during a fault, as samples | It is a recording, not a model |
+| PSS/E raw data | Both | Buses, loads, shunts, generators, lines, and transformers, with ratings, taps, and status | Inverters, grounding banks, relays, and cases |
+| PSS/E sequence data | Both | Sequence impedances of generators, lines, and two-winding transformers, and mutual couplings | Buried deltas, and the windings of three-winding transformers |
+| Equipment text | Both | Buses, lines, mutuals, two-winding transformers, machines, and the name and place of relays | Everything else, such as loads, taps, and relay settings |
+| COMTRADE | Export | Voltages and currents at one end of a line or transformer during a fault, as samples | It is a recording, not a model |
 
-### DXT text
+> **Note:** Vail can't read or write the files of ASPEN OneLiner.
 
-The DXT text has sections with headings in the style of the ASPEN OneLiner text format. The columns are Vail's own. This is part of
-the export of the sample:
+### PSS/E raw and sequence data
+
+The raw data file (`.raw`) has what a power flow needs. The sequence data file (`.seq`) adds what ground faults need. Vail reads the
+versions 29 to 35 and writes version 33. The following script imports both through the C interface and prints what Vail couldn't take
+over:
+
+```python
+from pyvail import VailSession
+
+study = VailSession()
+if study.import_psse_raw("area.raw", "area.seq"):
+    study.save_json("area.json")
+print("\n".join(study.import_messages))
+```
+
+If a file has text where a number belongs, or names a bus that doesn't exist, the import fails and the message names the line. The
+study then stays as it was. If it works, read the messages before you use the study. Each one names something that changed on the way,
+and how often.
+
+#### Units
+
+PSS/E lets each transformer choose the units of its record. Vail converts them all to per unit on the base power of the system. A
+machine impedance, or the impedance of a transformer on its own base, changes with the ratio of the powers:
+
+$$ Z = Z_\text{own} \, \frac{S_\text{base}}{S_\text{own}} \tag{6} $$
+
+For a machine of 50 MVA with a reactance of 0.2 per unit, on a system base of 100 MVA, that gives $0.2 \times 100 / 50 = 0.4$ per unit.
+
+The following table lists the choices for a transformer.
+
+| Code in the file | Value | Meaning |
+|---|---|---|
+| `CW`, for ratios | 1, 2, 3 | Per unit of the bus voltage, kilovolts, or per unit of the winding's nominal voltage |
+| `CZ`, for impedances | 1, 2, 3 | Per unit on the system base, per unit on the winding base, or load loss in watts with the size of the impedance |
+| `CM`, for magnetizing | 1, 2 | Per unit on the system base, or no-load loss in watts with the exciting current |
+
+#### What changes in an import
+
+The following table lists the differences between the two models that matter most.
+
+| In PSS/E | In Vail after the import |
+|---|---|
+| A switched shunt | A fixed shunt with its present Mvar |
+| A generator that holds the voltage of another bus | It holds that of its own bus |
+| A transformer that controls a flow of MW or Mvar | Its angle and tap stay where they are |
+| Constant power, current, and impedance in one load | Up to three loads, one for each part |
+| A shunt at the end of a line | A shunt at the bus, which stays when the line goes out |
+| Direct current lines, FACTS devices, induction machines, and switches between buses | Left out |
+
+#### Zero sequence
+
+Raw data has no zero-sequence impedances. Without a sequence file, Vail uses a rule of thumb for lines: three times the
+positive-sequence impedance. [Symmetrical components](05-symmetrical-components.md) explains where the factor comes from. All windings
+of two-winding transformers count as grounded wye, which is wrong for most of them.
+
+> **Caution:** Don't use ground faults from a study without sequence data. One message of the import says so, too.
+
+With a sequence file, Vail takes the zero-sequence impedances and the winding connections from it. A delta winding turns the voltage by
+30 degrees. If the raw file has those 30 degrees in the angle of the transformer, Vail moves them into the connection, because the power
+flow in Vail leaves them out. The voltages at the buses behind the transformer turn with it.
+
+> **Limitation:** The layout of the transformer records in sequence data wasn't checked against a PSS/E manual. Compare the winding
+> connections and zero-sequence impedances of a few transformers after each import. The neutral impedances of generators and transformers
+> in the file are left out, and so are three-winding records. Messages tell you if that concerns your file.
+
+### Equipment text
+
+The equipment text is a plain list for reading and for small conversions. The layout is Vail's own. This is part of the export of the
+sample:
 
 ```text
-$ASPEN_ONELINER_DXT_V15
-SYSTEM, MVA=100.00000, FREQ=60.00000
+VAIL EQUIPMENT TEXT 1
+SYSTEM, 100, 60
 
 [LINE DATA]
-1, 2, 3, '1', 'LINE_2_3_CKT1', 0.01200, 0.08000, 0.02000, 0.03600, 0.24000, 0.01200, 25.00000
+1, 2, 3, '1', 'LINE_2_3_CKT1', 0.012, 0.08, 0.02, 0.036, 0.24, 0.012, 25
 ...
 [END LINE DATA]
 
 [RELAY GROUP DATA]
-1, 'RG1_SUBA_L1', 1, 1, 800.00000, 138.00000
-2, 'RG2_SUBB_L1', 1, 0, 800.00000, 138.00000
+1, 'RG1_SUBA_L1', LINE, 1, 1
+2, 'RG2_SUBB_L1', LINE, 1, 2
+[END RELAY GROUP DATA]
 ```
 
-Every number has five decimals. Compare that with equation (14.1). The largest rounding error is half of the last digit:
-
-$$ |\Delta x| \le 0.000005\ \text{pu} \tag{6} $$
-
-For the line of 0.08 per unit, that is at most 0.006% and harmless. A short bus tie of 0.000424 per unit becomes 0.00042, an error of
-0.9%. The smaller the impedance, the larger the share that goes missing, and anything below 0.000005 per unit becomes zero.
-
-> **Caution:** The reader of this format skips the `SYSTEM` line and always uses 100 MVA and 60 Hz. If your study has another base,
-> then every impedance comes back on the wrong one. The reader also drops the relay ratios that the writer stored, treats every relay
-> as a relay of a line, and can't read a name with a comma in it.
-
-### PSS/E raw and sequence data
-
-The raw data export writes version number 33 in the header and the section endings of that format. The columns are a shortened set, so
-check each section before you open the file elsewhere. Transformers are not written, so the two sides of each transformer come apart.
-
-The reader looks for the texts `END OF BUS DATA`, `END OF LOAD DATA`, and so on to know where it is. Raw data holds no zero-sequence
-impedances, which fault calculations need, so the reader assumes a rule of thumb:
-
-```cpp src/io/model_io.cpp
-l.r1_pu = std::stod(toks[3]);
-l.x1_pu = std::stod(toks[4]);
-l.b1_pu = std::stod(toks[5]);
-l.r2_pu = l.r1_pu; l.x2_pu = l.x1_pu; l.b2_pu = l.b1_pu;
-l.r0_pu = 3.0 * l.r1_pu; l.x0_pu = 3.0 * l.x1_pu;
-```
-
-Three times the positive-sequence impedance is a common guess for an overhead line.
-[Symmetrical components](05-symmetrical-components.md) explains where the factor comes from. The guess is good enough for a first look
-at ground faults, and not for relay settings.
-
-If you pass a sequence data file, the import takes the zero-sequence impedances of the lines from it.
-
-> **Caution:** The import ignores the ratings of the lines, the machine base, and the machine impedances in the sequence data file. After an
-> import, enter the generator reactances before you trust any fault current. A file with text where a number belongs isn't imported, and the
-> study stays as it was.
+The last number of a relay is its end of the line or transformer. The file doesn't hold relay settings, so a study file is the better
+choice for everything except reading.
 
 ### COMTRADE waveforms
 
 COMTRADE, the common format for transient data exchange, holds recordings of relays and fault recorders. Vail doesn't record anything.
-It makes a recording from a solved fault, so that you can look at the fault in a viewer for such files. The solved phasors give the
-steady part. The formula for each phase current adds the decaying direct current that a real fault has:
+It makes a recording from a solved fault, so that you can look at the fault in a viewer for such files or play it into a relay test set.
+You choose the fault, and the end of a line or transformer where the recorder would be:
 
-$$ i(t) = \sqrt{2}\, I \left[ \sin(\omega t + \theta + \varphi) - \sin(\theta + \varphi)\, e^{-t/\tau} \right] \tag{7} $$
+```cpp include/vail/io/model_io.hpp
+[[nodiscard]] static std::pair<std::string, std::string> generate_comtrade_strings(
+    const NetworkModel& net,
+    const shortcircuit::FaultSpec& fault,
+    const shortcircuit::ShortCircuitOptions& solver_options,
+    Ref branch,
+    End end,
+    const WaveformOptions& opts = WaveformOptions{});
+```
 
-Here $I$ and $\theta$ are the magnitude and angle of the solved current, $\varphi$ is the angle of the voltage wave at the instant of
-the fault, and $\tau$ is the time constant of the circuit:
+The function solves the network twice: with the fault, and with a fault impedance so large that nothing flows through it. The second
+solution is the state before the fault. With a power flow profile, it holds the load current.
 
-$$ \tau = \max\left(0.015\ \text{s},\ \frac{X/R}{\omega}\right) \tag{8} $$
+The current in an inductance can't jump. At the moment of the fault, the steady current of the fault and the current before it differ,
+and a direct current fills the gap and then decays:
 
-Set $t = 0$ in equation (14.7): the two sines cancel, and the current starts at zero, as it has to in a circuit with inductance. With
-an $X/R$ ratio of 10 at 60 Hz, the time constant is $10 / 377 = 0.0265$ s, so the offset falls to 37% in 1.6 cycles.
+$$ i(t) = i_\text{f}(t) + \left[ i_\text{pre}(0) - i_\text{f}(0) \right] e^{-t/\tau} \tag{7} $$
+
+Here $i_\text{f}(t)$ and $i_\text{pre}(t)$ are the steady sine waves during and before the fault. The time constant comes from the
+X/R ratio at the fault:
+
+$$ \tau = \frac{X/R}{\omega} \tag{8} $$
+
+Set $t = 0$ in equation (14.7): the fault current cancels, and what remains is the current before the fault. With an $X/R$ ratio of 10 at
+60 Hz, the time constant is $10 / 377 = 0.0265$ s, so the direct current falls to 37% in 1.6 cycles.
 
 By default, the recording has 50 ms before the fault, 150 ms of fault, and 50 ms after it, at 4,800 samples a second. That makes
-$0.25 \times 4800 = 1200$ samples of three voltages in kilovolts, three currents in amperes, and one digital channel named
-`FAULT_TRIP`.
+$0.25 \times 4800 = 1200$ samples of three voltages in kilovolts, three currents in amperes, and one digital channel named `FAULT`.
+The fault starts when the voltage of phase A rises through zero. At that angle, the direct current in phase A is close to its largest.
 
-> **Limitation:** The current before the fault is zero, also when the fault was solved from a power flow. The voltage before and after
-> the fault is a balanced 1.0 per unit. The function records lines, not transformers. The date in the file is fixed.
+> **Limitation:** All currents use the time constant of the fault, also in branches with another X/R ratio. After the fault, the
+> currents are zero and the voltages are those from before it, as if the breaker at this end opened at once and the rest of the network
+> recovered.
 
 ## Where to find it in the code
 
@@ -680,10 +730,12 @@ The following table lists the files behind this chapter.
 | `src/io/study_json.cpp` | Writer, reader, conversions, reference checks, and saving |
 | `src/io/json.cpp`, `include/vail/io/json.hpp` | The JSON parser and the text writer |
 | `include/vail/io/model_io.hpp` | The functions that the rest of the program calls |
-| `src/io/model_io.cpp` | DXT text, PSS/E raw and sequence data, and COMTRADE |
+| `src/io/psse.cpp` | PSS/E raw and sequence data |
+| `src/io/model_io.cpp` | Equipment text and COMTRADE |
 | `src/study/search_common.cpp` | The fingerprint of the network and the relays |
 | `src/app/document.cpp` | Opening and saving in the window, and the undo history |
 | `tests/test_study_file.cpp` | Round trips, old versions, and damaged files |
+| `tests/test_exchange.cpp` | PSS/E data by hand and in round trips, equipment text, and waveforms |
 
 ## What to remember
 
@@ -692,6 +744,6 @@ The following table lists the files behind this chapter.
 - Every field is written, also when it has its default. A missing key takes the default, and an unknown key is lost at the next save.
 - A file opens completely or not at all. Every reference is checked before the study replaces the one that is open.
 - A save writes a second file and renames it, so the earlier version survives a failure.
-- The exchange formats are partial. Check what they lose before you rely on them.
+- The exchange formats are partial. Read the messages of an import before you rely on it.
 
 The next chapter, [The desktop app](15-desktop-app.md), shows how the window is built around this study.

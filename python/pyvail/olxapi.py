@@ -8,6 +8,7 @@ or subscription requirements.
 
 from __future__ import annotations
 
+import os
 from typing import Dict, List, Optional, Tuple
 from . import FaultType, PreFaultMode, VailSession
 
@@ -55,7 +56,7 @@ def VersionInfo() -> str:
 
 
 def LoadDataFile(file_path: str, read_only: int = 0) -> int:
-    """Load a Vail JSON or PSS/E .RAW case file (or 'BENCHMARK_6BUS')."""
+    """Load a study file (.json), PSS/E data (.raw, with a .seq of the same name beside it), or 'BENCHMARK_6BUS'."""
     global _ACTIVE_SESSION
     if file_path.upper() == "BENCHMARK_6BUS" or not file_path:
         _ACTIVE_SESSION = VailSession.from_benchmark_6bus()
@@ -71,7 +72,9 @@ def LoadDataFile(file_path: str, read_only: int = 0) -> int:
             _ACTIVE_SESSION.solve_power_flow()
         return OLXAPI_OK if ok else OLXAPI_FAILURE
     elif lower.endswith(".raw"):
-        ok = _ACTIVE_SESSION.import_psse_raw(file_path)
+        # The sequence data has the same name, and the ending in either case.
+        beside = (os.path.splitext(file_path)[0] + ending for ending in (".seq", ".SEQ"))
+        ok = _ACTIVE_SESSION.import_psse_raw(file_path, next(filter(os.path.isfile, beside), ""))
         if ok:
             _ACTIVE_SESSION.solve_power_flow()
         return OLXAPI_OK if ok else OLXAPI_FAILURE
@@ -79,12 +82,12 @@ def LoadDataFile(file_path: str, read_only: int = 0) -> int:
 
 
 def SaveDataFile(file_path: str) -> int:
-    """Save the active case to JSON or ASPEN .DXT format."""
+    """Save the active case to a study file (.json). Vail can't write the formats of ASPEN, so it refuses those."""
     global _ACTIVE_SESSION
     if _ACTIVE_SESSION is None:
         return OLXAPI_FAILURE
-    if file_path.lower().endswith(".dxt"):
-        return OLXAPI_OK if _ACTIVE_SESSION.export_aspen_dxt(file_path) else OLXAPI_FAILURE
+    if file_path.lower().endswith((".dxt", ".olr")):
+        return OLXAPI_FAILURE
     return OLXAPI_OK if _ACTIVE_SESSION.save_json(file_path) else OLXAPI_FAILURE
 
 

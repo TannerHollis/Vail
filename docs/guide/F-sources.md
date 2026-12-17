@@ -48,6 +48,16 @@ If you want only a few sources, take these:
 
 The NERC standards are free to read at [nerc.com](https://www.nerc.com). IEEE, IEC, and ICEA sell theirs, and many libraries have access.
 
+## File formats
+
+The manuals of PSS/E are sold with the program. Vail's reader follows open-source programs that read the same files:
+
+| Source | What it helped with | Chapters |
+| --- | --- | --- |
+| MATPOWER, [psse_parse.m](https://github.com/MATPOWER/matpower/blob/master/lib/psse_parse.m) and [psse_convert_xfmr.m](https://github.com/MATPOWER/matpower/blob/master/lib/psse_convert_xfmr.m) | Sections of raw data, and the units of transformers | 14 |
+| [PowerFlowData.jl](https://github.com/nickrobinson251/PowerFlowData.jl) | The fields of each record in raw data, by version | 14 |
+| [surge-io](https://docs.rs/crate/surge-io/0.1.3/source/src/psse/seq_impl.rs) | The records of sequence data | 14 |
+
 ## Test systems
 
 The IEEE 14-bus system in **File > Open Sample** is a public test case that the literature uses widely, so you can compare its power flow with published values. The 6-bus system was made for Vail. Its data are realistic, and they
