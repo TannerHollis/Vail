@@ -78,7 +78,7 @@ Write scripts in the built-in editor with completion, or [run them without the w
 
 ## Get started
 
-You need a C++20 compiler (Visual Studio 2022 or later, GCC, or Clang), CMake 3.26, Qt 6, and Python 3.10 or later. In the folder of the repository, run the following commands:
+You need a C++20 compiler (Visual Studio 2022 or later, GCC, or Clang), CMake 3.26, Qt 6.4 or later, and Python 3.10 or later. In the folder of the repository, run the following commands:
 
 ```shell
 cmake -S . -B build
@@ -88,7 +88,7 @@ cmake --build build --config Release
 
 Then choose **File > Open Sample > 6-Bus Protection System**, and follow the [guided tour](docs/guide/03-guided-tour.md).
 
-The application is tested on Windows. On macOS and Linux, it has not been tried yet. See [Known issues](docs/KNOWN_ISSUES.md#platforms).
+Vail is tested on Windows and Linux, and has not been tried on macOS yet. See [Known issues](docs/KNOWN_ISSUES.md#platforms).
 
 If CMake can't find Qt, see [Build the program](docs/guide/17-build-test-extend.md#build-the-program).
 

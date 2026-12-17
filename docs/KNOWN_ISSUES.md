@@ -10,7 +10,7 @@ What is known to be missing or wrong, and not fixed yet. The [guide](guide/19-li
 
 ## Platforms
 
-- The application and the `vail` package are built and tested on Windows only. The solvers, the command-line program, and the C interface are also tested on Linux, with GCC and Clang. Nothing was tried on macOS.
+- On Linux, the automated tests pass on Ubuntu 24.04 with Qt 6.4 and 6.9, but nobody has worked with the application there yet. Nothing was tried on macOS.
 - On macOS and Linux, Vail offers only the Python on the search path, and doesn't make itself the program for `.vail` files.
 
 ## Files and versions

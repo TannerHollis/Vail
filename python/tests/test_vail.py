@@ -1783,7 +1783,11 @@ class Compare(unittest.TestCase):
         self.assertEqual([r["searched"] for part in ("pairs", "coverage") for r in now[part]], stored)
         found = vail.compare(path, study)
         self.assertEqual([str(c) for c in found], [])
-        self.assertEqual(vail.compare(path, vail.sample("6-bus")).about("model").table()["field"], ["Name"])
+        # The sample calculates the k0 of the parallel line, and compilers round its last digit differently.
+        number = lambda text: complex(text.replace(" + j", "+").replace(" - j", "-") + "j")
+        fields = [f for c in vail.compare(path, vail.sample("6-bus")).about("model") for f in c.fields]
+        other = [f.field for f in fields if f.field != "k0 of the parallel line" or abs(number(f.before) - number(f.after)) > 1e-12]
+        self.assertEqual(other, ["Name"])
 
 
 class Merge(unittest.TestCase):

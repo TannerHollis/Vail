@@ -234,7 +234,9 @@ void ThemeManager::apply(const QString& id) {
     const Theme& t = current();
 
     QApplication::setStyle(QStyleFactory::create("Fusion"));
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     QGuiApplication::styleHints()->setColorScheme(t.dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light); // title bar
+#endif
     QPalette p;
     p.setColor(QPalette::Window, t.window);
     p.setColor(QPalette::WindowText, t.text);
@@ -248,7 +250,9 @@ void ThemeManager::apply(const QString& id) {
     p.setColor(QPalette::ToolTipText, t.text);
     p.setColor(QPalette::Highlight, t.selection);
     p.setColor(QPalette::HighlightedText, t.text);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
     p.setColor(QPalette::Accent, t.accent);
+#endif
     p.setColor(QPalette::Link, t.accent);
     for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText}) p.setColor(QPalette::Disabled, role, t.muted);
     QApplication::setPalette(p);

@@ -119,7 +119,7 @@ private:
     void restyle();
 
     QPlainTextEdit* edit_;
-    AssistHost& host_;
+    QPointer<AssistHost> host_; // it ends first when the window closes, and the editor still hides after that
     GetContext context_;
     QFrame* list_;
     QListWidget* rows_;

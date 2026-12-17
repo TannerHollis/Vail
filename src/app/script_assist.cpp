@@ -201,7 +201,7 @@ void AssistHost::read() {
 // --- The editor ------------------------------------------------------------
 
 ScriptAssist::ScriptAssist(QPlainTextEdit* edit, AssistHost& host, GetContext context)
-    : QObject(edit), edit_(edit), host_(host), context_(std::move(context)),
+    : QObject(edit), edit_(edit), host_(&host), context_(std::move(context)),
       // Windows of their own, so a small editor does not cut them off. They never take the keyboard.
       list_(new QFrame(edit, Qt::ToolTip | Qt::FramelessWindowHint)), rows_(new QListWidget), doc_(new QLabel),
       hint_(new QLabel(edit, Qt::ToolTip | Qt::FramelessWindowHint)) {
@@ -276,7 +276,8 @@ QJsonObject ScriptAssist::place(int position) const {
 void ScriptAssist::ask_here(const QString& what, QJsonObject request, AssistHost::Done done) {
     const int text = edit_->document()->revision();
     const int cursor = edit_->textCursor().position();
-    host_.ask(what, std::move(request), [self = QPointer(this), text, cursor, done = std::move(done)](const QJsonObject& answer) {
+    if (!host_) return;
+    host_->ask(what, std::move(request), [self = QPointer(this), text, cursor, done = std::move(done)](const QJsonObject& answer) {
         if (self && self->edit_->document()->revision() == text && self->edit_->textCursor().position() == cursor) done(answer);
     });
 }
@@ -307,8 +308,9 @@ void ScriptAssist::hide() {
     hinting_ = false;
     list_->hide();
     hint_->hide();
-    host_.forget("complete");
-    host_.forget("hint");
+    if (!host_) return;
+    host_->forget("complete");
+    host_->forget("hint");
 }
 
 // --- Completion ---
@@ -453,7 +455,8 @@ void ScriptAssist::show_hint(const QJsonObject& answer) {
 
 void ScriptAssist::show_help(int position, const QPoint& where) {
     const int text = edit_->document()->revision();
-    host_.ask("help", place(position), [self = QPointer(this), text, where](const QJsonObject& answer) {
+    if (!host_) return;
+    host_->ask("help", place(position), [self = QPointer(this), text, where](const QJsonObject& answer) {
         if (!self || self->edit_->document()->revision() != text || answer["title"].toString().isEmpty()) return;
         // The mouse may have moved on while this was worked out.
         if ((QCursor::pos() - where).manhattanLength() > 12) return;
@@ -479,7 +482,8 @@ void ScriptAssist::check() {
     const Context context = context_();
     const int text = edit_->document()->revision();
     const QJsonObject request{{"code", edit_->toPlainText()}, {"path", context.path.isEmpty() ? QJsonValue() : QJsonValue(context.path)}};
-    host_.ask("check", request, [editor = QPointer(editor), text](const QJsonObject& answer) {
+    if (!host_) return;
+    host_->ask("check", request, [editor = QPointer(editor), text](const QJsonObject& answer) {
         if (!editor || editor->document()->revision() != text) return;
         std::vector<ScriptProblem> problems;
         for (const QJsonValue& value : answer["problems"].toArray()) {

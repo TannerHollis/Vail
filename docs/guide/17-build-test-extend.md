@@ -21,15 +21,15 @@ leaves out the parts that need it.
 |---|---|---|
 | A C++20 compiler | Visual Studio 2022 or later on Windows, GCC or Clang on Linux, Xcode on macOS | Everything |
 | CMake | 3.20 or later, and 3.26 for the Python module | Everything |
-| Qt | 6, with Core, Gui, Widgets, Svg, and Test | The window and its tests |
+| Qt | 6.4 or later, with Core, Gui, Widgets, Svg, and Test | The window and its tests |
 | Python | 3.10 or later, with its development files | The `vail` package and its tests |
 | `matplotlib` and `pandas` | Any recent version | Plots and data frames in scripts |
 
 There are no other libraries to install. The JSON reader, the compression, the sparse solver, and the workbook writer are part of the source code, and
 so are the two small Python packages for completion, in `third_party`.
 
-> **Limitation:** The application and the `vail` package are tested on Windows only. The solvers, the command-line program, and the C
-> interface are also tested on Linux, with GCC 13 and Clang 20. Nothing was tried on macOS.
+> **Limitation:** The daily work with Vail happens on Windows. On Linux, the three test suites pass on Ubuntu 24.04, with GCC 13 and with Qt
+> 6.4 and 6.9. Nothing was tried on macOS.
 
 ## Build the program
 
