@@ -333,9 +333,10 @@ void OneLineScene::draw_gone() {
     DrawContext then;
     then.network = &d.before->network;
     then.colors = ctx_.colors;
-    then.colors.text = then.colors.out_of_service = ctx_.colors.deleted;
-    for (QColor& c : then.colors.voltage) c = ctx_.colors.deleted;
-    for (const Ref& ref : d.gone) then.differences.equipment[ref] = Difference::Deleted;
+    const QColor color = d.arriving ? ctx_.colors.added : ctx_.colors.deleted;
+    then.colors.text = then.colors.out_of_service = color;
+    for (QColor& c : then.colors.voltage) c = color;
+    for (const Ref& ref : d.gone) then.differences.equipment[ref] = d.arriving ? Difference::Added : Difference::Deleted;
     choose_lanes(then);
     QGraphicsScene scene;
     for (const Ref& ref : d.gone) {

@@ -77,87 +77,105 @@ void for_each_identity(Study& study, const std::function<void(RecordKind, int, c
     }
 }
 
-void for_each_reference(Study& study, const std::function<void(RecordKind, int&)>& visit) {
-    const auto ref = [&visit](Ref& r) { visit(record_kind(r.kind), r.id); };
-    const auto refs = [&ref](std::vector<Ref>& all) {
-        for (auto& r : all) ref(r);
+void for_each_link(Study& study, const std::function<void(const Link&, RecordKind, int&)>& visit) {
+    using R = RecordKind;
+    const auto ref = [&visit](const Link& from, Ref& r) { visit(from, record_kind(r.kind), r.id); };
+    const auto refs = [&ref](const Link& from, std::vector<Ref>& all) {
+        for (auto& r : all) ref(from, r);
     };
-    const auto buses = [&visit](auto&... numbers) { (visit(RecordKind::Bus, numbers), ...); };
     NetworkModel& net = study.network;
-    for (auto& b : net.buses_mut()) visit(RecordKind::Substation, b.substation_id);
-    for (auto& l : net.lines_mut()) buses(l.bus_from, l.bus_to);
-    for (auto& m : net.mutuals_mut()) {
-        visit(RecordKind::Line, m.line1_id);
-        visit(RecordKind::Line, m.line2_id);
+    for (auto& b : net.buses_mut()) visit({R::Bus, b.id, nullptr, "substation_id"}, R::Substation, b.substation_id);
+    for (auto& l : net.lines_mut()) {
+        visit({R::Line, l.id, nullptr, "bus_from"}, R::Bus, l.bus_from);
+        visit({R::Line, l.id, nullptr, "bus_to"}, R::Bus, l.bus_to);
     }
-    for (auto& x : net.transformers_2w_mut()) buses(x.bus_primary, x.bus_secondary, x.controlled_bus);
-    for (auto& x : net.transformers_3w_mut()) buses(x.bus_primary, x.bus_secondary, x.bus_tertiary);
-    const auto on_bus = [&buses](auto& all) {
-        for (auto& e : all) buses(e.bus_id);
+    for (auto& m : net.mutuals_mut()) {
+        visit({R::Mutual, m.id, nullptr, "line1_id"}, R::Line, m.line1_id);
+        visit({R::Mutual, m.id, nullptr, "line2_id"}, R::Line, m.line2_id);
+    }
+    for (auto& x : net.transformers_2w_mut()) {
+        visit({R::Transformer2W, x.id, nullptr, "bus_primary"}, R::Bus, x.bus_primary);
+        visit({R::Transformer2W, x.id, nullptr, "bus_secondary"}, R::Bus, x.bus_secondary);
+        visit({R::Transformer2W, x.id, nullptr, "controlled_bus"}, R::Bus, x.controlled_bus);
+    }
+    for (auto& x : net.transformers_3w_mut()) {
+        visit({R::Transformer3W, x.id, nullptr, "bus_primary"}, R::Bus, x.bus_primary);
+        visit({R::Transformer3W, x.id, nullptr, "bus_secondary"}, R::Bus, x.bus_secondary);
+        visit({R::Transformer3W, x.id, nullptr, "bus_tertiary"}, R::Bus, x.bus_tertiary);
+    }
+    const auto on_bus = [&visit](auto& all, R kind) {
+        for (auto& e : all) visit({kind, e.id, nullptr, "bus_id"}, R::Bus, e.bus_id);
     };
-    on_bus(net.generators_mut());
-    on_bus(net.ibrs_mut());
-    on_bus(net.loads_mut());
-    on_bus(net.shunts_mut());
-    on_bus(net.grounding_banks_mut());
+    on_bus(net.generators_mut(), R::Generator);
+    on_bus(net.ibrs_mut(), R::Inverter);
+    on_bus(net.loads_mut(), R::Load);
+    on_bus(net.shunts_mut(), R::Shunt);
+    on_bus(net.grounding_banks_mut(), R::GroundingBank);
 
     for (auto& rg : study.relay_groups) {
-        ref(rg.branch);
-        visit(RecordKind::RelayGroup, rg.pilot_scheme.remote_relay_group_id);
-        for (auto& e : rg.oc_elements) visit(RecordKind::RelayGroup, e.polarizing_relay_group_id);
-        for (auto& z : rg.distance_zones) visit(RecordKind::Line, z.mutual_parallel_line_id);
+        ref({R::RelayGroup, rg.id, nullptr, "branch"}, rg.branch);
+        visit({R::RelayGroup, rg.id, nullptr, "pilot_scheme.remote_relay_group_id"}, R::RelayGroup, rg.pilot_scheme.remote_relay_group_id);
+        for (auto& e : rg.oc_elements) visit({R::Overcurrent, rg.id, &e.uid, "polarizing_relay_group_id"}, R::RelayGroup, e.polarizing_relay_group_id);
+        for (auto& z : rg.distance_zones) visit({R::Zone, rg.id, &z.uid, "mutual_parallel_line_id"}, R::Line, z.mutual_parallel_line_id);
         for (auto& d : rg.diff_elements) {
-            visit(RecordKind::RelayGroup, d.remote_relay_group_id);
-            visit(RecordKind::RelayGroup, d.second_remote_relay_group_id);
+            visit({R::Differential, rg.id, &d.uid, "remote_relay_group_id"}, R::RelayGroup, d.remote_relay_group_id);
+            visit({R::Differential, rg.id, &d.uid, "second_remote_relay_group_id"}, R::RelayGroup, d.second_remote_relay_group_id);
         }
     }
 
     study::Cases& cases = study.cases;
-    const auto conditions = [&](study::Case& c) {
-        refs(c.outages);
-        refs(c.restored);
-        for (auto& s : c.settings) ref(s.on);
+    const auto conditions = [&](R kind, study::Case& c) {
+        refs({kind, c.id, nullptr, "outages"}, c.outages);
+        refs({kind, c.id, nullptr, "restored"}, c.restored);
+        for (auto& s : c.settings) ref({kind, c.id, nullptr, "settings"}, s.on);
     };
-    const auto fault = [&visit](study::FaultSetup& f) {
-        visit(RecordKind::Bus, f.bus_id);
-        visit(RecordKind::Line, f.line_id);
+    const auto fault = [&visit](R kind, int number, study::FaultSetup& f) {
+        visit({kind, number, nullptr, "bus_id"}, R::Bus, f.bus_id);
+        visit({kind, number, nullptr, "line_id"}, R::Line, f.line_id);
     };
-    const auto ruled_out = [&refs](std::vector<study::RuledOut>& all) {
-        for (auto& r : all) refs(r.outages);
+    const auto ruled_out = [&refs](const Link& from, std::vector<study::RuledOut>& all) {
+        for (auto& r : all) refs(from, r.outages);
     };
-    for (auto& c : cases.power_flow) conditions(c);
+    for (auto& c : cases.power_flow) conditions(R::PowerFlowCase, c);
     for (auto& c : cases.fault) {
-        conditions(c);
-        fault(c);
+        conditions(R::FaultCase, c);
+        fault(R::FaultCase, c.id, c);
     }
     for (auto& s : cases.studies) {
-        for (auto& t : s.terminals) ref(t.branch);
+        for (auto& t : s.terminals) ref({R::Study, s.id, nullptr, "terminals"}, t.branch);
     }
     for (auto& c : cases.contingencies) {
-        visit(RecordKind::Study, c.study_id);
-        conditions(c);
+        visit({R::Contingency, c.id, nullptr, "study_id"}, R::Study, c.study_id);
+        conditions(R::Contingency, c);
         if (!c.accepted) continue;
-        buses(c.accepted->lowest_bus, c.accepted->highest_bus);
-        ref(c.accepted->loaded);
+        const Link accepted{R::Contingency, c.id, nullptr, "accepted"};
+        visit(accepted, R::Bus, c.accepted->lowest_bus);
+        visit(accepted, R::Bus, c.accepted->highest_bus);
+        ref(accepted, c.accepted->loaded);
     }
     for (auto& p : cases.pairs) {
-        visit(RecordKind::RelayGroup, p.primary_id);
-        visit(RecordKind::RelayGroup, p.backup_id);
-        ruled_out(p.ruled_out);
+        visit({R::Pair, p.id, nullptr, "primary_id"}, R::RelayGroup, p.primary_id);
+        visit({R::Pair, p.id, nullptr, "backup_id"}, R::RelayGroup, p.backup_id);
+        ruled_out({R::Pair, p.id, nullptr, "ruled_out"}, p.ruled_out);
     }
     for (auto& c : cases.pair_cases) {
-        visit(RecordKind::Pair, c.pair_id);
-        conditions(c);
-        fault(c);
+        visit({R::PairCase, c.id, nullptr, "pair_id"}, R::Pair, c.pair_id);
+        conditions(R::PairCase, c);
+        fault(R::PairCase, c.id, c);
     }
     for (auto& c : cases.coverage) {
-        visit(RecordKind::RelayGroup, c.relay_id);
-        ruled_out(c.ruled_out);
+        const int relay = c.relay_id; // its own number is one of those that a visitor may change
+        visit({R::Coverage, relay, nullptr, "relay_id"}, R::RelayGroup, c.relay_id);
+        ruled_out({R::Coverage, relay, nullptr, "ruled_out"}, c.ruled_out);
         for (auto& w : c.worst) {
-            ref(w.line);
-            refs(w.outages);
+            ref({R::Coverage, relay, nullptr, "worst"}, w.line);
+            refs({R::Coverage, relay, nullptr, "worst"}, w.outages);
         }
     }
+}
+
+void for_each_reference(Study& study, const std::function<void(RecordKind, int&)>& visit) {
+    for_each_link(study, [&visit](const Link&, RecordKind to, int& number) { visit(to, number); });
 }
 
 namespace {

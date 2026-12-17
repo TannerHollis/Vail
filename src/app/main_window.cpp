@@ -2,6 +2,7 @@
 
 #include "equipment_dialog.hpp"
 
+#include <vail/edit/diagram.hpp>
 #include <vail/edit/relay_edit.hpp>
 #include <vail/core/benchmarks.hpp>
 #include <vail/study/run.hpp>
@@ -43,7 +44,7 @@ namespace vail::app {
 namespace {
 
 constexpr int kMaxRecent = 8;
-constexpr int kLayoutVersion = 9; // raise when panels are added, so an older saved layout does not misplace them
+constexpr int kLayoutVersion = 10; // raise when panels are added, so an older saved layout does not misplace them
 const char* kFilter = QT_TRANSLATE_NOOP("MainWindow", "Vail studies (*.json)");
 
 } // namespace
@@ -92,6 +93,7 @@ MainWindow::MainWindow(QWidget* parent) : Window(parent) {
     issues_dock_->hide(); // nothing to show in these yet
     levels_dock_->hide();
     compare_dock_->hide();
+    review_dock_->hide();
 
     connect(split_, &SplitView::context_menu_requested, this, [this](OneLineView* view, const QPoint& at) {
         if (scene_->tool() != OneLineScene::Tool::Select) return;
@@ -127,6 +129,9 @@ MainWindow::MainWindow(QWidget* parent) : Window(parent) {
     });
     connect(&doc_, &Document::path_changed, this, &MainWindow::update_title);
     connect(&doc_, &Document::path_changed, this, &MainWindow::update_actions);
+    connect(&doc_, &Document::path_changed, this, [this] {
+        if (theirs_ && doc_.path() != review_path_) stop_review(); // saved as another file
+    });
     connect(&doc_.undo_stack(), &QUndoStack::cleanChanged, this, &MainWindow::update_title);
     connect(&doc_, &Document::changed, this, [this](Document::Change change) {
         const bool switched = follow_contingency(change == Document::Change::Network);
@@ -136,6 +141,8 @@ MainWindow::MainWindow(QWidget* parent) : Window(parent) {
         relays_->set_study(doc_, scene_->fault(), change);
         if (compared_ && doc_.opened() != compared_open_) stop_comparing();
         if (compared_) compare_wait_.start();
+        if (theirs_ && doc_.opened() != review_open_) stop_review();
+        if (theirs_) review_wait_.start();
         if (change != Document::Change::Drawing) {
             cases_->show_cases(doc_.study());
             solve_studies();
@@ -161,6 +168,7 @@ MainWindow::MainWindow(QWidget* parent) : Window(parent) {
         cases_->show_cases(doc_.study());
         show_study_results(study_results_->study_id());
         if (compared_) update_comparison();
+        if (theirs_) update_review();
         update_actions();
     });
     cases_->show_cases(doc_.study());
@@ -272,6 +280,25 @@ void MainWindow::build_panels() {
     connect(compare_dock_, &QDockWidget::visibilityChanged, this, [this](bool visible) {
         if (!visible && compare_dock_->isHidden()) stop_comparing(); // closed, and not only behind another panel
     });
+    review_ = new ReviewPanel;
+    review_dock_ = dock(tr("Review"), "review", review_, Qt::BottomDockWidgetArea);
+    tabifyDockWidget(compare_dock_, review_dock_);
+    review_wait_.setSingleShot(true);
+    review_wait_.setInterval(300);
+    connect(&review_wait_, &QTimer::timeout, this, &MainWindow::update_review);
+    connect(review_, &ReviewPanel::chosen, this, [this](const QStringList& ids, project::Side side) {
+        if (!merge_) return;
+        for (const QString& id : ids) choices_[id.toStdString()] = side;
+        merged_ = merge_->resolve(choices_);
+        show_review();
+    });
+    connect(review_, &ReviewPanel::pointed_at, this, &MainWindow::show_decision);
+    connect(review_, &ReviewPanel::save_requested, this, &MainWindow::finish_review);
+    connect(review_, &ReviewPanel::save_as_requested, this, &MainWindow::save_as);
+    connect(review_, &ReviewPanel::stop_requested, this, &MainWindow::stop_review);
+    connect(review_dock_, &QDockWidget::visibilityChanged, this, [this](bool visible) {
+        if (!visible && review_dock_->isHidden()) stop_review();
+    });
     study_results_ = new StudyResultsPanel;
     connect(study_results_, &StudyResultsPanel::run_requested, this, [this](CaseRef ref) {
         cases_->select(ref);
@@ -325,7 +352,7 @@ void MainWindow::build_panels() {
     build_pair_panel();
     for (StudyWindow* w : {coordination_window_, flow_window_}) w->restore_layout();
     pair_cases_dock_->hide(); // until there are cases to show
-    for (QDockWidget* d : {issues_dock_, levels_dock_, compare_dock_, scripts_dock_, output_dock_, results_dock_}) d->hide();
+    for (QDockWidget* d : {issues_dock_, levels_dock_, compare_dock_, review_dock_, scripts_dock_, output_dock_, results_dock_}) d->hide();
     resizeDocks({equipment_dock_, scripts_dock_, inspector_dock_}, {230, 520, 320}, Qt::Horizontal);
     resizeDocks({levels_dock_}, {230}, Qt::Vertical);
     resizeDocks({equipment_dock_, cases_dock_}, {400, 380}, Qt::Vertical);
@@ -339,7 +366,7 @@ void MainWindow::build_panels() {
     newer_->setAutoRaise(true);
     newer_->setToolTip(tr("The file has a newer version than the one that you opened"));
     newer_->hide();
-    connect(newer_, &QToolButton::clicked, this, [this] { ask_about_newer(false); });
+    connect(newer_, &QToolButton::clicked, this, [this] { ask_about_newer(); });
     connect(&doc_, &Document::newer_changed, this, &MainWindow::update_newer);
     statusBar()->addPermanentWidget(newer_);
     statusBar()->addPermanentWidget(position_);
@@ -810,7 +837,7 @@ bool MainWindow::save_to(const QString& path) {
     try {
         doc_.save(path);
     } catch (const project::FileChanged&) {
-        return ask_about_newer(true);
+        return ask_about_newer();
     } catch (const std::exception& e) {
         QMessageBox::warning(this, tr("Save Study"), tr("The study was not saved.\n\n%1").arg(QString::fromUtf8(e.what())));
         return false;
@@ -834,20 +861,154 @@ QString who_saved(const project::Stamp& stamp) {
 
 } // namespace
 
-bool MainWindow::ask_about_newer(bool saving) {
+bool MainWindow::ask_about_newer() {
     if (!doc_.newer()) return false;
+    if (theirs_) { // already decided to review
+        start_review();
+        return false;
+    }
     const bool mine = doc_.modified();
+    const bool can_review = mine && doc_.base();
     QMessageBox box(QMessageBox::Information, tr("Newer Version"), tr("%1, after you opened it.").arg(who_saved(doc_.newer()->stamp)), QMessageBox::Cancel, this);
-    box.setInformativeText(!mine    ? tr("You have no unsaved changes, so you can go on with the newer version.")
-                           : saving ? tr("Your changes are not saved yet. Save them as another file, so that neither version is lost.")
-                                    : tr("You have unsaved changes. Save them as another file, so that neither version is lost."));
-    auto* differences = box.addButton(tr("Show Differences"), QMessageBox::ActionRole);
-    auto* other = mine ? box.addButton(tr("Save As..."), QMessageBox::AcceptRole) : box.addButton(tr("Open Newer Version"), QMessageBox::AcceptRole);
-    box.setDefaultButton(other);
+    box.setInformativeText(!mine        ? tr("You have no unsaved changes, so you can go on with the newer version.")
+                           : can_review ? tr("Review the changes to keep both versions in one file, or save yours as another file.")
+                                        : tr("You have unsaved changes. Save them as another file, so that neither version is lost."));
+    auto* review = can_review ? box.addButton(tr("Review Changes"), QMessageBox::AcceptRole) : nullptr;
+    auto* newest = mine ? nullptr : box.addButton(tr("Open Newer Version"), QMessageBox::AcceptRole);
+    auto* other = mine ? box.addButton(tr("Save As..."), can_review ? QMessageBox::ActionRole : QMessageBox::AcceptRole) : nullptr;
+    auto* differences = can_review ? nullptr : box.addButton(tr("Show Differences"), QMessageBox::ActionRole);
+    box.setDefaultButton(review ? review : newest ? newest : other);
     box.exec();
-    if (box.clickedButton() == differences) compare_with(doc_.path());
-    else if (box.clickedButton() == other) return mine ? save_as() : (open_file(doc_.path()), false);
+    const auto* clicked = box.clickedButton();
+    if (!clicked) return false;
+    if (clicked == review) start_review();
+    else if (clicked == newest) open_file(doc_.path());
+    else if (clicked == differences) compare_with(doc_.path());
+    else if (clicked == other) return save_as();
     return false;
+}
+
+bool MainWindow::start_review() {
+    try {
+        const auto file = project::read_model(doc_.path().toStdString());
+        Study study = io::JsonModelIO::from_json_string(file.text);
+        diagram::place_missing(study.network);
+        theirs_ = std::make_shared<const Study>(std::move(study));
+        theirs_file_ = file.state;
+    } catch (const std::exception& e) {
+        QMessageBox::warning(this, tr("Review Changes"), tr("%1 could not be opened.\n\n%2").arg(QFileInfo(doc_.path()).fileName(), QString::fromUtf8(e.what())));
+        return false;
+    }
+    stop_comparing();
+    review_open_ = doc_.opened();
+    review_path_ = doc_.path();
+    update_review();
+    if (!theirs_) return false;
+    const bool first = review_dock_->isHidden();
+    review_dock_->show();
+    review_dock_->raise();
+    if (first && !review_dock_->isFloating()) resizeDocks({review_dock_}, {std::max(review_dock_->height(), height() * 40 / 100)}, Qt::Vertical);
+    return true;
+}
+
+void MainWindow::update_review() {
+    review_wait_.stop();
+    if (!theirs_) return;
+    try {
+        auto merge = std::make_unique<const project::Merge>(*doc_.base(), doc_.study(), *theirs_);
+        merged_ = merge->resolve(choices_);
+        std::swap(merge_, merge); // the panel still looks at the old one until the next line
+        show_review();
+    } catch (const std::exception& e) {
+        stop_review();
+        QMessageBox::warning(this, tr("Review Changes"), tr("The two versions could not be brought together. Nothing was changed.\n\n%1").arg(QString::fromUtf8(e.what())));
+    }
+}
+
+void MainWindow::show_review() {
+    const QString who = QString::fromStdString(theirs_file_.stamp.by);
+    const bool self = theirs_file_.stamp.by == project::user_name(); // on another computer, or in another window
+    review_->show_review(who_saved(theirs_file_.stamp), self ? QString() : who, *merge_, merged_);
+    scene_->set_differences(differences_to_come(doc_.study(), std::make_shared<const Study>(merged_.study)));
+}
+
+void MainWindow::stop_review() {
+    if (!theirs_) return;
+    theirs_.reset();
+    review_wait_.stop();
+    review_->clear();
+    merge_.reset();
+    merged_ = {};
+    choices_.clear();
+    scene_->set_differences({});
+    review_dock_->hide();
+}
+
+void MainWindow::finish_review() {
+    if (review_wait_.isActive()) update_review(); // an edit of a moment ago
+    if (!merge_ || merged_.open) return;
+    // Each version can be fine, and both together not, such as two swing buses.
+    const auto texts = [](const Study& s) {
+        std::set<std::string> all;
+        for (const auto& i : edit::check(s.network)) all.insert(i.text);
+        return all;
+    };
+    const auto mine = texts(doc_.study()), theirs = texts(*theirs_);
+    QStringList found;
+    for (const auto& t : texts(merged_.study)) if (!mine.contains(t) && !theirs.contains(t)) found << QString::fromStdString(t);
+    if (!found.isEmpty()) {
+        QMessageBox box(QMessageBox::Warning, tr("Save Both"), tr("Both versions together have a problem that neither of them has."), QMessageBox::Cancel, this);
+        const int more = static_cast<int>(found.size()) - 5;
+        box.setInformativeText(QStringList(found.mid(0, 5)).join("\n") + (more > 0 ? tr("\nand %1 more").arg(more) : QString()));
+        auto* anyway = box.addButton(tr("Save Anyway"), QMessageBox::AcceptRole);
+        box.setDefaultButton(QMessageBox::Cancel);
+        box.exec();
+        if (box.clickedButton() != anyway) return;
+    }
+    // The file can have changed again. Then this version stays as it is here, and the next review starts from it.
+    try {
+        if (project::changed_since(doc_.path().toStdString(), theirs_file_)) {
+            QMessageBox::information(this, tr("Save Both"), tr("The file was saved again in the meantime. The list now shows its newest version, and keeps what you chose."));
+            start_review();
+            return;
+        }
+    } catch (const std::exception& e) {
+        QMessageBox::warning(this, tr("Save Both"), tr("The study was not saved.\n\n%1").arg(QString::fromUtf8(e.what())));
+        return;
+    }
+    Study result = merged_.study;
+    const auto theirs_study = theirs_;
+    const auto file = theirs_file_;
+    stop_review();
+    doc_.bring_in(std::move(result), theirs_study, file);
+    save();
+}
+
+void MainWindow::show_decision(const project::Decision& decision) {
+    if (decision.system) return;
+    // Numbers can differ between the versions, so look for the item by its identity.
+    const auto find = [&decision](const Study& in) -> std::optional<Ref> {
+        Study s = in;
+        std::optional<Ref> found;
+        int number = 0;
+        edit::for_each_identity(s, [&](edit::RecordKind kind, int n, const std::string&, Identity& uid) {
+            if (kind == decision.kind && uid.text == decision.key) number = n;
+        });
+        if (!number) return found;
+        for (int k = 0; k <= static_cast<int>(Kind::GroundingBank); ++k) {
+            if (edit::record_kind(static_cast<Kind>(k)) == decision.kind) found = Ref{static_cast<Kind>(k), number};
+        }
+        if (decision.relay) {
+            if (const auto* rg = find_number(s.relay_groups, number)) found = rg->branch;
+        }
+        return found;
+    };
+    if (const auto here = find(doc_.study())) {
+        show_equipment(*here);
+    } else if (const auto there = find(merged_.study)) {
+        scene_->clearSelection();
+        if (const auto place = scene_->place_of_gone(*there)) split_->active()->ensureVisible(*place, 100, 100);
+    }
 }
 
 void MainWindow::update_newer() {
@@ -978,6 +1139,7 @@ void MainWindow::compare_with(const QString& path) {
         QMessageBox::warning(this, tr("Compare"), tr("%1 could not be opened.\n\n%2").arg(QFileInfo(path).fileName(), QString::fromUtf8(e.what())));
         return;
     }
+    stop_review();
     const QFileInfo file(path);
     compared_ = std::make_shared<const Study>(std::move(other));
     compared_file_ = file != QFileInfo(doc_.path());

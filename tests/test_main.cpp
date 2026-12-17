@@ -47,6 +47,9 @@ int main(int argc, char** argv) {
         std::cout << "Running comparison tests...\n";
         vail::tests::run_compare_tests();
 
+        std::cout << "Running merge tests...\n";
+        vail::tests::run_merge_tests();
+
         std::cout << "Running Model file unit tests...\n";
         vail::tests::run_model_file_tests(program.c_str());
 

@@ -589,8 +589,8 @@ Before it replaces the file, it looks whether that is still so.
 If someone else saved the file in the meantime, the status bar shows who and when. You can click that message at any time, or go on
 working. If you save, Vail writes nothing and asks:
 
+- **Review Changes** puts both versions into one, as [the next section](#review) explains.
 - **Save As** keeps your work in another file, so that neither version is lost.
-- **Show Differences** lists what differs between the newer version and yours in the **Changes** panel.
 - **Cancel** goes back to your work, which is still unsaved.
 
 If you have no unsaved changes, the message offers **Open Newer Version** instead.
@@ -621,7 +621,55 @@ In a script, `study.save()` follows the same rule. It raises a `StudyError` if s
 
 > **Limitation:** OneDrive and similar programs copy files between computers with a delay. If two people save within that delay, Vail can't
 > see the other save. The sync program then keeps one of the two files under another name. Look for such a file beside the study, and use
-> **File > Compare with File** to see what it contains.
+> **File > Compare with File** to see what it contains. A review isn't possible there, because Vail doesn't know which version both came from.
+
+### Review the changes of both {#review}
+
+The review compares three versions: yours, the newer one in the file, and the one that you both started from. The third one tells a line
+that you deleted from a line that someone else added.
+
+![The main window with the Review panel. One row at the top has two empty check boxes. Below it are the changes by Ana and your own, each with one ticked check box.](images/14-review.png "The **Review** panel. You and Ana both changed the impedance of a line, so you choose one. The rest fits together.")
+
+Each row is one change, and the tick shows whose version goes into the file. The following table shows how the ticks start.
+
+| You | The other person | Result |
+|---|---|---|
+| Changed it | Didn't | Yours |
+| Didn't | Changed it | Theirs |
+| Made a change | Made the same one | That change, without a row |
+| Changed a value | Changed it differently | You choose |
+| Deleted an item | Changed it | You choose |
+| Deleted an item | Added something that needs it, such as a relay on a deleted line | You choose: keep both, or delete both |
+
+To finish a review, do the following:
+
+1. Choose a version for each row under **Choose one**.
+2. Look through the other rows. To leave out a change, tick the other version.
+3. Select a row to find its item on the diagram. Green marks show what will arrive, red ones what will go, and yellow ones what will change.
+4. Click **Save Both**.
+
+You can edit the study during the review, and the list follows. Nothing is saved until you click **Save Both**, and **Cancel** leaves your
+work as it was. After **Save Both**, you can't undo the steps from before it, because that would take out the changes of the other person.
+
+These rules keep the result a model that works:
+
+- **Values that belong together stay together.** If you change R1 of a line and Ana changes X1, then you choose one of the two sets of
+  impedances. Otherwise the line would have data that nobody entered. The ratings, the connection, and the settings of a relay element
+  are also sets.
+- **An item brings what it needs.** If you keep a relay, its line stays too. Such a row says what it goes with.
+- **A number is used once.** If you both added a bus 70, yours gets the next free number, and a message below the list says so. Everything that
+  refers to it follows.
+- **Places on the diagram are never a question.** If you both moved a bus, theirs counts. To change that, open **Drawing and results**.
+- **The model is checked.** If both versions together have a problem that neither has alone, such as two swing buses, Vail shows it before it
+  saves.
+
+If the file is saved yet again while you review, **Save Both** loads the newest version into the list and keeps your choices.
+
+> **Caution:** Vail can't know what two changes mean together. If you raise a pickup and Ana adds a line that feeds the same fault, both
+> changes fit into the file, but the relays might not coordinate anymore. Run your studies again after you save both.
+
+In the C++ code, `Merge` makes two lists with the comparison from [Compare two versions](#compare): what you changed, and what the other
+person changed. It puts them together into one list, and then applies that to the version that you both started from.
 
 ### Copies on your computer {#local-copies}
 
@@ -821,11 +869,14 @@ The following table lists the files behind this chapter.
 | `src/project/compare.cpp` | The comparison of two versions |
 | `src/project/field_names.cpp` | What each field is called in that list, and its unit |
 | `src/app/compare_panel.cpp` | The **Changes** panel |
+| `src/project/merge.cpp` | Bringing the changes of two people together |
+| `src/app/review_panel.cpp` | The **Review** panel |
 | `src/study/search_common.cpp` | The fingerprint of the network and the relays |
 | `src/app/document.cpp` | Opening and saving in the window, and the undo history |
 | `tests/test_study_file.cpp` | Round trips, old versions, and damaged files |
 | `tests/test_model_file.cpp` | Newer versions, copies, and four programs that save one file at once |
 | `tests/test_compare.cpp` | Identities, and 300 random pairs of studies that are compared and then made equal |
+| `tests/test_merge.cpp` | Each row of the table of results, and 600 random rounds of edits on two sides |
 | `tests/test_exchange.cpp` | PSS/E data by hand and in round trips, equipment text, and waveforms |
 
 ## What to remember
@@ -836,7 +887,7 @@ The following table lists the files behind this chapter.
 - Every field is written, also when it has its default. A missing key takes the default, and an unknown key is lost at the next save.
 - A file opens completely or not at all. Every reference is checked before the study replaces the one that is open.
 - A save writes a second file and renames it, so the earlier version survives a failure.
-- A save never replaces a version that you haven't seen. If someone else saved the file, you choose what happens.
+- A save never replaces a version that you haven't seen. If someone else saved the file, you review the changes of both.
 - Unsaved work is kept on your computer, so it survives a crash.
 - The exchange formats are partial. Read the messages of an import before you rely on it.
 

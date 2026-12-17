@@ -155,7 +155,8 @@ The document also keeps two counters, and it saves the study safely:
 - `revision` goes up with every change, undo and redo included. Scripts use it to find out whether their copy is out of date.
 - `opened` goes up when another study takes the place of this one, so a panel knows when to forget its selection.
 - Saving writes a temporary file and swaps it into place, so a failed save keeps the previous version.
-- If someone else saved the file since you opened it, saving is refused. [Study files](14-study-files.md#newer-version) explains the check.
+- If someone else saved the file since you opened it, saving is refused. The document also keeps the study
+  as it was in the file, and the [review](14-study-files.md#review) starts from that.
 
 Two helpers work beside the document. `WorkCopy` writes unsaved work to your computer in the background. `FileWatch` looks every 30 seconds
 whether the file has a newer version. A server that doesn't answer can block a program for minutes, so each look runs in a thread
@@ -818,6 +819,7 @@ The following table lists the main files of this chapter. [Source map](C-source-
 | `src/app/relays_panel.cpp`, `coordination_panel.cpp` | Relay settings, and the charts of the coordination window |
 | `src/app/study_results.cpp`, `pair_cases.cpp` | `StudyRunner`, `SearchRunner`, and the tables with their results |
 | `src/app/compare_panel.cpp` | The list of changes, and what to mark for it |
+| `src/app/review_panel.cpp` | Your changes and those of someone else, with the choice between them |
 | `src/app/script_host.cpp`, `script_editor.cpp` | The Python process, and the editor |
 | `src/app/theme.cpp` | All colors, the style sheet, and icons |
 | `tests/test_app.cpp` | Tests of the window |

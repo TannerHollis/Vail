@@ -7,6 +7,7 @@
 #include "pair_cases.hpp"
 #include "panels.hpp"
 #include "relays_panel.hpp"
+#include "review_panel.hpp"
 #include "results_panel.hpp"
 #include "script_assist.hpp"
 #include "script_host.hpp"
@@ -74,7 +75,7 @@ private:
     bool save_as();
     bool save_to(const QString& path);
     /// Someone else saved the open file. True if the study is saved now, under another name.
-    bool ask_about_newer(bool saving);
+    bool ask_about_newer();
     void update_newer();
     void export_pdf();
     void show_equipment(Ref ref);
@@ -84,6 +85,13 @@ private:
     void check_model();
     /// List and mark what differs from the version in a file, until the user stops it or opens another study.
     void compare_with(const QString& path);
+    /// Bring together what you and someone else changed in the open file.
+    bool start_review();
+    void update_review();
+    void show_review();
+    void stop_review();
+    void finish_review();
+    void show_decision(const project::Decision& decision);
     void update_comparison();
     void mark_differences();
     void stop_comparing();
@@ -236,6 +244,16 @@ private:
     QListWidget* issues_;
     ComparePanel* compare_;
     QDockWidget* compare_dock_;
+    ReviewPanel* review_;
+    QDockWidget* review_dock_;
+    QTimer review_wait_;
+    std::shared_ptr<const Study> theirs_; // the version to review; null without a review
+    project::FileState theirs_file_;
+    int review_open_{-1}; // see Document::opened()
+    QString review_path_;
+    project::Choices choices_;
+    std::unique_ptr<const project::Merge> merge_;
+    project::Merged merged_;
     QTimer compare_wait_;
     std::shared_ptr<const Study> compared_; // the other version; null when nothing is compared
     QString compared_name_;

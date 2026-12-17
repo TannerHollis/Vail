@@ -42,6 +42,7 @@ void run_open_conductor_tests();
 void run_sparse_tests();
 void run_exchange_tests();
 void run_compare_tests();
+void run_merge_tests();
 void run_model_file_tests(const char* program);
 int save_over_and_over(const char* path, const char* name);
 } // namespace vail::tests

@@ -18,7 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PACKAGE = HERE.parents[1] / "python" / "vail"
 TARGET = HERE / "B-scripting-reference.md"
-FILES = ("__init__", "_base", "equipment", "_study", "_pairs", "results", "table", "_compare", "_live")
+FILES = ("__init__", "_base", "equipment", "_study", "_pairs", "results", "table", "_compare", "_merge", "_live")
 
 # Described once, not again in each class that has them.
 COMMON = {"Equipment", "Generic", "object", "NamedTuple", "Collection", "Elements"}
@@ -107,6 +107,10 @@ GROUPS = [
      "`vail.compare(a, b)` lists what differs between two studies. [Study files](14-study-files.md#compare) explains how items are matched.",
      [("Comparison", "From `vail.compare(before, after)`. It is a tuple of `Change`."), ("Change", "One item of a `Comparison`."),
       ("FieldChange", "From `change.fields`.")]),
+    ("Merging", "merging",
+     "`vail.merge(base, mine, theirs)` brings the changes of two studies together. [Scripting with Python](16-python.md#merge) has an example.",
+     [("Merged", "From `vail.merge(base, mine, theirs)`. It is a tuple of `MergedChange`."), ("MergedChange", "One item of a `Merged`."),
+      ("MergedValue", "From `change.values`.")]),
     ("Tables and the window", "tables", "Tables hold rows for printing and export. The object `vail.view` exists in scripts that run in the window.",
      [("Table", "From the `table` methods, or `vail.Table(columns, rows)`."), ("View", "This is `vail.view`.")]),
 ]
@@ -127,7 +131,7 @@ def read() -> None:
         for node in ast.parse((PACKAGE / f"{file}.py").read_text(encoding="utf-8")).body:
             if isinstance(node, ast.ClassDef):
                 classes[node.name] = node
-            elif isinstance(node, ast.FunctionDef) and not node.name.startswith("_") and file in ("__init__", "results", "_compare"):
+            elif isinstance(node, ast.FunctionDef) and not node.name.startswith("_") and file in ("__init__", "results", "_compare", "_merge"):
                 functions.setdefault(node.name, node)
             elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Subscript) and ast.unparse(node.value.value) == "Literal":
                 choices.append((ast.unparse(node.targets[0]), node.value.slice))

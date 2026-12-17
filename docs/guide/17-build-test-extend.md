@@ -114,7 +114,7 @@ There are three suites, and the following table shows what each one covers.
 | Name in CTest | Program | What it tests |
 |---|---|---|
 | `vail_unit_tests` | `vail_tests.exe` | Solvers, protection, studies, files, editing, and the C interface |
-| `vail_python_tests` | `python/tests/test_vail.py` | The `vail` package, with 91 tests |
+| `vail_python_tests` | `python/tests/test_vail.py` | The `vail` package, with 93 tests |
 | `vail_app_tests` | `vail_app_tests.exe` | The window, driven with a simulated mouse and keyboard |
 
 The window tests run without showing anything on the screen. They need the Qt files on the search path and a few environment
@@ -306,6 +306,9 @@ Follow these steps:
 
 The tests catch steps 3 and 6. The Python tests compare `equipment.py` with the present list, and they fail if a field has no
 description. The comparison tests in `tests/test_compare.cpp` fail if a field has no label.
+
+A field that depends on others belongs to a set in `group_of()` in `src/project/merge.cpp`. Otherwise, a review could take it from one person
+and the others from another.
 
 ## Add a relay curve
 

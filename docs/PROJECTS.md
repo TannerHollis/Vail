@@ -62,8 +62,8 @@ If both had changed the same rating, the list would show both values, and Ana wo
 
 | Today | What it means for this plan |
 | --- | --- |
-| Vail works on a copy, and checks the file before it saves | Nobody's work is overwritten. But the only way out is **Save As**, until changes can be reviewed |
-| The comparison lists what differs, and can apply the list to a model | Reviewing changes needs two comparisons with the version that you opened |
+| Vail works on a copy, and checks the file before it saves | Nobody's work is overwritten |
+| The comparison lists what differs, and can apply the list to a model | The review of changes builds on it |
 | A made-up model with 3,000 buses and no relays is 4.2 MB of text, or 0.2 MB compressed | A thousand whole versions would be over 200 MB, so the history has to store differences |
 
 ## Step 1: Permanent identities (built)
@@ -106,8 +106,8 @@ first model gives exactly the second one.
 
 This is the part that protects people, so it came first and works by itself. The guide describes it in *How saving protects your work*.
 
-**Saving** compares the file with what it was when you opened it. If someone else saved it, Vail writes nothing, and offers **Save As** or the
-list of differences. A hidden file beside the model makes others wait for the moment of the save.
+**Saving** compares the file with what it was when you opened it. If someone else saved it, Vail writes nothing, and offers the review of
+step 4 or **Save As**. A hidden file beside the model makes others wait for the moment of the save.
 
 **A version has a random name**, like the hash of a commit, in the first lines of the file. A hash of the contents wouldn't help on a slow
 server, because computing it means reading the whole file. The name can be read with the first 4 KB. The hash is still there: it decides
@@ -125,9 +125,9 @@ version, and compares the whole file in the background.
 OneDrive copies files between computers with a delay. If two people save within that delay, both saves succeed, and OneDrive later keeps
 one of them under another name, such as `North-ANA-PC.json`. No program can prevent this. Vail can notice it: if such a file appears beside
 the model and has the same origin, then Vail can offer to bring in its changes. The same holds for people who were offline. This isn't built
-yet, because it needs the review of step 4.
+yet, because it needs the common version from the history of step 5.
 
-## Step 4: Review changes
+## Step 4: Review changes (built)
 
 The review looks at three models: the one that both sides started from, yours, and theirs. The first one is what tells "you deleted this
 line" from "someone else added it". After opening, it is the model as opened.
@@ -139,21 +139,28 @@ line" from "someone else added it". After opening, it is the model as opened.
 | Same change | Same change | That change |
 | Changed | Changed differently | You choose |
 | Deleted | Changed | You choose |
+| Deleted | Only moved on the diagram | Deleted |
 | Deleted something | Added something that needs it, such as a relay group on the deleted line | Keep both, or delete both |
 
-**In the window**, this is the **Changes** panel of today with a tick for each item and a column for each side. Choices that are open are
-at the top, and everything else is already ticked. The diagram marks both sides.
+**In the window**, this is the **Review** panel, with a tick for each change and a column for each side. Choices that are open are
+at the top, and everything else is already ticked. The diagram marks what the result changes in the open model.
 
 **Values that belong together stay together.** If you change R1 of a line and someone else changes X1, each change is fine, but the
 result is a line that nobody entered. So you choose between groups of fields: the impedances, the ratings, the connection, the position
 on the diagram. For relays the unit is one element.
 
 **Numbers.** If two different items have the same number, one of them gets a new one, and every reference to it follows. For buses,
-Vail asks, because bus numbers are used outside Vail.
+the review says so, because bus numbers are used outside Vail. It isn't a question: one of the two has to change in any case, and theirs
+is already in a file that others can have. Two new items with the same name are also mentioned, because they can be the same thing twice.
 
 **Leaving changes out.** You can leave out anything that nothing else needs. If you leave out a line, its relays stay out too.
 
 **Positions on the diagram** never need a choice. If both sides moved something, theirs stays, and the list says so.
+
+**Clean-up isn't a choice.** If you delete a line, the cases that had it out of service lose that outage. If the line stays after all,
+so does the outage.
+
+**Undo** can't go back behind a review, because it would take out the changes of the other person.
 
 **Before the result is saved**, it goes through the same checks as a file that is opened, and through the model check. Problems that were
 there before don't stop you. New ones do. Searches for worst cases that no longer fit are marked, as they are today.

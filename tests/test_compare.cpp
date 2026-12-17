@@ -1,3 +1,4 @@
+#include "random_edits.hpp"
 #include "test_harness.hpp"
 
 #include <vail/core/benchmarks.hpp>
@@ -12,28 +13,12 @@
 
 namespace vail::tests {
 
-namespace {
-
 using namespace project;
 using io::JsonModelIO;
-using What = ItemChange::What;
 
-Study sample() {
-    Study s{benchmarks::create_aspen_benchmark_6bus(), benchmarks::create_aspen_benchmark_relays(), {}, {}};
-    study::CaseStudy flows;
-    flows.id = 1;
-    flows.name = "Peak";
-    flows.type = study::StudyType::PowerFlow;
-    s.cases.studies.push_back(flows);
-    study::Contingency c;
-    c.id = 1;
-    c.study_id = 1;
-    c.name = "T1 out";
-    c.outages = {{Kind::Transformer2W, 1}};
-    s.cases.contingencies.push_back(c);
-    edit::derive_identities(s);
-    return s;
-}
+namespace {
+
+using What = ItemChange::What;
 
 std::vector<std::string> identities(Study s) {
     std::vector<std::string> all;
@@ -283,41 +268,6 @@ void test_every_field_has_a_name() {
     VAIL_CHECK(count > 300);
 }
 
-/// Some change that an engineer could make.
-void change_something(Study& s, std::mt19937& random) {
-    const auto pick = [&random](std::size_t n) { return static_cast<std::size_t>(random() % n); };
-    const Real factor = 0.5 + static_cast<Real>(random() % 1000) / 1000.0;
-    NetworkModel& n = s.network;
-    switch (pick(16)) {
-        case 0: if (!n.lines().empty()) n.lines_mut()[pick(n.lines().size())].x1_pu *= factor; break;
-        case 1: if (n.lines().size() > 2) edit::remove(s, {{Kind::Line, n.lines()[pick(n.lines().size())].id}}); break;
-        case 2: if (n.buses().size() > 4) edit::remove(s, {{Kind::Bus, n.buses()[pick(n.buses().size())].id}}); break;
-        case 3: edit::renumber_bus(s, n.buses()[pick(n.buses().size())].id, 100 + static_cast<int>(pick(400))); break;
-        case 4: edit::paste(s, edit::extract(s, {{Kind::Bus, n.buses()[0].id}, {Kind::Bus, n.buses().back().id}}), 40.0, 40.0); break;
-        case 5: n.buses_mut()[pick(n.buses().size())].pos_x += 10.0; break;
-        case 6: if (!n.lines().empty()) (void)edit::add_relay(n, s.relay_groups, {Kind::Line, n.lines()[pick(n.lines().size())].id}, End::Second); break;
-        case 7: if (!s.relay_groups.empty()) {
-            auto& rg = s.relay_groups[pick(s.relay_groups.size())];
-            rg.devices.push_back({edit::free_device_name(rg), "Primary", "", "", "", "", "", "", true, {}});
-            std::reverse(rg.devices.begin(), rg.devices.end());
-        } break;
-        case 8: if (!s.relay_groups.empty()) {
-            auto& zones = s.relay_groups[pick(s.relay_groups.size())].distance_zones;
-            if (!zones.empty()) zones.erase(zones.begin() + static_cast<std::ptrdiff_t>(pick(zones.size())));
-        } break;
-        case 9: if (!s.relay_groups.empty()) s.relay_groups[0].oc_elements.push_back(edit::blank_overcurrent(n, s.relay_groups[0])); break;
-        case 10: if (!s.cases.contingencies.empty()) (void)study::duplicate_contingency(s.cases, s.cases.contingencies[0].id); break;
-        case 11: if (!n.lines().empty()) n.lines_mut()[0].graphic.bends.push_back({factor, 3.0}); break;
-        case 12: if (!s.relay_groups.empty()) edit::remove_relay(s.relay_groups, s.relay_groups[pick(s.relay_groups.size())].id); break;
-        case 13: s.cases.coordination.min_margin_sec = factor; break;
-        case 14: if (!s.relay_groups.empty()) s.relay_groups.back().pilot_scheme.remote_relay_group_id = s.relay_groups[0].id; break;
-        case 15: if (!s.cases.contingencies.empty() && !n.lines().empty()) s.cases.contingencies.back().outages = {{Kind::Line, n.lines()[0].id}}; break;
-        default: break;
-    }
-    edit::settle_identities(s);
-    study::forget_missing_relays(s);
-}
-
 void test_applying_gives_the_other_one() {
     std::mt19937 random(7);
     std::size_t seen = 0;
@@ -342,6 +292,61 @@ void test_applying_gives_the_other_one() {
 }
 
 } // namespace
+
+edit::Study sample() {
+    Study s{benchmarks::create_aspen_benchmark_6bus(), benchmarks::create_aspen_benchmark_relays(), {}, {}};
+    study::CaseStudy flows;
+    flows.id = 1;
+    flows.name = "Peak";
+    flows.type = study::StudyType::PowerFlow;
+    s.cases.studies.push_back(flows);
+    study::Contingency c;
+    c.id = 1;
+    c.study_id = 1;
+    c.name = "T1 out";
+    c.outages = {{Kind::Transformer2W, 1}};
+    s.cases.contingencies.push_back(c);
+    edit::derive_identities(s);
+    return s;
+}
+
+void change_something(edit::Study& s, std::mt19937& random) {
+    const auto pick = [&random](std::size_t n) { return static_cast<std::size_t>(random() % n); };
+    const Real factor = 0.5 + static_cast<Real>(random() % 1000) / 1000.0;
+    NetworkModel& n = s.network;
+    switch (pick(16)) {
+        case 0: if (!n.lines().empty()) n.lines_mut()[pick(n.lines().size())].x1_pu *= factor; break;
+        case 1: if (n.lines().size() > 2) edit::remove(s, {{Kind::Line, n.lines()[pick(n.lines().size())].id}}); break;
+        case 2: if (n.buses().size() > 4) edit::remove(s, {{Kind::Bus, n.buses()[pick(n.buses().size())].id}}); break;
+        case 3: edit::renumber_bus(s, n.buses()[pick(n.buses().size())].id, 100 + static_cast<int>(pick(400))); break;
+        case 4: edit::paste(s, edit::extract(s, {{Kind::Bus, n.buses()[0].id}, {Kind::Bus, n.buses().back().id}}), 40.0, 40.0); break;
+        case 5: n.buses_mut()[pick(n.buses().size())].pos_x += 10.0; break;
+        case 6: if (!n.lines().empty()) (void)edit::add_relay(n, s.relay_groups, {Kind::Line, n.lines()[pick(n.lines().size())].id}, End::Second); break;
+        case 7: if (!s.relay_groups.empty()) {
+            auto& rg = s.relay_groups[pick(s.relay_groups.size())];
+            rg.devices.push_back({edit::free_device_name(rg), "Primary", "", "", "", "", "", "", true, {}});
+            std::reverse(rg.devices.begin(), rg.devices.end());
+        } break;
+        case 8: if (!s.relay_groups.empty()) {
+            auto& zones = s.relay_groups[pick(s.relay_groups.size())].distance_zones;
+            if (!zones.empty()) zones.erase(zones.begin() + static_cast<std::ptrdiff_t>(pick(zones.size())));
+        } break;
+        case 9: if (!s.relay_groups.empty()) {
+            auto e = edit::blank_overcurrent(n, s.relay_groups[0]);
+            e.id = edit::free_element_name(s.relay_groups[0], e.id);
+            s.relay_groups[0].oc_elements.push_back(e);
+        } break;
+        case 10: if (!s.cases.contingencies.empty()) (void)study::duplicate_contingency(s.cases, s.cases.contingencies[0].id); break;
+        case 11: if (!n.lines().empty()) n.lines_mut()[0].graphic.bends.push_back({factor, 3.0}); break;
+        case 12: if (!s.relay_groups.empty()) edit::remove_relay(s.relay_groups, s.relay_groups[pick(s.relay_groups.size())].id); break;
+        case 13: s.cases.coordination.min_margin_sec = factor; break;
+        case 14: if (!s.relay_groups.empty()) s.relay_groups.back().pilot_scheme.remote_relay_group_id = s.relay_groups[0].id; break;
+        case 15: if (!s.cases.contingencies.empty() && !n.lines().empty()) s.cases.contingencies.back().outages = {{Kind::Line, n.lines()[0].id}}; break;
+        default: break;
+    }
+    edit::settle_identities(s);
+    study::forget_missing_relays(s);
+}
 
 void run_compare_tests() {
     test_identities();

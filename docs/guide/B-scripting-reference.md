@@ -1476,6 +1476,55 @@ The following table lists the properties of a `FieldChange`.
 | <span style="white-space:nowrap">`about`</span> | <span style="white-space:nowrap">`str`</span> | "drawing" for a place on the diagram, "results" for what follows from the rest, such as accepted numbers. One of "model", "drawing", "results". |
 | <span style="white-space:nowrap">`name`</span> | <span style="white-space:nowrap">`str`</span> | The name of the value in the file, such as "x1_pu". |
 
+## Merging {#merging}
+
+`vail.merge(base, mine, theirs)` brings the changes of two studies together. [Scripting with Python](16-python.md#merge) has an example.
+
+### Merged {#merged}
+
+What became of the changes of both: one MergedChange for each. From `vail.merge(base, mine, theirs)`. It is a tuple of `MergedChange`.
+
+The following table lists the properties of a `Merged`.
+
+| Property | Type | Description |
+|---|---|---|
+| <span style="white-space:nowrap">`study`</span> | <span style="white-space:nowrap">`Study \| None`</span> | The study with the changes of both. None while there are conflicts. |
+| <span style="white-space:nowrap">`notes`</span> | <span style="white-space:nowrap">`tuple[str, ...]`</span> | What had to change so that both fit, such as the number of a bus, and what looks like the same thing twice. |
+| <span style="white-space:nowrap">`by_number`</span> | <span style="white-space:nowrap">`bool`</span> | True if something that both added was matched by its number, because a file is older than identities. |
+| <span style="white-space:nowrap">`conflicts`</span> | <span style="white-space:nowrap">`tuple[MergedChange,`</span><br><span style="white-space:nowrap">`...]`</span> | What both changed in different ways, and nobody has chosen between. *Read only.* |
+
+### MergedChange {#mergedchange}
+
+An item that was added or deleted, or values of an item that belong together, such as the impedances of a line. One item of a `Merged`.
+
+The following table lists the properties of a `MergedChange`.
+
+| Property | Type | Description |
+|---|---|---|
+| <span style="white-space:nowrap">`kind`</span> | <span style="white-space:nowrap">`str`</span> | Such as "Line" or "Distance zone". |
+| <span style="white-space:nowrap">`name`</span> | <span style="white-space:nowrap">`str`</span> | Its name. |
+| <span style="white-space:nowrap">`within`</span> | <span style="white-space:nowrap">`str`</span> | The relay group or study that it belongs to, or an empty text. |
+| <span style="white-space:nowrap">`label`</span> | <span style="white-space:nowrap">`str`</span> | What the values are, such as "Impedances". Empty if it is about the whole item. |
+| <span style="white-space:nowrap">`about`</span> | <span style="white-space:nowrap">`str`</span> |  One of "model", "drawing", "results". |
+| <span style="white-space:nowrap">`mine`</span> | <span style="white-space:nowrap">`str`</span> | What your study did with it. Empty for nothing. One of "added", "deleted", "changed", "". |
+| <span style="white-space:nowrap">`theirs`</span> | <span style="white-space:nowrap">`str`</span> | What the other study did with it. One of "added", "deleted", "changed", "". |
+| <span style="white-space:nowrap">`taken`</span> | <span style="white-space:nowrap">`str`</span> | Whose version is in the result. "both" if they made the same change, and empty while that has to be chosen. One of "mine", "theirs", "both", "". |
+| <span style="white-space:nowrap">`because`</span> | <span style="white-space:nowrap">`str`</span> | The item that it goes with, or that needs it, if that decided. Otherwise empty. |
+| <span style="white-space:nowrap">`values`</span> | <span style="white-space:nowrap">`tuple[MergedValue,`</span><br><span style="white-space:nowrap">`...]`</span> |  |
+
+### MergedValue {#mergedvalue}
+
+One value that at least one of them changed. From `change.values`.
+
+The following table lists the properties of a `MergedValue`.
+
+| Property | Type | Description |
+|---|---|---|
+| <span style="white-space:nowrap">`field`</span> | <span style="white-space:nowrap">`str`</span> | What it is, as the dialogs call it, such as "X1". |
+| <span style="white-space:nowrap">`base`</span> | <span style="white-space:nowrap">`str`</span> | The value that both started from, with its unit. |
+| <span style="white-space:nowrap">`mine`</span> | <span style="white-space:nowrap">`str`</span> |  |
+| <span style="white-space:nowrap">`theirs`</span> | <span style="white-space:nowrap">`str`</span> |  |
+
 ## Tables and the window {#tables}
 
 Tables hold rows for printing and export. The object `vail.view` exists in scripts that run in the window.

@@ -1,3 +1,4 @@
+#include "records.hpp"
 #include "words.hpp"
 
 #include <vail/io/model_io.hpp>
@@ -33,9 +34,6 @@ constexpr Section kSections[] = {
 constexpr Section kParts[] = {{"devices", RecordKind::Device}, {"oc_elements", RecordKind::Overcurrent}, {"distance_zones", RecordKind::Zone},
                               {"diff_elements", RecordKind::Differential}};
 
-bool is_part(RecordKind kind) {
-    return std::any_of(std::begin(kParts), std::end(kParts), [kind](const Section& s) { return s.kind == kind; });
-}
 const char* section_name(RecordKind kind) {
     for (const auto& s : kSections) if (s.kind == kind) return s.name;
     for (const auto& s : kParts) if (s.kind == kind) return s.name;
@@ -45,25 +43,6 @@ const char* number_field(RecordKind kind) { return kind == RecordKind::Coverage 
 bool has_identity(RecordKind kind) { return kind != RecordKind::Pair && kind != RecordKind::Coverage; }
 
 // --- Values ----------------------------------------------------------------------------------------------------------------
-
-/// With `rounded`, numbers that only differ by the last digits are the same: both went through a change of base.
-bool same(const Value& a, const Value& b, bool rounded) {
-    if (a.data.index() != b.data.index()) return false;
-    if (const auto* x = std::get_if<double>(&a.data)) {
-        const double y = std::get<double>(b.data);
-        return *x == y || (rounded && std::abs(*x - y) <= 1e-9 * std::max(std::abs(*x), std::abs(y)));
-    }
-    if (const auto* x = a.array()) {
-        return std::equal(x->begin(), x->end(), b.array()->begin(), b.array()->end(), [rounded](const Value& p, const Value& q) { return same(p, q, rounded); });
-    }
-    if (const auto* x = a.object()) {
-        return std::equal(x->begin(), x->end(), b.object()->begin(), b.object()->end(),
-                          [rounded](const auto& p, const auto& q) { return p.first == q.first && same(p.second, q.second, rounded); });
-    }
-    if (const auto* s = std::get_if<std::string>(&a.data)) return *s == std::get<std::string>(b.data);
-    if (const auto* f = std::get_if<bool>(&a.data)) return *f == std::get<bool>(b.data);
-    return true;
-}
 
 int number_of(const Object& record, const char* key) {
     const auto* v = io::json::find(record, key);
@@ -134,33 +113,6 @@ Topic topic_of(RecordKind kind, const std::string& field, bool found_by_search) 
 }
 
 // --- Matching --------------------------------------------------------------------------------------------------------------
-
-/// {kind: {number: what tells the record apart in any version of the model}}
-using Keys = std::map<RecordKind, std::map<int, std::string>>;
-
-Keys keys_of(Study& s) {
-    Keys keys;
-    edit::for_each_identity(s, [&keys](RecordKind kind, int number, const std::string& name, Identity& uid) {
-        if (name.empty() && !is_part(kind)) keys[kind][number] = uid.text;
-    });
-    const auto relay = [&keys](int number) {
-        const auto& relays = keys[RecordKind::RelayGroup];
-        const auto it = relays.find(number);
-        return it == relays.end() ? "?" + std::to_string(number) : it->second;
-    };
-    for (const auto& p : s.cases.pairs) {
-        keys[RecordKind::Pair][p.id] = relay(p.primary_id) + " > " + relay(p.backup_id) + " > " + std::to_string(static_cast<int>(p.kind));
-    }
-    std::set<std::string> used;
-    for (const auto& c : s.cases.pair_cases) {
-        if (c.custom) continue;
-        std::string key = keys[RecordKind::Pair][c.pair_id] + " > " + c.check.primary + " > " + c.check.backup + " > " + std::to_string(static_cast<int>(c.type));
-        while (!used.insert(key).second) key += "+";
-        keys[RecordKind::PairCase][c.id] = key;
-    }
-    for (const auto& c : s.cases.coverage) keys[RecordKind::Coverage][c.relay_id] = relay(c.relay_id);
-    return keys;
-}
 
 /// One version, ready to compare: with its numbers as in the first one.
 struct Side {
@@ -370,7 +322,10 @@ struct Comparer {
             for (const auto& [number, key] : numbers) free = std::max(free, number);
             for (const auto& [number, key] : numbers) {
                 const auto it = known.find(key);
-                moved[kind][number] = it != known.end() ? it->second : ++free;
+                // Something new keeps its number if the first model has none like it. A merge relies on that.
+                const auto taken = old_keys.find(kind);
+                const bool fits = taken == old_keys.end() || !taken->second.contains(number);
+                moved[kind][number] = it != known.end() ? it->second : fits ? number : ++free;
                 if (it != known.end() && has_identity(kind) && from_number({key})) out.by_number = true;
             }
         }
@@ -436,6 +391,52 @@ Array& list_to_change(Object& record, const char* key) {
 }
 
 } // namespace
+
+bool is_part(RecordKind kind) {
+    return std::any_of(std::begin(kParts), std::end(kParts), [kind](const Section& s) { return s.kind == kind; });
+}
+/// With `rounded`, numbers that only differ by the last digits are the same: both went through a change of base.
+bool same(const Value& a, const Value& b, bool rounded) {
+    if (a.data.index() != b.data.index()) return false;
+    if (const auto* x = std::get_if<double>(&a.data)) {
+        const double y = std::get<double>(b.data);
+        return *x == y || (rounded && std::abs(*x - y) <= 1e-9 * std::max(std::abs(*x), std::abs(y)));
+    }
+    if (const auto* x = a.array()) {
+        return std::equal(x->begin(), x->end(), b.array()->begin(), b.array()->end(), [rounded](const Value& p, const Value& q) { return same(p, q, rounded); });
+    }
+    if (const auto* x = a.object()) {
+        return std::equal(x->begin(), x->end(), b.object()->begin(), b.object()->end(),
+                          [rounded](const auto& p, const auto& q) { return p.first == q.first && same(p.second, q.second, rounded); });
+    }
+    if (const auto* s = std::get_if<std::string>(&a.data)) return *s == std::get<std::string>(b.data);
+    if (const auto* f = std::get_if<bool>(&a.data)) return *f == std::get<bool>(b.data);
+    return true;
+}
+
+Keys keys_of(Study& s) {
+    Keys keys;
+    edit::for_each_identity(s, [&keys](RecordKind kind, int number, const std::string& name, Identity& uid) {
+        if (name.empty() && !is_part(kind)) keys[kind][number] = uid.text;
+    });
+    const auto relay = [&keys](int number) {
+        const auto& relays = keys[RecordKind::RelayGroup];
+        const auto it = relays.find(number);
+        return it == relays.end() ? "?" + std::to_string(number) : it->second;
+    };
+    for (const auto& p : s.cases.pairs) {
+        keys[RecordKind::Pair][p.id] = relay(p.primary_id) + " > " + relay(p.backup_id) + " > " + std::to_string(static_cast<int>(p.kind));
+    }
+    std::set<std::string> used;
+    for (const auto& c : s.cases.pair_cases) {
+        if (c.custom) continue;
+        std::string key = keys[RecordKind::Pair][c.pair_id] + " > " + c.check.primary + " > " + c.check.backup + " > " + std::to_string(static_cast<int>(c.type));
+        while (!used.insert(key).second) key += "+";
+        keys[RecordKind::PairCase][c.id] = key;
+    }
+    for (const auto& c : s.cases.coverage) keys[RecordKind::Coverage][c.relay_id] = relay(c.relay_id);
+    return keys;
+}
 
 Topic ItemChange::topic() const {
     // Something new with nothing in it but a place is still something new, unless all it has came from a search.

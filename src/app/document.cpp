@@ -28,7 +28,7 @@ private:
 };
 
 Document::Document(QObject* parent)
-    : QObject(parent), study_(std::make_shared<Study>()), work_([this] { return WorkCopy::Work{modified() ? study_ : nullptr, path_, file_}; }) {
+    : QObject(parent), study_(std::make_shared<Study>()), work_([this] { return WorkCopy::Work{modified() ? study_ : nullptr, path_, file_, base_}; }) {
     undo_.setUndoLimit(200);
     connect(&watch_, &FileWatch::file_changed, this, [this](const project::FileState& now) {
         newer_ = now;
@@ -71,7 +71,18 @@ void Document::reset(Study study, const QString& path) {
     work_.clear();
     follow(path, {}, false);
     ++opened_;
+    base_ = path.isEmpty() ? nullptr : std::make_shared<const Study>(study);
     show(std::make_shared<const Study>(std::move(study)), Change::Network);
+    emit path_changed();
+}
+
+void Document::bring_in(Study result, std::shared_ptr<const Study> theirs, const project::FileState& file) {
+    edit::settle_identities(result);
+    undo_.clear();
+    undo_.resetClean(); // nobody has saved this yet
+    follow(path_, file, false);
+    base_ = std::move(theirs);
+    show(std::make_shared<const Study>(std::move(result)), Change::Network);
     emit path_changed();
 }
 
@@ -92,6 +103,7 @@ void Document::recover(const WorkCopy::Left& left) {
     const auto work = WorkCopy::read(left);
     reset(*work.study, work.path);
     follow(work.path, work.file, false);
+    base_ = work.base;
     watch_.look();
     undo_.resetClean();
     work_.write_now();
@@ -112,6 +124,7 @@ void Document::save(const QString& path) {
     }
     cache().keep(path.toStdString(), saved);
     follow(path, saved.state, false);
+    base_ = study_;
     undo_.setClean();
     work_.clear(); // also if it was clean, as after a crash
     emit path_changed();

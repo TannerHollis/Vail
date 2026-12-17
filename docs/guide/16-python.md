@@ -269,6 +269,47 @@ the diagram, use `.about("model")`. To get a table for Excel, use `.table().to_e
 A line is recognized by its identity, `line.uid`, which stays the same when you change its name or number.
 [Study files](14-study-files.md#identities) explains identities.
 
+## Bring the changes of two people together {#merge}
+
+The function `vail.merge` does the [review of the window](14-study-files.md#review) in a script. It takes the study that both started from, and
+the two studies that came from it:
+
+```python
+import vail
+
+base = vail.sample("6-bus")
+mine, theirs = base.copy(), base.copy()
+mine.lines[1].rate_a_mva = 200
+mine.buses[4].name = "SUBB 230"
+theirs.lines[1].rate_a_mva = 180
+theirs.loads[1].p_mw = 95
+
+print(vail.merge(base, mine, theirs))
+result = vail.merge(base, mine, theirs, choose="theirs")
+print(result)
+print(result.study.lines[1].rate_a_mva, result.study.buses[4].name)
+```
+
+The output is as follows:
+
+```output
+To choose:
+  Line LINE_2_3_CKT1, Ratings: Rating: 150 MVA → mine 200 MVA, theirs 180 MVA
+3 changes fit together.
+180.0 SUBB 230
+```
+
+Until every conflict has an answer, `result.study` is `None`, so a script can't save half a result by accident. The argument `choose` can
+also be a function. It gets one conflict at a time, and returns `"mine"`, `"theirs"`, or `None` to leave it open:
+
+```python
+def relays_from_me(conflict):
+    return "mine" if conflict.kind in ("Relay group", "Distance zone") else "theirs"
+```
+
+Each of the three can also be a file. If `theirs` is `"north.json"`, then
+`result.study.save("north.json")` replaces that file only if nobody has saved it since.
+
 ## Seven tasks
 
 The first six of the following scripts are complete. They use the sample studies, so you can run them as they are. In the window, replace
@@ -757,7 +798,7 @@ The following table lists the files behind this chapter.
 | `python/vail/equipment.py` | The generated classes |
 | `python/tools/generate_equipment.py` | The generator, with the descriptions of all fields |
 | `python/vail/_base.py`, `_study.py`, `_pairs.py` | Handles, collections, the study, and coordination pairs |
-| `python/vail/_compare.py` | The comparison of two studies |
+| `python/vail/_compare.py`, `_merge.py` | The comparison of two studies, and their changes in one |
 | `python/vail/results.py`, `table.py`, `_xlsx.py`, `_plots.py` | Results, tables, workbooks, and plots |
 | `python/vail/_host.py`, `_live.py`, `_window_backend.py` | Running in the window: messages, live study, and plots |
 | `src/app/script_host.cpp` | Starting, stopping, and answering the Python process |

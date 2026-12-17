@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <mutex>
+#include <utility>
 
 namespace vail::app {
 
@@ -66,7 +67,8 @@ void WorkCopy::write_now() {
         lock_->setStaleLockTime(0); // only the end of this program makes it stale, not its age
         lock_->tryLock();
     }
-    thread_ = std::thread([folder = folder_, work] {
+    const bool new_base = std::exchange(base_, work.base) != work.base;
+    thread_ = std::thread([folder = folder_, work, new_base] {
         try {
             const std::string text = io::JsonModelIO::to_json_string(*work.study);
             const auto& f = work.file;
@@ -77,6 +79,8 @@ void WorkCopy::write_now() {
                                     {"size", QString::number(f.size)},
                                     {"modified", QString::number(f.modified)},
                                     {"sha256", QString::fromStdString(f.sha256)}};
+            if (new_base && work.base) write(folder + "/base.json", QByteArray::fromStdString(io::JsonModelIO::to_json_string(*work.base)));
+            else if (new_base) QFile::remove(folder + "/base.json");
             write(folder + "/about.json", QJsonDocument(about).toJson());
             write(folder + "/study.json", QByteArray::fromStdString(text)); // last, because it is what counts
         } catch (const std::exception&) {
@@ -96,6 +100,7 @@ void WorkCopy::clear() {
     lock_.reset();
     if (!folder_.isEmpty()) QDir(folder_).removeRecursively();
     folder_.clear();
+    base_.reset();
 }
 
 std::vector<WorkCopy::Left> WorkCopy::left_behind() {
@@ -125,6 +130,11 @@ WorkCopy::Work WorkCopy::read(const Left& left) {
     work.path = left.path;
     work.file = {{text("id"), text("by"), text("at")}, about["size"].toString().toULongLong(), about["modified"].toString().toLongLong(), text("sha256")};
     work.study = std::make_shared<const edit::Study>(io::JsonModelIO::from_json_string(read_all(left.folder + "/study.json").toStdString()));
+    try {
+        if (const auto base = read_all(left.folder + "/base.json"); !base.isEmpty()) work.base = std::make_shared<const edit::Study>(io::JsonModelIO::from_json_string(base.toStdString()));
+    } catch (const std::exception&) {
+        // Only a review needs it.
+    }
     return work;
 }
 

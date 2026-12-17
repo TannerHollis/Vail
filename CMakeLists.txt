@@ -47,6 +47,7 @@ set(VAIL_CORE_SOURCES
     src/edit/records.cpp
     src/project/compare.cpp
     src/project/field_names.cpp
+    src/project/merge.cpp
     src/project/model_file.cpp
     src/project/words.cpp
     src/study/building.cpp
@@ -132,6 +133,7 @@ if(VAIL_BUILD_APP)
             src/app/case_dialogs.cpp src/app/case_dialogs.hpp
             src/app/cases.cpp src/app/cases.hpp
             src/app/compare_panel.cpp src/app/compare_panel.hpp
+            src/app/review_panel.cpp src/app/review_panel.hpp
             src/app/coordination_panel.cpp src/app/coordination_panel.hpp
             src/app/curve_plot.cpp src/app/curve_plot.hpp
             src/app/document.cpp src/app/document.hpp
@@ -212,6 +214,7 @@ if(VAIL_BUILD_TESTS)
         tests/test_open_conductors.cpp
         tests/test_sparse.cpp
         tests/test_compare.cpp
+        tests/test_merge.cpp
         tests/test_model_file.cpp
         tests/test_exchange.cpp
     )

@@ -22,7 +22,17 @@ enum class RecordKind {
 /// Pairs, the cases that a search found, and coverage have no identity: what they are about tells them apart.
 void for_each_identity(Study& study, const std::function<void(RecordKind kind, int number, const std::string& name, Identity& identity)>& visit);
 
+/// Where a reference is: the record, with the identity of the part for those within a relay group, and the field as in the file.
+struct Link {
+    RecordKind kind{};
+    int number{0};
+    const Identity* part{nullptr};
+    const char* field{""};
+};
+
 /// Visit every number that names another record. Those that name nothing are 0 or less.
+void for_each_link(Study& study, const std::function<void(const Link& from, RecordKind to, int& number)>& visit);
+/// The same for those who don't need to know where it is.
 void for_each_reference(Study& study, const std::function<void(RecordKind to, int& number)>& visit);
 
 /// Give new records an identity, and copies another one than their original. What has the number that it had in `before` is the original.

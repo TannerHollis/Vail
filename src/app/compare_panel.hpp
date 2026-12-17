@@ -64,4 +64,7 @@ private:
 /// What to mark on the diagram for these changes.
 [[nodiscard]] Differences differences_of(const std::vector<const project::ItemChange*>& changes, std::shared_ptr<const Study> before, const Study& after);
 
+/// The same for what a review will change in the open study.
+[[nodiscard]] Differences differences_to_come(const Study& now, std::shared_ptr<const Study> result);
+
 } // namespace vail::app

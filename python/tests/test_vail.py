@@ -1784,6 +1784,63 @@ class Compare(unittest.TestCase):
         self.assertEqual(vail.compare(path, vail.sample("6-bus")).about("model").table()["field"], ["Name"])
 
 
+class Merge(unittest.TestCase):
+    def versions(self):
+        base = vail.sample("6-bus")
+        mine, theirs = base.copy(), base.copy()
+        mine.lines[1].x1_pu = 0.09
+        mine.lines.add(2, 3, name="MINE", x1_pu=0.1)
+        mine.buses[4].name = "A"
+        theirs.lines[1].x1_pu = 0.07
+        theirs.lines.add(2, 3, name="THEIRS", x1_pu=0.2)
+        theirs.buses[5].name = "B"
+        return base, mine, theirs
+
+    def test_both_changes(self):
+        base, mine, theirs = self.versions()
+        result = vail.merge(base, mine, theirs)
+        self.assertIsNone(result.study)
+        self.assertEqual(len(result.conflicts), 1)
+        conflict = result.conflicts[0]
+        self.assertEqual((conflict.kind, conflict.label, conflict.mine, conflict.theirs), ("Line", "Impedances", "changed", "changed"))
+        self.assertEqual((conflict.values[0].base, conflict.values[0].mine, conflict.values[0].theirs), ("0.08 pu", "0.09 pu", "0.07 pu"))
+        self.assertIn("0.09 pu", str(result))
+        for choose, x in (("mine", 0.09), ("theirs", 0.07), (lambda c: "mine" if c.kind == "Line" else "theirs", 0.09)):
+            result = vail.merge(base, mine, theirs, choose)
+            study = result.study
+            self.assertEqual(result.conflicts, ())
+            self.assertEqual(study.lines[1].x1_pu, x)
+            self.assertEqual((study.buses[4].name, study.buses[5].name), ("A", "B"))
+            self.assertEqual({"MINE", "THEIRS"} - {line.name for line in study.lines}, set())
+            self.assertEqual(study.check(), base.check())
+        self.assertEqual(len(vail.merge(base, mine, theirs, lambda c: None).conflicts), 1)
+        self.assertEqual(len(vail.merge(base, base, base)), 0)
+        for bad in ("ours", lambda c: "both"):
+            with self.assertRaisesRegex(vail.StudyError, "mine"):
+                vail.merge(base, mine, theirs, bad)
+
+    def test_files(self):
+        base, mine, theirs = self.versions()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "a.json"
+            base.save(path)
+            mine = vail.open(path)
+            base = mine.copy()
+            mine.buses[4].name = "A"
+            other = vail.open(path)
+            other.buses[5].name = "B"
+            other.save(path)
+            with self.assertRaisesRegex(vail.StudyError, "vail.merge"):
+                mine.save(path)
+            result = vail.merge(base, mine, path).study
+            other.buses[5].name = "C"
+            other.save(path)
+            with self.assertRaises(vail.StudyError):  # the file changed again in the meantime
+                result.save(path)
+            vail.merge(base, mine, path).study.save(path)
+            self.assertEqual([vail.open(path).buses[n].name for n in (4, 5)], ["A", "C"])
+
+
 class Generated(unittest.TestCase):
     def test_equipment_classes_are_up_to_date(self):
         spec = importlib.util.spec_from_file_location("generate_equipment", TOOLS / "generate_equipment.py")

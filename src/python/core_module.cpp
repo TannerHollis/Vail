@@ -12,6 +12,7 @@
 #include <vail/edit/relay_edit.hpp>
 #include <vail/edit/study_edit.hpp>
 #include <vail/project/compare.hpp>
+#include <vail/project/merge.hpp>
 #include <vail/project/model_file.hpp>
 #include <vail/powerflow/power_flow_solver.hpp>
 #include <vail/protection/coordination.hpp>
@@ -739,7 +740,7 @@ PyObject* study_save(PyObject* self, PyObject* args) {
         try {
             m.file = project::save_model(path, text, own ? &m.file : nullptr);
         } catch (const project::FileChanged& e) {
-            throw StudyError(std::string(e.what()) + " Save under another name, or compare with vail.compare().");
+            throw StudyError(std::string(e.what()) + " Save under another name, or bring both together with vail.merge().");
         }
         m.path = path;
         return none();
@@ -2043,6 +2044,44 @@ PyObject* study_compare(PyObject* self, PyObject* args) {
     });
 }
 
+/// What became of the changes of two studies that both started as this one, with the choices so far as {id: "mine" or "theirs"}:
+/// ([(id, kind, name, within, label, about, mine, theirs, side, open, because, [(value, base, mine, theirs)])], notes, by number, study or None)
+PyObject* study_merge(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        PyObject *first = nullptr, *second = nullptr, *chosen = nullptr;
+        parse(args, "O!O!O!", Py_TYPE(self), &first, Py_TYPE(self), &second, &PyDict_Type, &chosen);
+        project::Choices choices;
+        PyObject *id = nullptr, *side = nullptr;
+        for (Py_ssize_t at = 0; PyDict_Next(chosen, &at, &id, &side);) {
+            const char* key = PyUnicode_AsUTF8AndSize(id, nullptr);
+            const char* value = key ? PyUnicode_AsUTF8AndSize(side, nullptr) : nullptr;
+            if (!value) throw PythonError{};
+            choices[key] = std::string_view(value) == "mine" ? project::Side::Mine : project::Side::Theirs;
+        }
+        const project::Merge merge(settled(self), settled(first), settled(second));
+        const auto result = merge.resolve(choices);
+        static constexpr const char* kAbout[] = {"model", "drawing", "results"};
+        static constexpr const char* kWhat[] = {"added", "deleted", "changed"};
+        const auto did = [](const auto& what) { return what ? kWhat[static_cast<int>(*what)] : ""; };
+        Owned out = own(PyList_New(0));
+        for (std::size_t i = 0; i < result.taken.size(); ++i) {
+            const auto& d = merge.decisions()[i];
+            const auto& t = result.taken[i];
+            const auto row = tuple(d.id, d.system ? std::string("Study") : std::string(project::kind_text(d.kind)), d.name, d.within, d.label, kAbout[static_cast<int>(d.topic)],
+                                   did(d.mine), did(d.theirs), d.both ? "both" : t.side == project::Side::Mine ? "mine" : "theirs", bool{t.open}, t.because,
+                                   list_of(d.values, [](const auto& v) { return tuple(v.label, v.base, v.mine, v.theirs); }));
+            if (PyList_Append(out.get(), row.get()) < 0) throw PythonError{};
+        }
+        Owned made = none();
+        if (!result.open) {
+            made = wrap(Py_TYPE(self), result.study);
+            model(made.get()).path = model(second).path; // the result goes on from their version of the file
+            model(made.get()).file = model(second).file;
+        }
+        return tuple(std::move(out), list_of(result.notes, [](const std::string& n) { return to_py(n); }), merge.by_number(), std::move(made));
+    });
+}
+
 // --- Module -----------------------------------------------------------------
 
 template <class T>
@@ -2077,6 +2116,7 @@ PyMethodDef study_methods[] = {
     {"copy", study_copy, METH_NOARGS, nullptr},
     {"restore", study_restore, METH_VARARGS, nullptr},
     {"compare", study_compare, METH_VARARGS, nullptr},
+    {"merge", study_merge, METH_VARARGS, nullptr},
     {"place_missing", study_place_missing, METH_NOARGS, nullptr},
     {"to_text", study_to_text, METH_NOARGS, nullptr},
     {"save", study_save, METH_VARARGS, nullptr},

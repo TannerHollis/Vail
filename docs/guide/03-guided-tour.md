@@ -175,8 +175,8 @@ A script can go where clicking would take all day: every fault type at every pla
 To save, press **Ctrl+S**. The study goes into one `.json` file with the network, the diagram, the relays, the studies, and the results that you accepted. It's a text file, and
 [Study files and exchange formats](14-study-files.md) shows how to read it.
 
-Others can open the same file while you work. If someone else saves it first, Vail tells you, and never overwrites their version. If the
-computer stops before you save, Vail offers your unsaved work the next time it starts.
+Others can open the same file while you work. If someone else saves it first, Vail never overwrites their version. It
+lists the changes of both of you, and [saves them together](14-study-files.md#review). If the computer stops before you save, Vail offers your unsaved work the next time it starts.
 
 ## What to remember
 

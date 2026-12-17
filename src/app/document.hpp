@@ -62,6 +62,11 @@ public:
     [[nodiscard]] const project::FileState& file() const { return file_; }
     /// The version that someone else has saved since then, as far as this is known.
     [[nodiscard]] const std::optional<project::FileState>& newer() const { return newer_; }
+    /// The study in that version of the file, where a review starts from. Nothing if it isn't known.
+    [[nodiscard]] std::shared_ptr<const Study> base() const { return base_; }
+    /// Go on with the changes of someone else in the study, who saved this version of the file. Undo can't go back behind that, because it
+    /// would take their changes out again.
+    void bring_in(Study result, std::shared_ptr<const Study> theirs, const project::FileState& file);
     /// Go on with work that a crash left behind. It counts as not saved.
     void recover(const WorkCopy::Left& left);
     [[nodiscard]] WorkCopy& work_copy() { return work_; }
@@ -79,6 +84,7 @@ private:
     void follow(const QString& path, const project::FileState& file, bool thorough);
 
     std::shared_ptr<const Study> study_;
+    std::shared_ptr<const Study> base_;
     WorkCopy work_; // before the undo list, which still reports to it when it goes
     QUndoStack undo_;
     QString path_;

@@ -3120,12 +3120,12 @@ private slots:
         }
         QVERIFY(answer("Cancel", [&] { trigger(w.window, "Save"); }));
         QVERIFY(doc.modified() && name_in(path) == "THEIRS");
-        QVERIFY(answer("Show Differences", [&] { trigger(w.window, "Save"); }));
-        QVERIFY(!w.window.findChild<QDockWidget*>("changes")->isHidden() && doc.modified());
-        QCOMPARE(w.window.findChild<ComparePanel*>()->changes().items.size(), 2u);
+        QVERIFY(answer("Review Changes", [&] { trigger(w.window, "Save"); }));
+        QVERIFY(!w.window.findChild<QDockWidget*>("review")->isHidden() && doc.modified());
         const QString mine = folder.filePath("mine.json");
         doc.save(mine); // what Save As does after its file dialog
         QVERIFY(!doc.modified() && newer->isHidden() && doc.path() == mine && name_in(path) == "THEIRS");
+        QVERIFY(w.window.findChild<QDockWidget*>("review")->isHidden()); // nothing left to review
 
         // Without changes of your own, the newer version can replace the open one.
         QVERIFY(w.window.open_file(path));
@@ -3150,6 +3150,119 @@ private slots:
         if (w.study().network.buses()[1].name == "LATER") QTRY_VERIFY(!newer->isHidden());
     }
 
+    void reviews_both_versions() {
+        QTemporaryDir folder;
+        const QString path = folder.filePath("north.json");
+        Pairs w;
+        w.window.resize(1500, 950);
+        w.window.show();
+        auto& doc = w.window.document();
+        doc.watch().set_interval(50);
+        doc.save(path);
+        auto* dock = w.window.findChild<QDockWidget*>("review");
+        auto* panel = w.window.findChild<ReviewPanel*>();
+        auto* tree = panel->findChild<QTreeWidget*>();
+        auto* save_both = panel->save_button();
+        const auto someone_saves = [&](const std::function<void(Study&)>& edit) {
+            Study s = Document::read(path);
+            edit(s);
+            diagram::place_missing(s.network);
+            project::save_model(path.toStdString(), io::JsonModelIO::to_json_string(s));
+            QFile file(path); // as another person, and not the one who runs this test
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            const QByteArray text = file.readAll().replace("\"by\": \"" + QByteArray::fromStdString(project::user_name()) + "\"", "\"by\": \"Ana\"");
+            file.resize(0);
+            file.seek(0);
+            file.write(text);
+            file.close();
+            QTRY_VERIFY(doc.newer() && doc.newer()->stamp.by == "Ana" && doc.newer()->size == static_cast<std::uint64_t>(text.size()));
+        };
+        const auto change = [&](const std::function<void(Study&)>& edit) {
+            Study s = w.study();
+            edit(s);
+            diagram::place_missing(s.network);
+            doc.commit("Edit", s);
+        };
+        const auto review = [&] {
+            QTimer::singleShot(0, &w.window, [] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->defaultButton()->click();
+            });
+            trigger(w.window, "Save");
+        };
+        const auto row = [&](const QString& text) -> QTreeWidgetItem* {
+            for (QTreeWidgetItemIterator it(tree); *it; ++it) if ((*it)->parent() && ((*it)->text(0) + "|" + (*it)->text(2) + "|" + (*it)->text(3)).contains(text)) return *it;
+            return nullptr;
+        };
+        const auto load = [](const char* name, int bus) {
+            Load l;
+            l.id = 77;
+            l.name = name;
+            l.bus_id = bus;
+            return l;
+        };
+
+        // Different things fit together. The same value of both is a question.
+        change([&](Study& s) {
+            s.network.buses_mut()[0].name = "MINE";
+            s.network.lines_mut()[0].x1_pu *= 1.5;
+            s.network.loads_mut().push_back(load("MY LOAD", 2));
+        });
+        someone_saves([&](Study& s) {
+            s.network.buses_mut()[1].name = "THEIRS";
+            s.network.lines_mut()[0].x1_pu *= 2.0;
+            s.network.loads_mut().push_back(load("THEIR LOAD", 6));
+            edit::remove(s, {{Kind::Line, 3}});
+        });
+        const double x = Document::read(path).network.lines()[0].x1_pu;
+        review();
+        QVERIFY(!dock->isHidden() && doc.modified() && !save_both->isEnabled());
+        if (qEnvironmentVariableIsSet("VAIL_SHOTS")) {
+            QTest::qWait(100);
+            w.window.grab().save(qEnvironmentVariable("VAIL_SHOTS") + "/review.png");
+        }
+        auto* asked = row(QString::fromStdString(w.study().network.lines()[0].name) + ",");
+        QCOMPARE(tree->headerItem()->text(3), QString("Ana"));
+        QVERIFY(asked && asked->parent() == tree->topLevelItem(0));
+        QVERIFY(asked->checkState(2) == Qt::Unchecked && asked->checkState(3) == Qt::Unchecked);
+        QVERIFY(row("MINE")->checkState(2) == Qt::Checked && row("THEIRS")->checkState(3) == Qt::Checked);
+        QVERIFY(w.scene->place_of_gone({Kind::Load, 77}) || !w.scene->differences().gone.empty()); // their load will arrive
+        QVERIFY(w.scene->differences().equipment.at({Kind::Line, 3}) == Difference::Deleted);
+        for (QTreeWidgetItemIterator it(tree); *it; ++it) tree->setCurrentItem(*it); // every row can be shown on the diagram
+        row(QString::fromStdString(w.study().network.lines()[0].name) + ",")->setCheckState(3, Qt::Checked);
+        QTRY_VERIFY(save_both->isEnabled());
+
+        // An edit during the review is part of it, and so is another save of the file. The choice stays.
+        change([](Study& s) { s.network.buses_mut()[2].name = "LATE"; });
+        someone_saves([](Study& s) { s.network.buses_mut()[3].name = "AGAIN"; });
+        QTimer::singleShot(0, &w.window, [] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->accept();
+        });
+        save_both->click();
+        QVERIFY(!dock->isHidden() && doc.modified() && row("AGAIN") && row("LATE") && save_both->isEnabled());
+        save_both->click();
+        QVERIFY(dock->isHidden() && !doc.modified() && !doc.newer() && w.scene->differences().equipment.empty());
+        const Study saved = Document::read(path);
+        const auto& buses = saved.network.buses();
+        QVERIFY(buses[0].name == "MINE" && buses[1].name == "THEIRS" && buses[2].name == "LATE" && buses[3].name == "AGAIN");
+        QCOMPARE(saved.network.lines()[0].x1_pu, x);
+        QVERIFY(!find_number(saved.network.lines(), 3));
+        for (const char* name : {"MY LOAD", "THEIR LOAD"}) {
+            QVERIFY(std::count_if(saved.network.loads().begin(), saved.network.loads().end(), [&](const Load& l) { return l.name == name; }) == 1);
+        }
+        QVERIFY(project::compare(saved, w.study()).empty());
+
+        // The next review starts from what was saved, so nothing is asked twice. Stopping changes nothing.
+        change([](Study& s) { s.network.buses_mut()[0].name = "MINE 2"; });
+        someone_saves([](Study& s) { s.network.buses_mut()[0].name = "THEIRS 2"; });
+        review();
+        QVERIFY(!dock->isHidden() && !save_both->isEnabled());
+        QCOMPARE(tree->topLevelItemCount(), 1);
+        QCOMPARE(tree->topLevelItem(0)->childCount(), 1);
+        dock->close();
+        QVERIFY(dock->isHidden() && doc.modified() && w.study().network.buses()[0].name == "MINE 2");
+        QVERIFY(Document::read(path).network.buses()[0].name == "THEIRS 2");
+    }
+
     void keeps_unsaved_work() {
         const auto clear = [] {
             for (const auto& left : WorkCopy::left_behind()) WorkCopy::remove(left);
@@ -3167,7 +3280,7 @@ private slots:
         const auto crash = [&] { // as a program that ended leaves it, with the lock of a process that is gone
             const QString from = kept + "/" + folders().value(0), to = kept + "/crashed";
             QDir().mkpath(to);
-            for (const char* f : {"/about.json", "/study.json"}) QFile::copy(from + f, to + f);
+            for (const char* f : {"/about.json", "/study.json", "/base.json"}) QFile::copy(from + f, to + f);
             QProcess gone;
             gone.start(QApplication::applicationFilePath(), {"-functions"});
             const auto id = gone.processId();
@@ -3208,6 +3321,7 @@ private slots:
         QVERIFY(window.offer_recovery());
         auto& doc = window.document();
         QVERIFY(doc.modified() && doc.path() == path && doc.study().network.buses()[0].name == "FIRST");
+        QVERIFY(doc.base() && doc.base()->network.buses()[0].name != "FIRST"); // so it can be reviewed
         QVERIFY_THROWS_EXCEPTION(project::FileChanged, doc.save(path));
         QVERIFY(WorkCopy::left_behind().empty() && folders().size() == 1); // kept on until it is saved
         doc.save(folder.filePath("mine.json"));

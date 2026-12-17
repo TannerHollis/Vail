@@ -315,4 +315,16 @@ Differences differences_of(const std::vector<const ItemChange*>& changes, std::s
     return out;
 }
 
+Differences differences_to_come(const Study& now, std::shared_ptr<const Study> result) {
+    // Seen from the result, what is only here now was added. It is about to go.
+    const auto changes = project::compare(*result, now);
+    std::vector<const ItemChange*> shown;
+    for (const auto& c : changes.items) if (c.topic() == Topic::Model) shown.push_back(&c);
+    Differences out = differences_of(shown, std::move(result), now);
+    for (auto& [ref, what] : out.equipment) if (what == ItemChange::What::Added) what = ItemChange::What::Deleted;
+    for (auto& [at, what] : out.relays) if (what == ItemChange::What::Added) what = ItemChange::What::Deleted;
+    out.arriving = true;
+    return out;
+}
+
 } // namespace vail::app

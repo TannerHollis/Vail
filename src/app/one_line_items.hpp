@@ -31,6 +31,7 @@ struct Differences {
     std::map<Ref, Difference> equipment;
     std::map<study::StudyTerminal, Difference> relays;
     std::vector<Ref> gone; // deleted, as numbered in that version
+    bool arriving{false};  // or about to be added, if the other version is the one to come
     std::shared_ptr<const Study> before;
 };
 

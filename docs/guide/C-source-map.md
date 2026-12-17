@@ -35,15 +35,15 @@ The following table counts all lines, with comments and blank lines. Icons and o
 
 | Folder | What it is | Files | Lines |
 | --- | --- | ---: | ---: |
-| `include/vail` | Declarations of the core library | 34 | 4,234 |
-| `src` without `src/app`, `src/python`, `src/c_api`, `src/cli` | The core library | 35 | 13,393 |
-| `src/app` | The desktop application | 68 | 21,025 |
-| `src/python` | The compiled Python module | 1 | 2,160 |
+| `include/vail` | Declarations of the core library | 35 | 4,323 |
+| `src` without `src/app`, `src/python`, `src/c_api`, `src/cli` | The core library | 37 | 14,341 |
+| `src/app` | The desktop application | 70 | 21,531 |
+| `src/python` | The compiled Python module | 1 | 2,200 |
 | `src/c_api`, `src/cli` | C interface and command-line program | 2 | 777 |
-| `python/vail` | The Python package | 14 | 8,396 |
+| `python/vail` | The Python package | 15 | 8,508 |
 | `python/pyvail`, `python/tools` | Older package, and a tool | 3 | 1,391 |
-| `tests`, `python/tests`, `python/test_pyvail.py` | Tests | 22 | 10,455 |
-| **All** | | | **61,831** |
+| `tests`, `python/tests`, `python/test_pyvail.py` | Tests | 24 | 11,040 |
+| **All** | | | **64,111** |
 
 ## Core library {#core}
 
@@ -186,7 +186,7 @@ The following headers are in `include/vail/edit`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `records.hpp` | 39 | Visits every record and every reference in a study, gives out identities, and changes numbers |
+| `records.hpp` | 49 | Visits every record and every reference in a study, gives out identities, and changes numbers |
 | `diagram.hpp` | 51 | Geometry of the diagram: routes, lanes, and free places |
 | `relay_edit.hpp` | 74 | Adds, renames, removes, and checks relays and their elements |
 | `study_edit.hpp` | 57 | Deletes, renumbers, pastes, and checks equipment in a whole study |
@@ -195,7 +195,7 @@ The following files are in `src/edit`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `records.cpp` | 272 | The lists of records and references, and what happens to identities and numbers |
+| `records.cpp` | 290 | The lists of records and references, and what happens to identities and numbers |
 | `diagram.cpp` | 346 | Routes, the choice of lanes, and `place_missing` |
 | `relay_edit.cpp` | 406 | Relay edits, and checks of a relay's settings |
 | `study_edit.cpp` | 461 | Study edits, change of base power, and the model check |
@@ -209,13 +209,16 @@ The following headers are in `include/vail/project`.
 | File | Lines | What it holds |
 | --- | ---: | --- |
 | `compare.hpp` | 76 | What differs between two versions of a study, and how to apply it |
+| `merge.hpp` | 79 | Brings the changes of two people together |
 | `model_file.hpp` | 85 | Opening and saving files that several people use, and copies of them on this computer |
 
 The following files are in `src/project`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `compare.cpp` | 530 | Matches items by identity, lists what differs, and applies such a list |
+| `compare.cpp` | 531 | Matches items by identity, lists what differs, and applies such a list |
+| `merge.cpp` | 908 | What each side changed, what fits together, and what needs a choice |
+| `records.hpp` | 21 | What the comparison and the merge both need |
 | `model_file.cpp` | 405 | Stamps, the check before a save, and the copies |
 | `words.cpp` | 215 | Writes values as the dialogs show them |
 | `words.hpp` | 20 | Its functions |
@@ -251,16 +254,17 @@ The following files are in `src/app`. A row with two names has a header and a so
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `local_copies.hpp`, `.cpp` | 288 | Unsaved work that survives a crash, and the look for newer versions |
-| `compare_panel.hpp`, `.cpp` | 385 | The **Changes** panel, and what it marks on the diagram |
+| `local_copies.hpp`, `.cpp` | 300 | Unsaved work that survives a crash, and the look for newer versions |
+| `review_panel.hpp`, `.cpp` | 278 | The **Review** panel: the changes of two people, and the choice between them |
+| `compare_panel.hpp`, `.cpp` | 400 | The **Changes** panel, and what it marks on the diagram |
 | `main.cpp` | 30 | Start of the program |
-| `document.hpp`, `.cpp` | 212 | The open study, undo, opening, and saving |
-| `main_window.hpp`, `.cpp` | 1,723 | Main window: panels, menus, files, faults, and requests from scripts |
+| `document.hpp`, `.cpp` | 231 | The open study, undo, opening, and saving |
+| `main_window.hpp`, `.cpp` | 1,903 | Main window: panels, menus, files, faults, and requests from scripts |
 | `main_window_cases.cpp` | 541 | The part of the main window for contingencies, cases, and power flow studies |
 | `main_window_pairs.cpp` | 581 | The part of the main window for coordination pairs and their searches |
 | `case_tools.hpp` | 37 | Small helpers for lists of cases |
-| `one_line_scene.hpp`, `.cpp` | 1,752 | The diagram: mouse, keys, dragging, placing, and the clipboard. Also the view with zoom and pan |
-| `one_line_items.hpp`, `.cpp` | 866 | Draws equipment, results, arrows, and relay marks |
+| `one_line_scene.hpp`, `.cpp` | 1,753 | The diagram: mouse, keys, dragging, placing, and the clipboard. Also the view with zoom and pan |
+| `one_line_items.hpp`, `.cpp` | 867 | Draws equipment, results, arrows, and relay marks |
 | `split_view.hpp`, `.cpp` | 248 | One or two views of the diagram, and the handles that open the second |
 | `equipment_dialog.hpp`, `.cpp` | 1,093 | Properties dialogs of all equipment, system settings, and `NumberField` |
 | `equipment_sketch.hpp`, `.cpp` | 194 | The small drawing at the top of a properties dialog |
@@ -298,13 +302,13 @@ The compiled module is one file in `src/python`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `core_module.cpp` | 2,160 | The compiled module `vail._core`: the calculations and edits that the Python package calls |
+| `core_module.cpp` | 2,200 | The compiled module `vail._core`: the calculations and edits that the Python package calls |
 
 The package `vail` in `python/vail` is what scripts import. Names with an underscore are internal: scripts reach them through `vail`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `__init__.py` | 75 | The names that `import vail` gives you |
+| `__init__.py` | 76 | The names that `import vail` gives you |
 | `_study.py` | 436 | `Study`: opening, saving, editing, and running power flows and faults |
 | `_base.py` | 1,096 | What every kind of equipment, and every list of equipment, can do |
 | `equipment.py` | 3,548 | One class for each kind of equipment. A tool writes this file |
@@ -314,6 +318,7 @@ The package `vail` in `python/vail` is what scripts import. Names with an unders
 | `_xlsx.py` | 99 | Writes Excel files |
 | `_plots.py` | 401 | Ready-made plots, with matplotlib |
 | `_compare.py` | 97 | What differs between two studies |
+| `_merge.py` | 111 | The changes of two studies in one |
 | `_live.py` | 252 | The study and the diagram in the window, for scripts that run there |
 | `_host.py` | 329 | Runs your script for the window, and exchanges messages with it |
 | `_assist.py` | 452 | Answers the questions of the editor, with the library Jedi |
@@ -362,11 +367,13 @@ The following tests are in C++, in the folder `tests`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `test_main.cpp` | 59 | Runs all groups of core tests, and counts failures |
-| `test_harness.hpp` | 47 | `VAIL_CHECK` and the other checks that the core tests use |
-| `test_app.cpp` | 3,311 | The window, with mouse and keyboard events |
+| `test_main.cpp` | 62 | Runs all groups of core tests, and counts failures |
+| `test_harness.hpp` | 48 | `VAIL_CHECK` and the other checks that the core tests use |
+| `test_app.cpp` | 3,425 | The window, with mouse and keyboard events |
 | `test_model_file.cpp` | 272 | Newer versions, copies, and several programs that save one file at once |
-| `test_compare.cpp` | 355 | Identities, and random pairs of studies that are compared and made equal |
+| `test_compare.cpp` | 360 | Identities, and random pairs of studies that are compared and made equal |
+| `test_merge.cpp` | 390 | The changes of two people, by hand and at random |
+| `random_edits.hpp` | 15 | Random edits of a study, for the tests of the comparison and the merge |
 | `test_cases.cpp` | 142 | Cases: file, editing, and solving |
 | `test_coordination.cpp` | 516 | Curves, zones, load blocking, enabling conditions, and damage curves |
 | `test_edit.cpp` | 195 | Edits of a whole study, and the diagram geometry |
@@ -386,7 +393,7 @@ The following tests are in Python. The first is in `python/tests`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `test_vail.py` | 1,797 | Tests of the package `vail` |
+| `test_vail.py` | 1,854 | Tests of the package `vail` |
 | `data/version_5.json` | 129 | A study that an earlier version saved |
 
 The second is in `python`.

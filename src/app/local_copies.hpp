@@ -30,6 +30,7 @@ public:
         std::shared_ptr<const edit::Study> study;
         QString path;
         project::FileState file;
+        std::shared_ptr<const edit::Study> base; // what was in it. Null if that isn't known
     };
     /// What a program that ended without saving left behind.
     struct Left {
@@ -63,6 +64,7 @@ private:
     QTimer wait_;
     std::thread thread_;
     QString folder_; // made with the first change
+    std::shared_ptr<const edit::Study> base_; // the one that is written there
     std::unique_ptr<QLockFile> lock_; // shows other windows that this one is alive
 };
 
