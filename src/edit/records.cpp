@@ -10,7 +10,9 @@ namespace vail {
 
 Identity new_identity() {
     static constexpr char kLetters[] = "0123456789abcdefghjkmnpqrstvwxyz"; // 32, without those that look like others
-    std::random_device random;
+    // From the operating system. Without the name, GCC's library asks the processor, and some processors answer with zeros. Windows ignores
+    // the name.
+    std::random_device random("/dev/urandom");
     Identity out;
     for (int part = 0; part < 4; ++part) {
         unsigned bits = random();

@@ -62,6 +62,9 @@ void test_identities() {
 
     const Identity made = new_identity();
     VAIL_CHECK(made.text.size() == 20 && !from_number(made) && made != new_identity());
+    std::set<std::string> many;
+    for (int i = 0; i < 1000; ++i) many.insert(new_identity().text);
+    VAIL_CHECK(many.size() == 1000);
 
     // A file keeps them, and one without always gets the same.
     VAIL_CHECK(identities(JsonModelIO::from_json_string(JsonModelIO::to_json_string(start))) == all);

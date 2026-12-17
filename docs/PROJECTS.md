@@ -284,7 +284,7 @@ Each step works by itself, and comes with its tests and its part of the guide.
 - **People click through questions.** The question must therefore be rare, short, and name the person and the changes. The safe
   choice is the default.
 - **Versions of Vail.** An older Vail would write the file without its history. The raised file version prevents it from opening the file.
-- **Names are a record, not proof.** The author is the name of the Windows user.
+- **Names are a record, not proof.** The author is the user name on the computer.
 
 ## Not planned
 

@@ -525,7 +525,7 @@ If an element doesn't operate and you expected it to, then go through the follow
 The following command runs every calculation in this chapter. The constants of the curves in the script are typed in separately, so the comparison
 checks the table in this chapter as well.
 
-```powershell
+```shell
 python docs/guide/examples/ch10_overcurrent.py
 ```
 

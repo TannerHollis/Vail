@@ -50,7 +50,7 @@ The package has no calculations of its own. Four layers lead from your script to
 
 ### The C++ module
 
-The file `_core.pyd` is a C++ extension: a library that Python loads like a module. It holds a study of the same type as the window's
+The file `_core.pyd`, or `_core.so` on macOS and Linux, is a C++ extension: a library that Python loads like a module. It holds a study of the same type as the window's
 and calls the same functions. The module uses the *stable application binary interface* of Python, a subset of functions that stays
 compatible from one version of Python to the next. So one file works with every version from 3.10 on, and you can update Python without
 a new build of Vail.
@@ -755,7 +755,8 @@ in this order:
 
 1. The environment variable `VAIL_PYTHON`.
 2. The one that you chose in **Script > Python**.
-3. The installed ones that Windows lists, from version 3.10. One with `numpy` and `matplotlib` comes first, and then the newest.
+3. An installed one. On Windows, Vail looks at all that the system lists, from version 3.10. One with `numpy` and `matplotlib` comes first,
+   and then the newest. On macOS and Linux, it takes `python3` or `python` from the search path.
 
 The working folder of a script is the folder of its file. A script that isn't saved runs in the folder of the study, or else in your
 home folder.

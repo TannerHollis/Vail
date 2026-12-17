@@ -94,13 +94,13 @@ It runs in this order:
 
 1. `QApplication` starts Qt. The two names decide where Qt keeps your settings.
 2. The theme is applied before any window exists, so the window never appears in the wrong colors.
-3. `take_file_type()` makes Windows open `.vail` files with this program. It writes only under the keys of the current user, and leaves the choice
+3. On Windows, `take_file_type()` makes the system open `.vail` files with this program. It writes only under the keys of the current user, and leaves the choice
    alone if you gave these files to another program, or if another copy of Vail has them and still exists.
 4. The constructor of `MainWindow` builds the document, the diagram, every panel, the menus, and the two study windows, and connects
    them. It then restores the size and layout from the last session.
 5. `restore_scripts()` opens the scripts that were open last time. It never runs them.
 6. If Vail stopped with unsaved work the last time, `offer_recovery()` [offers it](14-study-files.md#local-copies). Otherwise, if the command line has a
-   file name, Vail opens that study. Windows passes the name this way when you double-click a file.
+   file name, Vail opens that study. The system passes the name this way when you double-click a file.
 7. `exec()` starts the event loop, and returns when you close the window.
 
 The omitted lines copy settings that were saved under the name "Vale", if there are none under "Vail".
@@ -752,11 +752,14 @@ window of the program, and puts the bar at the top of the layout of each dialog 
 Two kinds of window keep the title bar that Windows draws: the dialogs to open and save files, which belong to Windows, and panels that
 you pull out of the main window. On Windows 11, the panels have the colors of the theme.
 
+On macOS and Linux, every window keeps the title bar of the system.
+
 If you add a menu, use `menus()`. The `menuBar()` function of Qt would put a second menu bar in place of the title bar.
 
 ## Settings that Vail remembers {#settings}
 
 `QSettings` stores values for each user under a name. On Windows it uses the registry, under `HKEY_CURRENT_USER\Software\Vail\Vail`.
+On macOS it uses the preferences of the user, and on Linux the file `~/.config/Vail/Vail.conf`.
 These settings belong to the computer, and are never part of a study file. The following table lists them all.
 
 | Name | What it stores |
@@ -824,7 +827,7 @@ Inside these calculations, `in_parallel` from `include/vail/core/parallel.hpp` s
 ## Test the application without a person {#testing}
 
 `tests/test_app.cpp` has 83 tests that use the real window, scene, and panels. They run on Qt's *offscreen* platform, which draws into
-memory, so no window appears. The tests send the same kinds of mouse and key events that Windows would cause. The following test drags a
+memory, so no window appears. The tests send the same kinds of mouse and key events that a person would cause. The following test drags a
 bus and checks the promise of one undo step.
 
 ```cpp tests/test_app.cpp

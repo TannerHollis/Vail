@@ -284,7 +284,7 @@ The following files are in `src/app`. A row with two names has a header and a so
 | `equipment_dialog.hpp`, `.cpp` | 1,120 | Properties dialogs of all equipment, system settings, and `NumberField` |
 | `equipment_sketch.hpp`, `.cpp` | 194 | The small drawing at the top of a properties dialog |
 | `symbols.hpp`, `.cpp` | 118 | The symbols of sources, loads, shunts, and grounding banks, for the diagram and the dialogs |
-| `file_type.hpp`, `.cpp` | 50 | Makes Windows open `.vail` files with Vail |
+| `file_type.hpp`, `.cpp` | 50 | On Windows, opens `.vail` files with Vail |
 | `form_kit.hpp` | 120 | Common parts of the forms: headings, widths, and fields with a unit |
 | `panels.hpp`, `.cpp` | 975 | Equipment list, properties, fault panel, and fault levels |
 | `cases.hpp`, `.cpp` | 653 | The **Studies** tree |

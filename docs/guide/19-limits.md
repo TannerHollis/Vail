@@ -66,7 +66,7 @@ The following table lists studies and functions that you might expect from simil
 | A broken conductor that touches the ground | The opening and the ground fault can only be solved one at a time |
 | Optimal power flow, unit commitment, state estimation | No economic studies |
 | A library of real relay models | You enter each element with its formula and settings |
-| Proof of who changed what | The [history](14-study-files.md#history) is a record with the user names of Windows, and anyone can edit the file. An [issued study](14-study-files.md#issue) has a checksum, which finds mistakes and not fraud |
+| Proof of who changed what | The [history](14-study-files.md#history) is a record with the user names of the computers, and anyone can edit the file. An [issued study](14-study-files.md#issue) has a checksum, which finds mistakes and not fraud |
 
 Individual chapters mention smaller gaps in yellow boxes with the title *Limitation*.
 

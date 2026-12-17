@@ -8,6 +8,11 @@ What is known to be missing or wrong, and not fixed yet. The [guide](guide/19-li
 - An open conductor and a ground fault at the same place can't be solved together.
 - With a start from the power flow, an outage that splits the network has no solution, because only one part has a swing bus.
 
+## Platforms
+
+- The application and the `vail` package are built and tested on Windows only. The solvers, the command-line program, and the C interface are also tested on Linux, with GCC and Clang. Nothing was tried on macOS.
+- On macOS and Linux, Vail offers only the Python on the search path, and doesn't make itself the program for `.vail` files.
+
 ## Files and versions
 
 - Saving at the same time was tested with several programs on one computer, and never with two people on a real server or on OneDrive.

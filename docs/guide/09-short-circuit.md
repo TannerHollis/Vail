@@ -482,7 +482,7 @@ carries all 2,789.1 A of the ground fault.
 To check these numbers yourself, set up Python as described in [About this guide](01-about-this-guide.md). The following command runs all
 the calculations for the small network:
 
-```powershell
+```shell
 python docs/guide/examples/ch09_small_network.py
 ```
 
@@ -657,7 +657,7 @@ the rest, and it also raises the voltage that drives the other sources.
 
 The following command prints these numbers, and a balance of the currents that the next heading explains:
 
-```powershell
+```shell
 python docs/guide/examples/ch09_bus_fault.py
 ```
 
@@ -847,7 +847,7 @@ more, that current is larger.
 
 The following command prints the hand values next to those of Vail:
 
-```powershell
+```shell
 python docs/guide/examples/ch09_line_fault.py
 ```
 
@@ -954,7 +954,7 @@ How much ground current flows when a conductor of line 1 opens in the middle? Ta
 
 The following command does the same with the exact impedances:
 
-```powershell
+```shell
 python docs/guide/examples/ch09_open_conductor.py
 ```
 
@@ -1100,7 +1100,7 @@ The breaker parts its contacts after 2 cycles. The program starts from the power
 
 The following script does the same from the results of two faults:
 
-```powershell
+```shell
 python docs/guide/examples/ch09_breaker_duty.py
 ```
 

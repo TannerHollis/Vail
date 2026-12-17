@@ -8,7 +8,7 @@ numbers.
 
 After you change a chapter, run the following command from the top of the repository:
 
-```powershell
+```shell
 python docs/guide/build.py
 ```
 
@@ -50,7 +50,7 @@ Follow the [Google developer documentation style guide](https://developers.googl
   to it as equation (9.3). The script supports `\frac`, `\sqrt`, `\left`, `\right`, `\begin{bmatrix}`, `\begin{cases}`,
   `\begin{aligned}`, `\text`, `\mathbf`, `\hat`, `\bar`, Greek letters, `\angle`, `\degree`, `\cdot`, and common operators.
 - Start a code block with a language and, after it, an optional title. The languages are `cpp`, `python`, `json`,
-  `powershell`, `cmake`, `text` for diagrams in text, and `output` for what a program prints. Lines have up to 104 characters.
+  `shell`, `powershell`, `cmake`, `text` for diagrams in text, and `output` for what a program prints. Lines have up to 104 characters.
 - A heading that starts with `### Worked example` puts everything up to the next heading of that level in a box.
 - To make a notice, start a quote with one of `> **Note:**`, `> **Tip:**`, `> **Important:**`, `> **Caution:**`,
   `> **Try it:**`, `> **Key idea:**`, `> **Limitation:**`, and `> **In this chapter:**`.

@@ -171,7 +171,7 @@ One fault proves nothing about the others. So the last step is a search. Vail tr
 
 The following script does every step of this chapter. It builds the matrix from the data of the lines, uses the formulas from the text, and asks Vail for the same values:
 
-```powershell
+```shell
 python docs/guide/examples/ch18_walkthrough.py
 ```
 

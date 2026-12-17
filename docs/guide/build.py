@@ -241,6 +241,7 @@ LEXERS = {
     "python": (r"#[^\n]*", PY_STRING, PY_WORDS),
     "json": (r"(?!)", r'"(?:\\.|[^"\\\n])*"', {"true", "false", "null"}),
     "powershell": (r"#[^\n]*", r'"[^"\n]*"|\'[^\'\n]*\'', set("if else foreach function param return".split())),
+    "shell": (r"#[^\n]*", r'"[^"\n]*"|\'[^\'\n]*\'', {"export"}),
     "cmake": (r"#[^\n]*", r'"(?:\\.|[^"\\\n])*"', set("if else endif function set option".split())),
 }
 

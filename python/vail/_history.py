@@ -17,7 +17,7 @@ class Version:
     id: str
     """Its identity. Copies of a file have the same one for the versions that they share."""
     by: str
-    """Who saved it, as the name of the user in Windows."""
+    """Who saved it, as the user name on the computer."""
     at: datetime | None
     """When, with the time zone UTC. None for a version from before the history."""
     what: str

@@ -283,7 +283,7 @@ The following table lists the files behind this chapter.
 
 The following command repeats the examples of this chapter:
 
-```powershell
+```shell
 python docs/guide/examples/ch05_sequences.py
 ```
 

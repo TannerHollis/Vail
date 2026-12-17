@@ -1544,7 +1544,7 @@ The following table lists the properties of a `Version`.
 | Property | Type | Description |
 |---|---|---|
 | <span style="white-space:nowrap">`id`</span> | <span style="white-space:nowrap">`str`</span> | Its identity. Copies of a file have the same one for the versions that they share. |
-| <span style="white-space:nowrap">`by`</span> | <span style="white-space:nowrap">`str`</span> | Who saved it, as the name of the user in Windows. |
+| <span style="white-space:nowrap">`by`</span> | <span style="white-space:nowrap">`str`</span> | Who saved it, as the user name on the computer. |
 | <span style="white-space:nowrap">`at`</span> | <span style="white-space:nowrap">`datetime \| None`</span> | When, with the time zone UTC. None for a version from before the history. |
 | <span style="white-space:nowrap">`what`</span> | <span style="white-space:nowrap">`str`</span> | What changed since the version before, in words. Empty for the first one. |
 | <span style="white-space:nowrap">`name`</span> | <span style="white-space:nowrap">`str`</span> | The name that someone gave it, or an empty text. |
@@ -1570,7 +1570,7 @@ The following table lists the properties of an `Issued`.
 
 | Property | Type | Description |
 |---|---|---|
-| <span style="white-space:nowrap">`by`</span> | <span style="white-space:nowrap">`str`</span> | Who issued it, as the name of the user in Windows. |
+| <span style="white-space:nowrap">`by`</span> | <span style="white-space:nowrap">`str`</span> | Who issued it, as the user name on the computer. |
 | <span style="white-space:nowrap">`at`</span> | <span style="white-space:nowrap">`datetime \| None`</span> | When, with the time zone UTC. |
 | <span style="white-space:nowrap">`vail`</span> | <span style="white-space:nowrap">`str`</span> | The version of Vail that solved it. |
 | <span style="white-space:nowrap">`intact`</span> | <span style="white-space:nowrap">`bool`</span> | False if someone changed the study or the results in the file afterwards. |

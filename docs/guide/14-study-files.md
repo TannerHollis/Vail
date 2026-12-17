@@ -85,7 +85,7 @@ SUBA_138
 ```
 
 On Windows, Vail makes itself the program for `.vail` files the first time it starts, so you can open a study with a double-click. If you choose another
-program for them in Windows, Vail leaves that alone.
+program for them in Windows, Vail leaves that alone. On macOS and Linux, choose the program for these files in the system yourself.
 
 ### Why text
 
@@ -337,7 +337,7 @@ $$ I_{pickup} = 5 \times \frac{800}{5} = 800\ \text{A} \tag{5} $$
 The following script does the same with the JSON reader of Python, which knows nothing about Vail, and then asks Vail. To run it, see
 [Run the examples](01-about-this-guide.md#run-the-examples).
 
-```powershell
+```shell
 python docs/guide/examples/ch14_follow_line.py
 ```
 
@@ -539,7 +539,7 @@ impedance opens, and the model check (**Study > Check Model**) is the place that
 
 The following script makes a small study from text, breaks it in seven ways, and prints what Vail says.
 
-```powershell
+```shell
 python docs/guide/examples/ch14_reader.py
 ```
 
@@ -656,7 +656,7 @@ To recognize a version, Vail gives each save a line of its own near the top of t
 
 A compressed file has the same data in front, uncompressed. This way, Vail can tell from the first 4 KB whether a file on a server is newer.
 
-The `id` is random, so no two saves share one. `by` is the name of the user in Windows, `at` is the time in UTC, and `file` is the name that the file had. The line isn't part of
+The `id` is random, so no two saves share one. `by` is the user name on the computer, `at` is the time in UTC, and `file` is the name that the file had. The line isn't part of
 the study, so it doesn't count as a difference. `save_model()` compares this line, the size, and the time of the file. If all of them are the
 same, so is the file. If one differs, then the contents decide, because a sync program can change the time of a file without changing
 anything in it:
@@ -727,7 +727,8 @@ person changed. It puts them together into one list, and then applies that to th
 
 ### Copies on your computer {#local-copies}
 
-Vail keeps two kinds of copies on your own computer, in the folder `%LOCALAPPDATA%\Vail\Vail`:
+Vail keeps two kinds of copies on your own computer, in the folder `Vail/Vail` of your application data. That is in
+`%LOCALAPPDATA%` on Windows, `~/Library/Application Support` on macOS, and `~/.local/share` on Linux. It has two parts:
 
 - **`models`** holds the last 30 studies that you opened or saved, so that a large study on a slow server opens quickly. When you open one
   again, Vail reads only the first 4 KB of the file. If they show the same version as the copy, Vail opens the copy. It then compares
@@ -819,7 +820,7 @@ could be wrong.
 
 The history adds little: [Compressed or plain](#compressed) has the numbers for 1,000 saves.
 
-> **Limitation:** The history is a record, not proof. Anyone can change a file, and the name is the user name in Windows.
+> **Limitation:** The history is a record, not proof. Anyone can change a file, and the name is the user name on the computer.
 
 ## Issue a study {#issue}
 
@@ -1054,7 +1055,7 @@ The following table lists the files behind this chapter.
 | `src/io/study_fields.hpp` | The list of fields of every stored type |
 | `src/io/study_json.cpp` | Writer, reader, conversions, and reference checks |
 | `src/io/gzip.cpp`, `include/vail/io/gzip.hpp` | Compression in the gzip format |
-| `src/app/file_type.cpp` | Makes Windows open `.vail` files with Vail |
+| `src/app/file_type.cpp` | On Windows, opens `.vail` files with Vail |
 | `src/io/json.cpp`, `include/vail/io/json.hpp` | The JSON parser and the text writer |
 | `include/vail/io/model_io.hpp` | The functions that the rest of the program calls |
 | `src/io/psse.cpp` | PSS/E raw and sequence data |

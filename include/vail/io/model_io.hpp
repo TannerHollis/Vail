@@ -91,19 +91,22 @@ public:
     [[nodiscard]] static SystemStudyBundle from_raw_and_seq_strings(const std::string& raw_text, const std::string& seq_text = "");
 };
 
+/// What a recording holds. Outside the class, because GCC and Clang do not take it as a default argument there.
+struct ComtradeOptions {
+    std::string station_name{"VAIL"};
+    std::string device_id{"CALCULATED"};
+    Real sample_rate_hz{4800.0}; // 80 samples per cycle at 60 Hz
+    Real pre_fault_sec{0.050};
+    Real fault_duration_sec{0.150};
+    Real post_clear_sec{0.050};
+    Real fault_inception_angle_deg{0.0}; // of the voltage of phase A, from its rise through zero
+    std::chrono::system_clock::time_point start{std::chrono::system_clock::now()}; // of the recording, in UTC
+};
+
 /// Makes a recording of a fault in the format of fault recorders: COMTRADE, IEEE C37.111-1999, as text.
 class ComtradeWriter {
 public:
-    struct WaveformOptions {
-        std::string station_name{"VAIL"};
-        std::string device_id{"CALCULATED"};
-        Real sample_rate_hz{4800.0}; // 80 samples per cycle at 60 Hz
-        Real pre_fault_sec{0.050};
-        Real fault_duration_sec{0.150};
-        Real post_clear_sec{0.050};
-        Real fault_inception_angle_deg{0.0}; // of the voltage of phase A, from its rise through zero
-        std::chrono::system_clock::time_point start{std::chrono::system_clock::now()}; // of the recording, in UTC
-    };
+    using WaveformOptions = ComtradeOptions;
 
     /// The voltages to ground (kV) and the currents into the branch (A) at one end of any line or transformer, with the
     /// decaying direct current after the fault starts. Returns the contents of the .cfg and the .dat file.

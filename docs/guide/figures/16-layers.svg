@@ -17,7 +17,7 @@
 <text x="565.5" y="114.75" font-size="11.5" fill="#202124" text-anchor="middle" font-weight="600" style="font-family:Consolas,monospace">results.py, table.py</text>
 <text x="565.5" y="127.84" font-size="9.3" fill="#5f6368" text-anchor="middle">what comes back</text>
 <rect x="20" y="178" width="620" height="44" rx="6" fill="#f3e8fd" stroke="#7627bb" stroke-width="1.3"/>
-<text x="330" y="197.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600" style="font-family:Consolas,monospace">_⁠core.pyd</text>
+<text x="330" y="197.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600" style="font-family:Consolas,monospace">_⁠core</text>
 <text x="330" y="211.83" font-size="10.3" fill="#5f6368" text-anchor="middle">C++ module on the stable interface of Python: get, set, add, remove, power_flow, faults</text>
 <rect x="20" y="246" width="620" height="40" rx="6" fill="#e0f2f1" stroke="#00796b" stroke-width="1.3"/>
 <text x="330" y="263.42" font-size="12.5" fill="#202124" text-anchor="middle" font-weight="600">Core library</text>

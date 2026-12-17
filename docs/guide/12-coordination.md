@@ -657,7 +657,7 @@ Transformer: rated 418.4 A, largest through fault 2261 A or 5.40 times
 
 The four scripts of this chapter print the numbers above. Run them from the repository folder, as in the following example:
 
-```powershell
+```shell
 python docs/guide/examples/ch12_pair.py
 python docs/guide/examples/ch12_worst_cases.py
 python docs/guide/examples/ch12_coverage.py

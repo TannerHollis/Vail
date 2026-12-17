@@ -5,6 +5,8 @@ command has one, so you can also find it without its key.
 
 ## Keys in every part of the window {#everywhere}
 
+On macOS, press **Command** where this appendix says **Ctrl**.
+
 The keys in this section work wherever the focus is in the main window, unless you are typing in a field or in the script editor. **Ctrl+S**,
 **Ctrl+Z**, **Ctrl+Y**, and **Ctrl+Shift+Z** also work in the coordination window and the power flow window.
 

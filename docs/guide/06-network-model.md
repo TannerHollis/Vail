@@ -439,7 +439,7 @@ The following table lists the files behind this chapter.
 The script for this chapter builds the three matrices of the sample network from the data alone, in about 60 lines of Python. It inverts
 them, and compares the impedance at bus 3 with the one that Vail reports for a fault there. To run it, use the following command:
 
-```powershell
+```shell
 python docs/guide/examples/ch06_admittance.py
 ```
 

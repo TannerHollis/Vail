@@ -208,6 +208,7 @@ void test_programs_at_once(const char* program) {
     save_model(path, sample_text());
     std::vector<std::thread> all;
     std::vector<int> codes(4, -1);
+    fs::current_path(folder.path); // before the programs start, because they look for their files there
     for (int i = 0; i < 4; ++i) {
         all.emplace_back([&, i] {
             // The path goes through a file, because a command line doesn't keep every letter.
@@ -220,7 +221,6 @@ void test_programs_at_once(const char* program) {
             codes[static_cast<std::size_t>(i)] = std::system(command.c_str());
         });
     }
-    fs::current_path(folder.path);
     for (auto& t : all) t.join();
     fs::current_path(folder.path.parent_path());
     for (const int c : codes) VAIL_CHECK(c == 0);

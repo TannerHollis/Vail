@@ -6,7 +6,7 @@
 
 **Draw the network. Place a fault. See which relay trips first.**
 
-Power flow, short circuit, and relay coordination for Windows, with Python built in.
+Power flow, short circuit, and relay coordination for Windows, macOS, and Linux, with Python built in.
 
 [Guided tour](docs/guide/03-guided-tour.md) &nbsp;·&nbsp; [Get started](#get-started) &nbsp;·&nbsp; [Guide](docs/guide/README.md) &nbsp;·&nbsp; [Python reference](docs/guide/B-scripting-reference.md)
 
@@ -78,15 +78,17 @@ Write scripts in the built-in editor with completion, or [run them without the w
 
 ## Get started
 
-You need Windows, Visual Studio 2022 or later with C++, CMake 3.26, Qt 6, and Python 3.10 or later. In the folder of the repository, run the following commands in PowerShell:
+You need a C++20 compiler (Visual Studio 2022 or later, GCC, or Clang), CMake 3.26, Qt 6, and Python 3.10 or later. In the folder of the repository, run the following commands:
 
-```powershell
+```shell
 cmake -S . -B build
 cmake --build build --config Release
-.\build\Release\vail_studio.exe
+./build/Release/vail_studio
 ```
 
 Then choose **File > Open Sample > 6-Bus Protection System**, and follow the [guided tour](docs/guide/03-guided-tour.md).
+
+The application is tested on Windows. On macOS and Linux, it has not been tried yet. See [Known issues](docs/KNOWN_ISSUES.md#platforms).
 
 If CMake can't find Qt, see [Build the program](docs/guide/17-build-test-extend.md#build-the-program).
 

@@ -56,7 +56,7 @@ class Issued:
     """What an issued study holds besides the model, from study.issued."""
 
     by: str
-    """Who issued it, as the name of the user in Windows."""
+    """Who issued it, as the user name on the computer."""
     at: datetime | None
     """When, with the time zone UTC."""
     vail: str

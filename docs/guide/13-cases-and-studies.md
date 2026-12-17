@@ -367,7 +367,7 @@ For a single question, you don't need a study. `study.power_flow(load_scale=1.2,
 
 The script of the worked example also accepts the results, changes a load, and prints the differences. To run it from the repository folder, use the following command:
 
-```powershell
+```shell
 python docs/guide/examples/ch13_contingencies.py
 ```
 

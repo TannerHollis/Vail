@@ -438,7 +438,7 @@ struct BatchedFaultTask {
 
 ### How it finds a GPU
 
-When a program creates the backend, it looks for the OpenCL library of the operating system, such as `OpenCL.dll` on Windows. It loads
+When a program creates the backend, it looks for the OpenCL library of the operating system, such as `OpenCL.dll` on Windows or `libOpenCL.so` on Linux. It loads
 the library while the program runs, so Vail needs no OpenCL to build or to start. Then it takes the first GPU that can calculate with 64-bit
 numbers. Cards without them don't count, because 32-bit numbers have only about seven digits.
 
@@ -466,7 +466,7 @@ The following table shows where the backend runs.
 
 A GPU isn't always faster, either. To see how yours does, run the benchmark:
 
-```powershell
+```shell
 vail_cli
 ```
 
@@ -479,7 +479,7 @@ $5 \cdot 10^{-15}$ per unit.
 The following script repeats the worked examples, including the order and the pivots, and compares the column of $\mathbf{Z}$ with a fault in Vail. It
 also counts entries and multiplications for the larger networks.
 
-```powershell
+```shell
 python docs/guide/examples/ch07_sparse_solver.py
 ```
 

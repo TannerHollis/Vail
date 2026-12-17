@@ -9,7 +9,7 @@ f.box(20, 80, 150, 74, "equipment.py", "one class for each kind,\ngenerated", BL
 f.box(177, 80, 150, 74, "_\u2060base.py", "handles, collections,\nand methods by hand", BLUE, mono=True)
 f.box(334, 80, 150, 74, "_\u2060study.py", "solve, edit, save", BLUE, mono=True)
 f.box(491, 80, 149, 74, "results.py, table.py", "what comes back", BLUE, mono=True, size=11.5)
-f.box(20, 178, 620, 44, "_\u2060core.pyd", "C++ module on the stable interface of Python: get, set, add, remove, power_flow, faults", VIOLET, mono=True)
+f.box(20, 178, 620, 44, "_\u2060core", "C++ module on the stable interface of Python: get, set, add, remove, power_flow, faults", VIOLET, mono=True)
 f.box(20, 246, 620, 40, "Core library", "the same network, solvers, and relay models as in the window", TEAL)
 for y in (58, 154, 222):
     f.arrow((330, y), (330, y + 23), color=SOFT, both=True)
@@ -31,7 +31,7 @@ f.save("16-handles")
 
 # Two processes.
 f = Figure(660, 330)
-f.group(14, 14, 270, 302, "Vail window, vail_studio.exe", BLUE)
+f.group(14, 14, 270, 302, "Vail window, vail_studio", BLUE)
 f.group(376, 14, 270, 302, "Python, started by the window", GREEN)
 f.box(34, 50, 230, 56, "Document", "the study, and its undo steps", BLUE)
 f.box(34, 130, 230, 56, "ScriptHost", "starts, stops, and answers", BLUE)

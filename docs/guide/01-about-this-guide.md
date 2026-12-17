@@ -128,13 +128,22 @@ The result appears in the **Output** panel. The examples open their own copy of 
 
 ### From a terminal
 
-To run an example from a terminal, tell Python where the `vail` package is, and then start the script. In PowerShell, from the top of the
-repository, run the following commands:
+To run an example from a terminal, tell Python where the `vail` package is, and then start the script. Run the commands from the
+top of the repository. In PowerShell:
 
 ```powershell
 $env:PYTHONPATH = "build/Release/python"
 python docs/guide/examples/ch04_per_unit.py
 ```
+
+In a terminal on macOS or Linux:
+
+```shell
+export PYTHONPATH="build/Release/python"
+python3 docs/guide/examples/ch04_per_unit.py
+```
+
+The other chapters write `python` for both.
 
 You need Python 3.10 or later. A few examples also use `numpy` or `matplotlib`.
 

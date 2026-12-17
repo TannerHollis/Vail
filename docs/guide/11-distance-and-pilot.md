@@ -620,7 +620,7 @@ On line 2, the POTT scheme lets both ends trip in the first step. The fault is c
 The following command runs the examples of this chapter. It works out each result from voltages and currents, and prints it next to the
 value that Vail has.
 
-```powershell
+```shell
 python docs/guide/examples/ch11_distance.py
 ```
 

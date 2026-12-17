@@ -19,7 +19,7 @@ leaves out the parts that need it.
 
 | Tool | Version | For |
 |---|---|---|
-| A C++20 compiler | Visual Studio 2022 or later on Windows | Everything |
+| A C++20 compiler | Visual Studio 2022 or later on Windows, GCC or Clang on Linux, Xcode on macOS | Everything |
 | CMake | 3.20 or later, and 3.26 for the Python module | Everything |
 | Qt | 6, with Core, Gui, Widgets, Svg, and Test | The window and its tests |
 | Python | 3.10 or later, with its development files | The `vail` package and its tests |
@@ -28,28 +28,37 @@ leaves out the parts that need it.
 There are no other libraries to install. The JSON reader, the compression, the sparse solver, and the workbook writer are part of the source code, and
 so are the two small Python packages for completion, in `third_party`.
 
-> **Limitation:** `CMakeLists.txt` has settings for macOS and Linux, but two parts exist for Windows only: the search for installed
-> Pythons in the registry, and copying the Qt files next to the program.
+> **Limitation:** The application and the `vail` package are tested on Windows only. The solvers, the command-line program, and the C
+> interface are also tested on Linux, with GCC 13 and Clang 20. Nothing was tried on macOS.
 
 ## Build the program
 
-Open PowerShell in the folder of the repository and run the following commands. The first one creates the build files in the folder
+Open a terminal in the folder of the repository, such as PowerShell on Windows, and run the following commands. The first one creates the build files in the folder
 `build`, and the second one compiles.
 
-```powershell
+```shell
 cmake -S . -B build
 cmake --build build --config Release
-.\build\Release\vail_studio.exe
+./build/Release/vail_studio
 ```
 
-If Qt isn't in the folder `C:\Qt\6.9.0\msvc2022_64`, then tell CMake where it is. This example uses a different version:
+On Windows, the build also copies the Qt files next to the program. On Linux, the packages of the system are enough. For Ubuntu and Debian,
+install them with this command:
 
-```powershell
-cmake -S . -B build -DCMAKE_PREFIX_PATH=C:\Qt\6.8.2\msvc2022_64
+```shell
+sudo apt install g++ cmake qt6-base-dev qt6-svg-dev python3-dev
+```
+
+If CMake doesn't find Qt, then tell it where Qt is. These examples are for Windows and for macOS:
+
+```shell
+cmake -S . -B build -DCMAKE_PREFIX_PATH=C:/Qt/6.8.2/msvc2022_64
+cmake -S . -B build -DCMAKE_PREFIX_PATH=/opt/homebrew/opt/qt
 ```
 
 > **Important:** Always build with `--config Release` for real work. Without it, Visual Studio makes a debug build, which checks every
-> access to a list and is many times slower.
+> access to a list and is many times slower. Makefiles and Ninja ignore the option, and make a release build unless you set
+> `CMAKE_BUILD_TYPE`.
 
 ### What is built
 
@@ -75,14 +84,21 @@ Each part has a switch, and all of them are on. To leave a part out, pass, for e
 
 ### Use the package outside the window
 
-The build puts a complete package in `build\Release\python`. Set the search path, and any Python of version 3.10 or later can import it:
+The build puts a complete package in `build/Release/python`. Set the search path, and any Python of version 3.10 or later can import it. In PowerShell:
 
 ```powershell
-$env:PYTHONPATH = "$PWD\build\Release\python"
+$env:PYTHONPATH = "$PWD/build/Release/python"
 python -c "import vail; print(vail.sample().fault(3, '1LG').amps)"
 ```
 
-The command prints the ground fault current at bus 3 of the sample study, about 4,574 A.
+In a terminal on macOS or Linux:
+
+```shell
+export PYTHONPATH="$PWD/build/Release/python"
+python3 -c "import vail; print(vail.sample().fault(3, '1LG').amps)"
+```
+
+Both print the ground fault current at bus 3 of the sample study, about 4,574 A.
 
 ## How the folders are organized
 
@@ -105,7 +121,7 @@ The following table shows where to look for what. The [source map](C-source-map.
 A change in a solver can be wrong without any sign: the program still shows numbers. Tests are the way to find out. Run all of them
 with the program `ctest`, which is part of CMake:
 
-```powershell
+```shell
 ctest --test-dir build -C Release --output-on-failure
 ```
 
@@ -113,9 +129,9 @@ There are three suites, and the following table shows what each one covers.
 
 | Name in CTest | Program | What it tests |
 |---|---|---|
-| `vail_unit_tests` | `vail_tests.exe` | Solvers, protection, studies, files, editing, and the C interface |
+| `vail_unit_tests` | `vail_tests` | Solvers, protection, studies, files, editing, and the C interface |
 | `vail_python_tests` | `python/tests/test_vail.py` | The `vail` package, with 96 tests |
-| `vail_app_tests` | `vail_app_tests.exe` | The window, driven with a simulated mouse and keyboard |
+| `vail_app_tests` | `vail_app_tests` | The window, driven with a simulated mouse and keyboard |
 
 The window tests run without showing anything on the screen. They need the Qt files on the search path and a few environment
 variables, and CTest sets all of them. That is the reason to start them through `ctest` and not directly.
@@ -177,8 +193,8 @@ The program `vail_cli` takes no arguments. It is a demonstration that runs one c
 flow, four faults, two relay sequences, breaker duty, and 100,000 batch faults on both processors. Use it as a quick check
 after a build:
 
-```powershell
-.\build\Release\vail_cli.exe
+```shell
+./build/Release/vail_cli
 ```
 
 The power flow part starts like this, shortened to three buses:
@@ -281,7 +297,7 @@ Follow these steps:
    explains how.
 3. Describe it in `python/tools/generate_equipment.py`, build, and write the Python classes again:
 
-   ```powershell
+   ```shell
    python python/tools/generate_equipment.py build/Release/python/vail
    ```
 
@@ -598,7 +614,7 @@ as `Change::Network` or `Change::Relays`, so that the panels know what to update
 
 The scripts of this chapter are in the folder `docs/guide/examples`. Run one like this, after you set `PYTHONPATH` as shown earlier:
 
-```powershell
+```shell
 python docs/guide/examples/ch17_grounding_bank.py
 ```
 

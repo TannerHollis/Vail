@@ -4,7 +4,7 @@ from kit import AMBER, BLUE, GREEN, RED, SOFT, TEAL, VIOLET, Figure
 
 # What is built, and what uses what
 f = Figure(660, 330)
-tops = [("vail_studio", "the window", BLUE), ("vail_cli", "a demonstration", AMBER), ("vail_python", "_\u2060core.pyd", GREEN),
+tops = [("vail_studio", "the window", BLUE), ("vail_cli", "a demonstration", AMBER), ("vail_python", "_\u2060core", GREEN),
         ("vail_c_api", "C functions", VIOLET)]
 for i, (name, detail, color) in enumerate(tops):
     x = 20 + 160 * i

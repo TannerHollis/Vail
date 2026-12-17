@@ -165,7 +165,7 @@ between the voltage of the tap and the base voltage of the bus. A value of 1.0 m
 The following command runs every calculation in this chapter next to the values that Vail holds. Each chapter with worked examples has a
 script like this one in `docs/guide/examples/`. [About this guide](01-about-this-guide.md#run-the-examples) explains how to run them.
 
-```powershell
+```shell
 python docs/guide/examples/ch04_per_unit.py
 ```
 
