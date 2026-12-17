@@ -44,8 +44,7 @@ namespace vail::app {
 namespace {
 
 constexpr int kMaxRecent = 8;
-constexpr int kLayoutVersion = 10; // raise when panels are added, so an older saved layout does not misplace them
-const char* kFilter = QT_TRANSLATE_NOOP("MainWindow", "Vail studies (*.json)");
+constexpr int kLayoutVersion = 11; // raise when panels are added, so an older saved layout does not misplace them
 
 } // namespace
 
@@ -94,6 +93,7 @@ MainWindow::MainWindow(QWidget* parent) : Window(parent) {
     levels_dock_->hide();
     compare_dock_->hide();
     review_dock_->hide();
+    history_dock_->hide();
 
     connect(split_, &SplitView::context_menu_requested, this, [this](OneLineView* view, const QPoint& at) {
         if (scene_->tool() != OneLineScene::Tool::Select) return;
@@ -183,6 +183,7 @@ MainWindow::~MainWindow() {
     // The views and scene refer to doc_, which is destroyed before child widgets would be.
     doc_.undo_stack().disconnect(this);
     doc_.disconnect(this);
+    for (QDockWidget* d : {compare_dock_, review_dock_, history_dock_}) d->disconnect(this); // they hide when they are destroyed
     delete host_; // ends any script first
     delete assist_;
     delete runner_;
@@ -299,6 +300,17 @@ void MainWindow::build_panels() {
     connect(review_dock_, &QDockWidget::visibilityChanged, this, [this](bool visible) {
         if (!visible && review_dock_->isHidden()) stop_review();
     });
+    history_ = new HistoryPanel;
+    history_dock_ = dock(tr("Version History"), "history", history_, Qt::BottomDockWidgetArea);
+    tabifyDockWidget(compare_dock_, history_dock_);
+    connect(history_, &HistoryPanel::compare_requested, this, &MainWindow::compare_version);
+    connect(history_, &HistoryPanel::open_requested, this, &MainWindow::open_version);
+    connect(history_, &HistoryPanel::export_requested, this, [this](const QString& id) { export_version(id); });
+    connect(history_, &HistoryPanel::name_requested, this, &MainWindow::name_version);
+    connect(history_, &HistoryPanel::clear_requested, this, &MainWindow::clear_history);
+    connect(history_dock_, &QDockWidget::visibilityChanged, this, &MainWindow::update_history);
+    connect(&doc_, &Document::path_changed, this, &MainWindow::update_history);
+    connect(&doc_.undo_stack(), &QUndoStack::indexChanged, this, &MainWindow::update_history);
     study_results_ = new StudyResultsPanel;
     connect(study_results_, &StudyResultsPanel::run_requested, this, [this](CaseRef ref) {
         cases_->select(ref);
@@ -352,7 +364,7 @@ void MainWindow::build_panels() {
     build_pair_panel();
     for (StudyWindow* w : {coordination_window_, flow_window_}) w->restore_layout();
     pair_cases_dock_->hide(); // until there are cases to show
-    for (QDockWidget* d : {issues_dock_, levels_dock_, compare_dock_, review_dock_, scripts_dock_, output_dock_, results_dock_}) d->hide();
+    for (QDockWidget* d : {issues_dock_, levels_dock_, compare_dock_, review_dock_, history_dock_, scripts_dock_, output_dock_, results_dock_}) d->hide();
     resizeDocks({equipment_dock_, scripts_dock_, inspector_dock_}, {230, 520, 320}, Qt::Horizontal);
     resizeDocks({levels_dock_}, {230}, Qt::Vertical);
     resizeDocks({equipment_dock_, cases_dock_}, {400, 380}, Qt::Vertical);
@@ -369,6 +381,16 @@ void MainWindow::build_panels() {
     connect(newer_, &QToolButton::clicked, this, [this] { ask_about_newer(); });
     connect(&doc_, &Document::newer_changed, this, &MainWindow::update_newer);
     statusBar()->addPermanentWidget(newer_);
+    copies_ = new QToolButton;
+    copies_->setObjectName("copies");
+    copies_->setAutoRaise(true);
+    copies_->setToolTip(tr("OneDrive or a similar program kept two versions of this file, because two people saved it at about the same time"));
+    copies_->hide();
+    connect(copies_, &QToolButton::clicked, this, [this] {
+        if (!doc_.copies().empty()) start_bringing_in(QString::fromStdString(doc_.copies().front().path));
+    });
+    connect(&doc_, &Document::copies_changed, this, &MainWindow::update_copies);
+    statusBar()->addPermanentWidget(copies_);
     statusBar()->addPermanentWidget(position_);
     statusBar()->addPermanentWidget(counts_);
 }
@@ -440,7 +462,18 @@ void MainWindow::build_actions() {
         if (!path.isEmpty()) compare_with(path);
     });
     file->addSeparator();
-    with_icon(add(file, tr("&Export Diagram as PDF..."), {}, [this] { export_pdf(); }), "pdf");
+    history_action_ = add(file, tr("Version &History"), {}, [this] {
+        history_dock_->show();
+        history_dock_->raise();
+        update_history();
+    });
+    bring_in_ = add(file, tr("&Bring In Changes..."), {}, [this] {
+        const QString path = QFileDialog::getOpenFileName(this, tr("Bring In Changes"), QFileInfo(doc_.path()).path(), tr(kFilter));
+        if (!path.isEmpty()) start_bringing_in(path);
+    });
+    file->addSeparator();
+    add(file, tr("&Export Study..."), {}, [this] { export_study(); });
+    with_icon(add(file, tr("Export Diagram as &PDF..."), {}, [this] { export_pdf(); }), "pdf");
     file->addSeparator();
     add(file, tr("E&xit"), QKeySequence("Alt+F4"), [this] { close(); });
     update_recent();
@@ -669,7 +702,8 @@ void MainWindow::build_actions() {
 }
 
 void MainWindow::update_title() {
-    const QString name = doc_.path().isEmpty() ? tr("Untitled") : QFileInfo(doc_.path()).completeBaseName();
+    QString name = doc_.path().isEmpty() ? tr("Untitled") : QFileInfo(doc_.path()).completeBaseName();
+    if (const auto& sent = doc_.file().stamp.exported; !sent.empty()) name = tr("%1 (exported %2)").arg(name, time_text(sent));
     setWindowTitle(QString("%1[*] - Vail").arg(name));
     setWindowModified(doc_.modified());
     coordination_window_->setWindowTitle(tr("Coordination Study - %1 - Vail").arg(name));
@@ -678,6 +712,7 @@ void MainWindow::update_title() {
 
 void MainWindow::update_actions() {
     compare_saved_->setEnabled(!doc_.path().isEmpty());
+    bring_in_->setEnabled(!doc_.path().isEmpty());
     const auto refs = scene_->selected();
     bool bus = false;
     bool branch = false;
@@ -825,7 +860,16 @@ bool MainWindow::ready_to_replace() {
     return choice == QMessageBox::Discard;
 }
 
-bool MainWindow::save() { return doc_.path().isEmpty() ? save_as() : save_to(doc_.path()); }
+bool MainWindow::save() {
+    if (doc_.path().isEmpty()) return save_as();
+    if (doc_.file().stamp.exported.empty() || !doc_.modified()) return save_to(doc_.path());
+    QMessageBox box(QMessageBox::Information, tr("Exported Version"), tr("This file is an exported version, which stays as it was sent out."), QMessageBox::Cancel, this);
+    box.setInformativeText(tr("Save your changes as another file. They can still be brought into the study that it came from."));
+    auto* other = box.addButton(tr("Save As..."), QMessageBox::AcceptRole);
+    box.setDefaultButton(other);
+    box.exec();
+    return box.clickedButton() == other && save_as();
+}
 
 bool MainWindow::save_as() {
     const QString path = QFileDialog::getSaveFileName(
@@ -845,175 +889,6 @@ bool MainWindow::save_to(const QString& path) {
     update_recent(QFileInfo(doc_.path()).absoluteFilePath());
     statusBar()->showMessage(tr("Saved."), 3000);
     return true;
-}
-
-namespace {
-
-/// Such as "Ana saved this file at 10:32".
-QString who_saved(const project::Stamp& stamp) {
-    const QString by = QString::fromStdString(stamp.by);
-    const QDateTime at = QDateTime::fromString(QString::fromStdString(stamp.at), Qt::ISODate).toLocalTime();
-    if (by.isEmpty() || !at.isValid()) return MainWindow::tr("Someone else changed this file");
-    const bool today = at.date() == QDate::currentDate();
-    return MainWindow::tr("%1 saved this file %2").arg(by, today ? MainWindow::tr("at %1").arg(QLocale().toString(at.time(), QLocale::ShortFormat))
-                                                                 : MainWindow::tr("on %1").arg(QLocale().toString(at, QLocale::ShortFormat)));
-}
-
-} // namespace
-
-bool MainWindow::ask_about_newer() {
-    if (!doc_.newer()) return false;
-    if (theirs_) { // already decided to review
-        start_review();
-        return false;
-    }
-    const bool mine = doc_.modified();
-    const bool can_review = mine && doc_.base();
-    QMessageBox box(QMessageBox::Information, tr("Newer Version"), tr("%1, after you opened it.").arg(who_saved(doc_.newer()->stamp)), QMessageBox::Cancel, this);
-    box.setInformativeText(!mine        ? tr("You have no unsaved changes, so you can go on with the newer version.")
-                           : can_review ? tr("Review the changes to keep both versions in one file, or save yours as another file.")
-                                        : tr("You have unsaved changes. Save them as another file, so that neither version is lost."));
-    auto* review = can_review ? box.addButton(tr("Review Changes"), QMessageBox::AcceptRole) : nullptr;
-    auto* newest = mine ? nullptr : box.addButton(tr("Open Newer Version"), QMessageBox::AcceptRole);
-    auto* other = mine ? box.addButton(tr("Save As..."), can_review ? QMessageBox::ActionRole : QMessageBox::AcceptRole) : nullptr;
-    auto* differences = can_review ? nullptr : box.addButton(tr("Show Differences"), QMessageBox::ActionRole);
-    box.setDefaultButton(review ? review : newest ? newest : other);
-    box.exec();
-    const auto* clicked = box.clickedButton();
-    if (!clicked) return false;
-    if (clicked == review) start_review();
-    else if (clicked == newest) open_file(doc_.path());
-    else if (clicked == differences) compare_with(doc_.path());
-    else if (clicked == other) return save_as();
-    return false;
-}
-
-bool MainWindow::start_review() {
-    try {
-        const auto file = project::read_model(doc_.path().toStdString());
-        Study study = io::JsonModelIO::from_json_string(file.text);
-        diagram::place_missing(study.network);
-        theirs_ = std::make_shared<const Study>(std::move(study));
-        theirs_file_ = file.state;
-    } catch (const std::exception& e) {
-        QMessageBox::warning(this, tr("Review Changes"), tr("%1 could not be opened.\n\n%2").arg(QFileInfo(doc_.path()).fileName(), QString::fromUtf8(e.what())));
-        return false;
-    }
-    stop_comparing();
-    review_open_ = doc_.opened();
-    review_path_ = doc_.path();
-    update_review();
-    if (!theirs_) return false;
-    const bool first = review_dock_->isHidden();
-    review_dock_->show();
-    review_dock_->raise();
-    if (first && !review_dock_->isFloating()) resizeDocks({review_dock_}, {std::max(review_dock_->height(), height() * 40 / 100)}, Qt::Vertical);
-    return true;
-}
-
-void MainWindow::update_review() {
-    review_wait_.stop();
-    if (!theirs_) return;
-    try {
-        auto merge = std::make_unique<const project::Merge>(*doc_.base(), doc_.study(), *theirs_);
-        merged_ = merge->resolve(choices_);
-        std::swap(merge_, merge); // the panel still looks at the old one until the next line
-        show_review();
-    } catch (const std::exception& e) {
-        stop_review();
-        QMessageBox::warning(this, tr("Review Changes"), tr("The two versions could not be brought together. Nothing was changed.\n\n%1").arg(QString::fromUtf8(e.what())));
-    }
-}
-
-void MainWindow::show_review() {
-    const QString who = QString::fromStdString(theirs_file_.stamp.by);
-    const bool self = theirs_file_.stamp.by == project::user_name(); // on another computer, or in another window
-    review_->show_review(who_saved(theirs_file_.stamp), self ? QString() : who, *merge_, merged_);
-    scene_->set_differences(differences_to_come(doc_.study(), std::make_shared<const Study>(merged_.study)));
-}
-
-void MainWindow::stop_review() {
-    if (!theirs_) return;
-    theirs_.reset();
-    review_wait_.stop();
-    review_->clear();
-    merge_.reset();
-    merged_ = {};
-    choices_.clear();
-    scene_->set_differences({});
-    review_dock_->hide();
-}
-
-void MainWindow::finish_review() {
-    if (review_wait_.isActive()) update_review(); // an edit of a moment ago
-    if (!merge_ || merged_.open) return;
-    // Each version can be fine, and both together not, such as two swing buses.
-    const auto texts = [](const Study& s) {
-        std::set<std::string> all;
-        for (const auto& i : edit::check(s.network)) all.insert(i.text);
-        return all;
-    };
-    const auto mine = texts(doc_.study()), theirs = texts(*theirs_);
-    QStringList found;
-    for (const auto& t : texts(merged_.study)) if (!mine.contains(t) && !theirs.contains(t)) found << QString::fromStdString(t);
-    if (!found.isEmpty()) {
-        QMessageBox box(QMessageBox::Warning, tr("Save Both"), tr("Both versions together have a problem that neither of them has."), QMessageBox::Cancel, this);
-        const int more = static_cast<int>(found.size()) - 5;
-        box.setInformativeText(QStringList(found.mid(0, 5)).join("\n") + (more > 0 ? tr("\nand %1 more").arg(more) : QString()));
-        auto* anyway = box.addButton(tr("Save Anyway"), QMessageBox::AcceptRole);
-        box.setDefaultButton(QMessageBox::Cancel);
-        box.exec();
-        if (box.clickedButton() != anyway) return;
-    }
-    // The file can have changed again. Then this version stays as it is here, and the next review starts from it.
-    try {
-        if (project::changed_since(doc_.path().toStdString(), theirs_file_)) {
-            QMessageBox::information(this, tr("Save Both"), tr("The file was saved again in the meantime. The list now shows its newest version, and keeps what you chose."));
-            start_review();
-            return;
-        }
-    } catch (const std::exception& e) {
-        QMessageBox::warning(this, tr("Save Both"), tr("The study was not saved.\n\n%1").arg(QString::fromUtf8(e.what())));
-        return;
-    }
-    Study result = merged_.study;
-    const auto theirs_study = theirs_;
-    const auto file = theirs_file_;
-    stop_review();
-    doc_.bring_in(std::move(result), theirs_study, file);
-    save();
-}
-
-void MainWindow::show_decision(const project::Decision& decision) {
-    if (decision.system) return;
-    // Numbers can differ between the versions, so look for the item by its identity.
-    const auto find = [&decision](const Study& in) -> std::optional<Ref> {
-        Study s = in;
-        std::optional<Ref> found;
-        int number = 0;
-        edit::for_each_identity(s, [&](edit::RecordKind kind, int n, const std::string&, Identity& uid) {
-            if (kind == decision.kind && uid.text == decision.key) number = n;
-        });
-        if (!number) return found;
-        for (int k = 0; k <= static_cast<int>(Kind::GroundingBank); ++k) {
-            if (edit::record_kind(static_cast<Kind>(k)) == decision.kind) found = Ref{static_cast<Kind>(k), number};
-        }
-        if (decision.relay) {
-            if (const auto* rg = find_number(s.relay_groups, number)) found = rg->branch;
-        }
-        return found;
-    };
-    if (const auto here = find(doc_.study())) {
-        show_equipment(*here);
-    } else if (const auto there = find(merged_.study)) {
-        scene_->clearSelection();
-        if (const auto place = scene_->place_of_gone(*there)) split_->active()->ensureVisible(*place, 100, 100);
-    }
-}
-
-void MainWindow::update_newer() {
-    newer_->setVisible(doc_.newer().has_value());
-    if (doc_.newer()) newer_->setText(who_saved(doc_.newer()->stamp));
 }
 
 bool MainWindow::offer_recovery() {
@@ -1139,13 +1014,17 @@ void MainWindow::compare_with(const QString& path) {
         QMessageBox::warning(this, tr("Compare"), tr("%1 could not be opened.\n\n%2").arg(QFileInfo(path).fileName(), QString::fromUtf8(e.what())));
         return;
     }
-    stop_review();
     const QFileInfo file(path);
-    compared_ = std::make_shared<const Study>(std::move(other));
-    compared_file_ = file != QFileInfo(doc_.path());
-    compared_open_ = doc_.opened();
     // The time, because saving the open study does not change what it is compared with.
-    compared_name_ = tr("%1, saved %2").arg(file.fileName(), QLocale().toString(file.lastModified(), QLocale::ShortFormat));
+    compare_to(std::move(other), tr("%1, saved %2").arg(file.fileName(), QLocale().toString(file.lastModified(), QLocale::ShortFormat)), file != QFileInfo(doc_.path()));
+}
+
+void MainWindow::compare_to(Study other, const QString& name, bool other_file) {
+    stop_review();
+    compared_ = std::make_shared<const Study>(std::move(other));
+    compared_file_ = other_file;
+    compared_open_ = doc_.opened();
+    compared_name_ = name;
     update_comparison();
     compare_dock_->show();
     compare_dock_->raise();

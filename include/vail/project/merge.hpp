@@ -59,8 +59,9 @@ struct Merged {
 
 class Merge {
 public:
-    /// Throws std::runtime_error if a model is damaged.
-    Merge(const Study& base, const Study& mine, const Study& theirs);
+    /// Numbers, names, and places on the diagram of the `home` side stay if both can't have theirs. Throws std::runtime_error if a model is
+    /// damaged.
+    Merge(const Study& base, const Study& mine, const Study& theirs, Side home = Side::Theirs);
     ~Merge();
     Merge(Merge&&) noexcept;
     Merge& operator=(Merge&&) noexcept;

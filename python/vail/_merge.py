@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from typing import Callable, Iterable, Literal
+from typing import Any, Callable, Iterable, Literal
 
 from . import _core
 from ._core import StudyError
@@ -90,12 +90,41 @@ def merge(base: Study | str | os.PathLike[str], mine: Study | str | os.PathLike[
     What only one of them changed is taken. If both changed the same values in different ways, choose decides: "mine", "theirs", or a
     function that gets the MergedChange and returns one of these, or None to leave it open. None of the three studies changes.
     """
-    first, second, third = (s._core if isinstance(s, Study) else _core.Study("file", os.fspath(s)) for s in (base, mine, theirs))
+    first, second, third = (_core_of(s) for s in (base, mine, theirs))
+    return _choose(lambda choices: first.merge(second, third, choices), choose)
+
+
+def bring_in(study: Study | str | os.PathLike[str], copy: Study | str | os.PathLike[str],
+             choose: Literal["mine", "theirs"] | Callable[[MergedChange], Literal["mine", "theirs"] | None] | None = None) -> Merged:
+    """Bring the changes of a copy into a study: vail.bring_in("north.json", "north - line 5.json").study
+
+    The copy was made from the study with Save As, or the other way round. Their histories show the last version that both have in
+    common. Raises StudyError if there is none. In the result, "mine" is the study and "theirs" the copy.
+    """
+    first, second = _core_of(study), _core_of(copy)
+
+    def bring(choices: dict[str, str]) -> Any:
+        found = first.bring_in(second, choices)
+        if found is None:
+            raise StudyError("These two have no version in common, so it isn't known who changed what. vail.compare() lists what differs.")
+        return found
+
+    result = _choose(bring, choose)
+    if result.study is not None:  # save() without a path goes on with the file of the study
+        result.study.path = study.path if isinstance(study, Study) else os.fspath(study)
+    return result
+
+
+def _core_of(study: Study | str | os.PathLike[str]) -> Any:
+    return study._core if isinstance(study, Study) else _core.Study("file", os.fspath(study))
+
+
+def _choose(ask: Callable[[dict[str, str]], Any], choose: Any) -> Merged:
     if choose is not None and not callable(choose) and choose not in ("mine", "theirs"):
         raise StudyError(f'choose can be "mine", "theirs", or a function, not {choose!r}.')
     choices: dict[str, str] = {}
     while True:
-        rows, notes, by_number, study = first.merge(second, third, choices)
+        rows, notes, by_number, study = ask(choices)
         changes = [(id, MergedChange(*head, "" if is_open else side, because, tuple(MergedValue(*v) for v in values)))
                    for id, *head, side, is_open, because, values in rows]
         before = len(choices)

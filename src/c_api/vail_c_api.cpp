@@ -6,7 +6,9 @@
 #include <vail/core/benchmarks.hpp>
 #include <vail/core/network.hpp>
 #include <vail/core/units.hpp>
+#include <vail/edit/records.hpp>
 #include <vail/io/model_io.hpp>
+#include <vail/project/history.hpp>
 #include <vail/powerflow/power_flow_solver.hpp>
 #include <vail/protection/stepped_event.hpp>
 #include <vail/shortcircuit/breaker_duty.hpp>
@@ -32,6 +34,8 @@ struct VailSession_t {
     vail::powerflow::PowerFlowResult last_pf;
     vail::shortcircuit::FaultResult last_fault;
     std::string import_messages;
+    std::string path; // the last file that was loaded or saved, and what was in it
+    vail::project::ModelText file;
 
     VailSession_t(double base_mva, double freq_hz)
         : net(base_mva, freq_hz) {}
@@ -245,7 +249,18 @@ VAIL_API int32_t vail_get_line_count(VailSessionHandle session) {
 VAIL_API int32_t vail_save_json(VailSessionHandle session, const char* filepath) {
     if (!session || !filepath) return 0;
     try {
-        return vail::io::JsonModelIO::save_file(filepath, session->net, session->relays, session->cases) ? 1 : 0;
+        vail::edit::Study study;
+        study.network = session->net;
+        study.relay_groups = session->relays;
+        study.cases = session->cases;
+        vail::edit::settle_identities(study);
+        const bool known = session->file.state.known();
+        session->file = vail::project::save_version(filepath, study, known ? &session->file : nullptr, nullptr, known && session->path == filepath);
+        session->path = filepath;
+        session->net = std::move(study.network); // with the identities that new equipment got
+        session->relays = std::move(study.relay_groups);
+        session->cases = std::move(study.cases);
+        return 1;
     } catch (...) {
         return 0;
     }
@@ -254,7 +269,10 @@ VAIL_API int32_t vail_save_json(VailSessionHandle session, const char* filepath)
 VAIL_API int32_t vail_load_json(VailSessionHandle session, const char* filepath) {
     if (!session || !filepath) return 0;
     try {
-        auto bundle = vail::io::JsonModelIO::load_file(filepath);
+        auto file = vail::project::read_model(filepath);
+        auto bundle = vail::io::JsonModelIO::from_json_string(file.text);
+        session->file = std::move(file);
+        session->path = filepath;
         session->net = std::move(bundle.network);
         session->relays = std::move(bundle.relay_groups);
         session->cases = std::move(bundle.cases);

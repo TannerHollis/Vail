@@ -1,7 +1,7 @@
 # Versions of a model
 
-**Status: steps 1 to 3 are built: every item has a permanent identity, Vail can compare two versions of a model, and saving never
-overwrites the work of others. The rest is a plan.**
+**Status: steps 1 to 5 are built: permanent identities, the comparison, safe saving, the review of changes, and the history in the file.
+Step 6, issued studies, is a plan.**
 
 Vail keeps the history of every model, lets people work on copies, and brings their changes together again. It does this behind the
 commands that everybody knows: **Open**, **Save**, **Save As**, and **Export**. Nobody has to learn a new system.
@@ -62,9 +62,9 @@ If both had changed the same rating, the list would show both values, and Ana wo
 
 | Today | What it means for this plan |
 | --- | --- |
-| Vail works on a copy, and checks the file before it saves | Nobody's work is overwritten |
-| The comparison lists what differs, and can apply the list to a model | The review of changes builds on it |
-| A made-up model with 3,000 buses and no relays is 4.2 MB of text, or 0.2 MB compressed | A thousand whole versions would be over 200 MB, so the history has to store differences |
+| Every version of a model is in its file | An issued study can say which version it came from |
+| An export is one version without its history, and can't be saved over | It is the base for an issued study |
+| An export has no results beside the ones that were accepted | Step 6 has to add the numbers, the settings, and the report |
 
 ## Step 1: Permanent identities (built)
 
@@ -123,9 +123,9 @@ version, and compares the whole file in the background.
 ### OneDrive {#onedrive}
 
 OneDrive copies files between computers with a delay. If two people save within that delay, both saves succeed, and OneDrive later keeps
-one of them under another name, such as `North-ANA-PC.json`. No program can prevent this. Vail can notice it: if such a file appears beside
-the model and has the same origin, then Vail can offer to bring in its changes. The same holds for people who were offline. This isn't built
-yet, because it needs the common version from the history of step 5.
+one of them under another name, such as `North-ANA-PC.json`. No program can prevent this, but Vail notices it. Each version stores the name
+that its file had. If a file beside the model has another name than it was saved under, and a version that the model doesn't know, then the
+status bar offers to bring in its changes. The same holds for people who were offline.
 
 ## Step 4: Review changes (built)
 
@@ -168,7 +168,7 @@ there before don't stop you. New ones do. Searches for worst cases that no longe
 **Done when:** for random edits on two sides, the result doesn't depend on who reviews, apart from numbers and positions; nothing refers
 to a missing item; a second review without new changes is empty; and each case in the table has a test.
 
-## Step 5: History
+## Step 5: History (built)
 
 Every save adds a version. The history is **in the model file itself**.
 
@@ -179,21 +179,33 @@ for a file that came back by mail.
 
 What this costs, and how to limit it:
 
-- **Size.** A version is stored as its differences from the next one, compressed, with a whole model now and then. The model of today is
-  stored whole, so that opening is as fast as now. Measure this with a large model and a thousand saves before the format is fixed.
+- **Size.** A version is stored as its differences from the next one. A whole model follows when the differences since the last one add up to
+  an eighth of the model. The model of today is stored whole, so that opening stays fast.
 - **Damage.** Each version has a fingerprint (SHA-256). If a part of the history is damaged, the model of today still opens.
 - **Reading it elsewhere.** The model of today stays readable text, as it is now. Only the history is compressed.
 - **Things you didn't mean to send.** A file with its history also contains what you deleted. This is why **Export** exists, and why
   attaching a model to a mail is worth a hint in the guide.
 
-**Descriptions write themselves.** The comparison gives them: *Line 5 added, 2 ratings changed*. You can add a note or a name to a version
+Measured with small changes, 1,000 saves, and a model of 3,000 buses without relays:
+
+| | Without history | With 1,000 versions |
+| --- | --- | --- |
+| Size of the file | 4.24 MB | 4.71 MB |
+| Save | 28 ms | 207 ms |
+| Open the model | | 31 ms |
+| Restore the oldest version | | 1.24 s |
+
+The 6-bus sample grows from 57 to 578 KB.
+
+**Descriptions write themselves.** The comparison gives them: *Line 5 added, 2 ratings changed*. You can add a name to a version
 at any time afterwards, such as "As sent to the utility". Saves that change nothing add nothing. Nothing is ever thrown away by itself.
 
 **Version History** is a panel with one row for each version: time, author, and description. A filter shows only named ones. From a row you
 compare, open, or export it. A graph of copies isn't needed: a version that brought in changes says from which file.
 
 **Bring In Changes** takes another file and finds the last version that both have in common. Then it is the review of step 4. Vail
-remembers what you left out, and doesn't offer it again as if it were new. Two files without common history can only be compared.
+remembers what you left out, and doesn't offer it again as if it were new. Two files without common history can only be compared. Here the
+open model is the main one, so its numbers and names stay if both can't have theirs. The result can be undone until you save.
 
 **Clear History** removes the earlier versions, for example before a model goes to another company, or if the file has become too large.
 
@@ -232,10 +244,10 @@ pairs that it affects.
 | Part | Place | Notes |
 | --- | --- | --- |
 | Identities, comparison | `src/edit/records.cpp`, `src/project/compare.cpp` | Built |
-| Review of three models | `src/project` | No Qt, so that scripts and tests can use it |
-| History in the file | `src/project`, `src/io` | Raises the version of the file |
+| Review of three models | `src/project/merge.cpp` | Built. No Qt, so that scripts and tests can use it |
+| History in the file | `src/project/history.cpp`, `src/project/delta.cpp` | Built. Version 7 of the file |
 | Check before saving, copies on your computer | `src/project/model_file.cpp`, `src/app/local_copies.cpp` | Built |
-| Review, history | `src/app` | The **Changes** panel is the base for both |
+| Review, history | `src/app/review_panel.cpp`, `src/app/history_panel.cpp` | Built |
 | Scripts | `python/vail` | `study.save()` follows the same rule: it refuses to overwrite a file that changed, and says so |
 
 Each step works by itself, and comes with its tests and its part of the guide.
@@ -258,7 +270,5 @@ Each step works by itself, and comes with its tests and its part of the guide.
 
 ## Open questions
 
-1. **Is a file that grows acceptable?** The other way is a history folder beside the model, which keeps the file small but is lost when
-   someone moves or mails the file. Suggested: in the file, once the measured size is acceptable.
-2. **Do approvals need to hold up in an audit**, for example for protection settings under NERC standards? Then names have to be proven, and
+1. **Do approvals need to hold up in an audit**, for example for protection settings under NERC standards? Then names have to be proven, and
    that requires a server or signatures.

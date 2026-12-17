@@ -1,7 +1,7 @@
 #pragma once
 
 #include <vail/edit/study_edit.hpp>
-#include <vail/project/model_file.hpp>
+#include <vail/project/history.hpp>
 
 #include <QDateTime>
 #include <QLockFile>
@@ -30,7 +30,8 @@ public:
         std::shared_ptr<const edit::Study> study;
         QString path;
         project::FileState file;
-        std::shared_ptr<const edit::Study> base; // what was in it. Null if that isn't known
+        std::shared_ptr<const std::string> text; // what was in it, with its history. Null if that isn't known
+        project::Pending pending;
     };
     /// What a program that ended without saving left behind.
     struct Left {
@@ -64,7 +65,7 @@ private:
     QTimer wait_;
     std::thread thread_;
     QString folder_; // made with the first change
-    std::shared_ptr<const edit::Study> base_; // the one that is written there
+    std::shared_ptr<const std::string> text_; // the one that is written there
     std::unique_ptr<QLockFile> lock_; // shows other windows that this one is alive
 };
 
@@ -85,6 +86,8 @@ public:
 signals:
     /// Once for each version that someone else saves.
     void file_changed(const vail::project::FileState& now);
+    /// Copies that a sync program left beside the file. Each time that there are any.
+    void copies_found(const std::vector<vail::project::OtherCopy>& copies);
 
 private:
     struct Shared;
@@ -95,6 +98,7 @@ private:
     QString told_; // the contents that were reported
     bool thorough_{false};
     bool looking_{false};
+    int looks_{0};
     int turn_{0}; // goes up when another file is watched
 };
 

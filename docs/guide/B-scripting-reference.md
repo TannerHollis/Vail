@@ -84,7 +84,10 @@ The following table lists the methods of a `Study`.
 |---|---|---|
 | <span style="white-space:nowrap">`edit(name="Edit")`</span> | <span style="white-space:nowrap">`with block`</span> | Make several changes as one. If anything in the block fails, none of them is kept. with study.edit("Uprate the tie"): line.x1_pu `*`= 0.8. |
 | <span style="white-space:nowrap">`copy()`</span> | <span style="white-space:nowrap">`Study`</span> | An independent copy, for trying something without changing this study. |
-| <span style="white-space:nowrap">`save(path=None)`</span> |  | Save to a file, or to the file it was opened from. The window opens the same files. |
+| <span style="white-space:nowrap">`save(path=None, name="")`</span> |  | Save to a file, or to the file it was opened from. The window opens the same files. Each save adds a version to the history in the file, unless nothing changed. The version can get a name, such as "As sent out". |
+| <span style="white-space:nowrap">`history()`</span> | <span style="white-space:nowrap">`tuple[Version,`</span><br><span style="white-space:nowrap">`...]`</span> | The versions in the file, as it was opened or last saved here. The newest comes first. |
+| <span style="white-space:nowrap">`export(path)`</span> |  | Write the saved version to another file without its history, to send it out. |
+| <span style="white-space:nowrap">`clear_history()`</span> |  | Remove the earlier versions with the next save. The history then says who cleared it, and how many versions it had. |
 | <span style="white-space:nowrap">`find(text)`</span> | <span style="white-space:nowrap">`list[Equipment]`</span> | Equipment of any kind whose name contains the text. `*` and ? match anything. |
 | <span style="white-space:nowrap">`check(what="power flow")`</span> | <span style="white-space:nowrap">`list[Problem]`</span> | Look for missing or doubtful data. |
 | <span style="white-space:nowrap">`power_flow(*,`</span><br><span style="white-space:nowrap">`load_scale=1.0,`</span><br><span style="white-space:nowrap">`generation_scale=1.0,`</span><br><span style="white-space:nowrap">`outages=(), restored=(),`</span><br><span style="white-space:nowrap">`changes=None,`</span><br><span style="white-space:nowrap">`method="newton",`</span><br><span style="white-space:nowrap">`flat_start=False,`</span><br><span style="white-space:nowrap">`max_iterations=50,`</span><br><span style="white-space:nowrap">`tolerance_pu=1e-06,`</span><br><span style="white-space:nowrap">`q_limits=True,`</span><br><span style="white-space:nowrap">`tap_changers=True)`</span> | <span style="white-space:nowrap">`PowerFlow`</span> | Solve the power flow. The study itself is not changed. load_scale and generation_scale multiply every load and every generator's real power. outages is the equipment to take out of service for this solution, restored is equipment to put in service. changes gives equipment other values for this solution, such as {study.loads[3]: {"p_mw": 55}}. flat_start begins from 1.0 per unit instead of the voltages stored in the study. Check .converged on the result before using its numbers. |
@@ -1524,6 +1527,33 @@ The following table lists the properties of a `MergedValue`.
 | <span style="white-space:nowrap">`base`</span> | <span style="white-space:nowrap">`str`</span> | The value that both started from, with its unit. |
 | <span style="white-space:nowrap">`mine`</span> | <span style="white-space:nowrap">`str`</span> |  |
 | <span style="white-space:nowrap">`theirs`</span> | <span style="white-space:nowrap">`str`</span> |  |
+
+## Versions {#versions}
+
+Every `study.save()` adds a version to the file. [Scripting with Python](16-python.md#history) has an example.
+
+### Version {#version}
+
+One saved version of a study, from study.history(). From `study.history()`.
+
+The following table lists the properties of a `Version`.
+
+| Property | Type | Description |
+|---|---|---|
+| <span style="white-space:nowrap">`id`</span> | <span style="white-space:nowrap">`str`</span> | Its identity. Copies of a file have the same one for the versions that they share. |
+| <span style="white-space:nowrap">`by`</span> | <span style="white-space:nowrap">`str`</span> | Who saved it, as the name of the user in Windows. |
+| <span style="white-space:nowrap">`at`</span> | <span style="white-space:nowrap">`datetime \| None`</span> | When, with the time zone UTC. None for a version from before the history. |
+| <span style="white-space:nowrap">`what`</span> | <span style="white-space:nowrap">`str`</span> | What changed since the version before, in words. Empty for the first one. |
+| <span style="white-space:nowrap">`name`</span> | <span style="white-space:nowrap">`str`</span> | The name that someone gave it, or an empty text. |
+| <span style="white-space:nowrap">`brought`</span> | <span style="white-space:nowrap">`tuple[str, ...]`</span> | The files whose changes came in with it. |
+| <span style="white-space:nowrap">`cleared`</span> | <span style="white-space:nowrap">`int`</span> | If it isn't 0, then this is no version, but a note: so many versions were cleared here. |
+| <span style="white-space:nowrap">`since`</span> | <span style="white-space:nowrap">`datetime \| None`</span> | For such a note, when the first of these versions was saved. |
+
+The following table lists the methods of a `Version`.
+
+| Method | Returns | Description |
+|---|---|---|
+| <span style="white-space:nowrap">`study()`</span> | <span style="white-space:nowrap">`Study`</span> | The study exactly as it was saved. Raises StudyError if the history in the file is damaged. |
 
 ## Tables and the window {#tables}
 

@@ -4,6 +4,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
@@ -20,11 +21,38 @@ namespace {
 
 constexpr int kKeepAfter = 5000;   // ms. While someone works without a pause, it is still written this often
 constexpr int kLookEvery = 30000;
+constexpr int kCopiesEvery = 10;   // looks. A folder on a server can be large
 
 void write(const QString& path, const QByteArray& bytes) {
     QSaveFile file(path);
     if (file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size()) file.commit();
 }
+
+QJsonObject to_json(const project::Pending& p) {
+    QJsonArray brought;
+    for (const auto& b : p.brought) {
+        QJsonArray with;
+        for (const auto& id : b.with) with.append(QString::fromStdString(id));
+        brought.append(QJsonObject{{"file", QString::fromStdString(b.file)}, {"id", QString::fromStdString(b.id)}, {"with", with}});
+    }
+    QJsonObject names;
+    for (const auto& [id, name] : p.names) names[QString::fromStdString(id)] = QString::fromStdString(name);
+    return {{"clear", p.clear}, {"brought", brought}, {"names", names}};
+}
+project::Pending pending_from(const QJsonObject& o) {
+    project::Pending p;
+    p.clear = o["clear"].toBool();
+    for (const auto& item : o["brought"].toArray()) {
+        const QJsonObject b = item.toObject();
+        project::Brought one{b["file"].toString().toStdString(), b["id"].toString().toStdString(), {}};
+        for (const auto& id : b["with"].toArray()) one.with.push_back(id.toString().toStdString());
+        p.brought.push_back(std::move(one));
+    }
+    const auto names = o["names"].toObject();
+    for (auto it = names.begin(); it != names.end(); ++it) p.names[it.key().toStdString()] = it.value().toString().toStdString();
+    return p;
+}
+
 QByteArray read_all(const QString& path) {
     QFile file(path);
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
@@ -67,8 +95,8 @@ void WorkCopy::write_now() {
         lock_->setStaleLockTime(0); // only the end of this program makes it stale, not its age
         lock_->tryLock();
     }
-    const bool new_base = std::exchange(base_, work.base) != work.base;
-    thread_ = std::thread([folder = folder_, work, new_base] {
+    const bool new_text = std::exchange(text_, work.text) != work.text;
+    thread_ = std::thread([folder = folder_, work, new_text] {
         try {
             const std::string text = io::JsonModelIO::to_json_string(*work.study);
             const auto& f = work.file;
@@ -76,11 +104,14 @@ void WorkCopy::write_now() {
                                     {"id", QString::fromStdString(f.stamp.id)},
                                     {"by", QString::fromStdString(f.stamp.by)},
                                     {"at", QString::fromStdString(f.stamp.at)},
+                                    {"file", QString::fromStdString(f.stamp.file)},
+                                    {"exported", QString::fromStdString(f.stamp.exported)},
                                     {"size", QString::number(f.size)},
                                     {"modified", QString::number(f.modified)},
-                                    {"sha256", QString::fromStdString(f.sha256)}};
-            if (new_base && work.base) write(folder + "/base.json", QByteArray::fromStdString(io::JsonModelIO::to_json_string(*work.base)));
-            else if (new_base) QFile::remove(folder + "/base.json");
+                                    {"sha256", QString::fromStdString(f.sha256)},
+                                    {"pending", to_json(work.pending)}};
+            if (new_text && work.text) write(folder + "/base.json", QByteArray::fromStdString(*work.text));
+            else if (new_text) QFile::remove(folder + "/base.json");
             write(folder + "/about.json", QJsonDocument(about).toJson());
             write(folder + "/study.json", QByteArray::fromStdString(text)); // last, because it is what counts
         } catch (const std::exception&) {
@@ -100,7 +131,7 @@ void WorkCopy::clear() {
     lock_.reset();
     if (!folder_.isEmpty()) QDir(folder_).removeRecursively();
     folder_.clear();
-    base_.reset();
+    text_.reset();
 }
 
 std::vector<WorkCopy::Left> WorkCopy::left_behind() {
@@ -128,13 +159,10 @@ WorkCopy::Work WorkCopy::read(const Left& left) {
     const auto text = [&about](const char* key) { return about[key].toString().toStdString(); };
     Work work;
     work.path = left.path;
-    work.file = {{text("id"), text("by"), text("at")}, about["size"].toString().toULongLong(), about["modified"].toString().toLongLong(), text("sha256")};
+    work.file = {{text("id"), text("by"), text("at"), text("file"), text("exported")}, about["size"].toString().toULongLong(), about["modified"].toString().toLongLong(), text("sha256")};
     work.study = std::make_shared<const edit::Study>(io::JsonModelIO::from_json_string(read_all(left.folder + "/study.json").toStdString()));
-    try {
-        if (const auto base = read_all(left.folder + "/base.json"); !base.isEmpty()) work.base = std::make_shared<const edit::Study>(io::JsonModelIO::from_json_string(base.toStdString()));
-    } catch (const std::exception&) {
-        // Only a review needs it.
-    }
+    work.pending = pending_from(about["pending"].toObject());
+    if (const auto base = read_all(left.folder + "/base.json"); !base.isEmpty()) work.text = std::make_shared<const std::string>(base.toStdString());
     return work;
 }
 
@@ -165,6 +193,7 @@ void FileWatch::watch(const QString& path, const project::FileState& state, bool
     thorough_ = thorough;
     told_.clear();
     looking_ = false; // one that is under way says nothing about this file
+    looks_ = 0;
     if (path.isEmpty() || !state.known()) {
         timer_.stop();
         return;
@@ -177,18 +206,21 @@ void FileWatch::look() {
     if (looking_ || !timer_.isActive()) return;
     looking_ = true;
     // A server that doesn't answer can take minutes, so nobody waits for this thread.
-    std::thread([shared = shared_, path = path_.toStdString(), state = state_, thorough = std::exchange(thorough_, false), turn = turn_] {
+    std::thread([shared = shared_, path = path_.toStdString(), state = state_, thorough = std::exchange(thorough_, false), turn = turn_, copies = looks_++ % kCopiesEvery == 0] {
         std::optional<project::FileState> now;
         try {
             now = project::changed_since(path, state, thorough);
         } catch (const std::exception&) {
             // It can't be reached just now. Saving will say so.
         }
+        const auto found = copies ? project::other_copies(path) : std::vector<project::OtherCopy>();
         const std::lock_guard hold(shared->guard);
         if (!shared->watch) return;
-        QMetaObject::invokeMethod(shared->watch, [watch = shared->watch, now, turn] {
+        QMetaObject::invokeMethod(shared->watch, [watch = shared->watch, now, turn, found] {
             if (turn != watch->turn_) return;
             watch->looking_ = false;
+            if (!found.empty()) emit watch->copies_found(found);
+            if (turn != watch->turn_) return;
             if (!now || watch->told_ == QString::fromStdString(now->sha256)) return;
             watch->told_ = QString::fromStdString(now->sha256);
             emit watch->file_changed(*now);

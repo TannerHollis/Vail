@@ -12,6 +12,7 @@
 #include <vail/edit/relay_edit.hpp>
 #include <vail/edit/study_edit.hpp>
 #include <vail/project/compare.hpp>
+#include <vail/project/history.hpp>
 #include <vail/project/merge.hpp>
 #include <vail/project/model_file.hpp>
 #include <vail/powerflow/power_flow_solver.hpp>
@@ -479,7 +480,8 @@ struct Model {
     std::map<study::PairKey, study::PairSearch> searches; // the last one of each pair
     std::map<int, study::CoverageSearch> coverage;        // and of each relay
     std::string path;         // the file that it was opened from or saved to
-    project::FileState file; // as it was then
+    project::ModelText file; // as it was then
+    project::Pending pending; // for the next save
 };
 
 int kind_number(const std::string& name) {
@@ -671,7 +673,7 @@ PyObject* study_new(PyTypeObject* type, PyObject* args, PyObject*) {
             auto read = project::read_model(value);
             Owned made = wrap(type, io::JsonModelIO::from_json_string(read.text));
             model(made.get()).path = value;
-            model(made.get()).file = std::move(read.state);
+            model(made.get()).file = std::move(read);
             return made;
         }
         if (from == "text" && value) return wrap(type, io::JsonModelIO::from_json_string(value));
@@ -700,6 +702,7 @@ PyObject* study_copy(PyObject* self, PyObject*) {
         Owned made = wrap(Py_TYPE(self), settled(self));
         model(made.get()).path = model(self).path;
         model(made.get()).file = model(self).file;
+        model(made.get()).pending = model(self).pending;
         return made;
     });
 }
@@ -728,17 +731,22 @@ PyObject* study_to_text(PyObject* self, PyObject*) {
     });
 }
 
+bool same_file(const std::string& a, const std::string& b) {
+    const auto file = [](const std::string& p) { return std::filesystem::path(std::u8string(p.begin(), p.end())); };
+    std::error_code ec;
+    return a == b || std::filesystem::equivalent(file(a), file(b), ec);
+}
+
 PyObject* study_save(PyObject* self, PyObject* args) {
     return guarded([&] {
-        const char* path = nullptr;
-        parse(args, "s", &path);
-        const std::string text = io::JsonModelIO::to_json_string(settled(self));
+        const char *path = nullptr, *name = nullptr;
+        parse(args, "ss", &path, &name);
         Model& m = model(self);
-        std::error_code ec;
-        const auto file = [](const std::string& p) { return std::filesystem::path(std::u8string(p.begin(), p.end())); };
-        const bool own = m.file.known() && (m.path == path || std::filesystem::equivalent(file(m.path), file(path), ec));
+        const bool known = m.file.state.known();
+        m.pending.name = name;
         try {
-            m.file = project::save_model(path, text, own ? &m.file : nullptr);
+            m.file = project::save_version(path, settled(self), known ? &m.file : nullptr, nullptr, known && same_file(m.path, path), m.pending);
+            m.pending = {};
         } catch (const project::FileChanged& e) {
             throw StudyError(std::string(e.what()) + " Save under another name, or bring both together with vail.merge().");
         }
@@ -2044,41 +2052,121 @@ PyObject* study_compare(PyObject* self, PyObject* args) {
     });
 }
 
-/// What became of the changes of two studies that both started as this one, with the choices so far as {id: "mine" or "theirs"}:
+/// What became of the changes of two studies, with the choices so far as {id: "mine" or "theirs"}:
 /// ([(id, kind, name, within, label, about, mine, theirs, side, open, because, [(value, base, mine, theirs)])], notes, by number, study or None)
+Owned merged(PyTypeObject* type, const Study& base, PyObject* mine, PyObject* theirs, PyObject* chosen, const std::optional<project::Brought>& brought) {
+    project::Choices choices;
+    PyObject *id = nullptr, *side = nullptr;
+    for (Py_ssize_t at = 0; PyDict_Next(chosen, &at, &id, &side);) {
+        const char* key = PyUnicode_AsUTF8AndSize(id, nullptr);
+        const char* value = key ? PyUnicode_AsUTF8AndSize(side, nullptr) : nullptr;
+        if (!value) throw PythonError{};
+        choices[key] = std::string_view(value) == "mine" ? project::Side::Mine : project::Side::Theirs;
+    }
+    const project::Merge merge(base, settled(mine), settled(theirs), brought ? project::Side::Mine : project::Side::Theirs);
+    const auto result = merge.resolve(choices);
+    static constexpr const char* kAbout[] = {"model", "drawing", "results"};
+    static constexpr const char* kWhat[] = {"added", "deleted", "changed"};
+    const auto did = [](const auto& what) { return what ? kWhat[static_cast<int>(*what)] : ""; };
+    Owned out = own(PyList_New(0));
+    for (std::size_t i = 0; i < result.taken.size(); ++i) {
+        const auto& d = merge.decisions()[i];
+        const auto& t = result.taken[i];
+        const auto row = tuple(d.id, d.system ? std::string("Study") : std::string(project::kind_text(d.kind)), d.name, d.within, d.label, kAbout[static_cast<int>(d.topic)],
+                               did(d.mine), did(d.theirs), d.both ? "both" : t.side == project::Side::Mine ? "mine" : "theirs", bool{t.open}, t.because,
+                               list_of(d.values, [](const auto& v) { return tuple(v.label, v.base, v.mine, v.theirs); }));
+        if (PyList_Append(out.get(), row.get()) < 0) throw PythonError{};
+    }
+    Owned made = none();
+    if (!result.open) {
+        made = wrap(type, result.study);
+        const Model& from = model(brought ? mine : theirs); // the file that the result goes on from
+        Model& to = model(made.get());
+        to.path = from.path;
+        to.file = from.file;
+        if (brought) {
+            to.pending = from.pending;
+            to.pending.brought.push_back(*brought);
+        }
+    }
+    return tuple(std::move(out), list_of(result.notes, [](const std::string& n) { return to_py(n); }), merge.by_number(), std::move(made));
+}
+
+/// This is where both started from.
 PyObject* study_merge(PyObject* self, PyObject* args) {
     return guarded([&] {
-        PyObject *first = nullptr, *second = nullptr, *chosen = nullptr;
-        parse(args, "O!O!O!", Py_TYPE(self), &first, Py_TYPE(self), &second, &PyDict_Type, &chosen);
-        project::Choices choices;
-        PyObject *id = nullptr, *side = nullptr;
-        for (Py_ssize_t at = 0; PyDict_Next(chosen, &at, &id, &side);) {
-            const char* key = PyUnicode_AsUTF8AndSize(id, nullptr);
-            const char* value = key ? PyUnicode_AsUTF8AndSize(side, nullptr) : nullptr;
-            if (!value) throw PythonError{};
-            choices[key] = std::string_view(value) == "mine" ? project::Side::Mine : project::Side::Theirs;
-        }
-        const project::Merge merge(settled(self), settled(first), settled(second));
-        const auto result = merge.resolve(choices);
-        static constexpr const char* kAbout[] = {"model", "drawing", "results"};
-        static constexpr const char* kWhat[] = {"added", "deleted", "changed"};
-        const auto did = [](const auto& what) { return what ? kWhat[static_cast<int>(*what)] : ""; };
-        Owned out = own(PyList_New(0));
-        for (std::size_t i = 0; i < result.taken.size(); ++i) {
-            const auto& d = merge.decisions()[i];
-            const auto& t = result.taken[i];
-            const auto row = tuple(d.id, d.system ? std::string("Study") : std::string(project::kind_text(d.kind)), d.name, d.within, d.label, kAbout[static_cast<int>(d.topic)],
-                                   did(d.mine), did(d.theirs), d.both ? "both" : t.side == project::Side::Mine ? "mine" : "theirs", bool{t.open}, t.because,
-                                   list_of(d.values, [](const auto& v) { return tuple(v.label, v.base, v.mine, v.theirs); }));
-            if (PyList_Append(out.get(), row.get()) < 0) throw PythonError{};
-        }
-        Owned made = none();
-        if (!result.open) {
-            made = wrap(Py_TYPE(self), result.study);
-            model(made.get()).path = model(second).path; // the result goes on from their version of the file
-            model(made.get()).file = model(second).file;
-        }
-        return tuple(std::move(out), list_of(result.notes, [](const std::string& n) { return to_py(n); }), merge.by_number(), std::move(made));
+        PyObject *mine = nullptr, *theirs = nullptr, *chosen = nullptr;
+        parse(args, "O!O!O!", Py_TYPE(self), &mine, Py_TYPE(self), &theirs, &PyDict_Type, &chosen);
+        return merged(Py_TYPE(self), settled(self), mine, theirs, chosen, std::nullopt);
+    });
+}
+
+// --- Versions -----------------------------------------------------------------
+
+/// The versions in the file of a study, and what the next save adds to them.
+project::History history_of(PyObject* self) {
+    const Model& m = model(self);
+    project::History h(m.file.text);
+    if (m.pending.brought.empty()) return h;
+    project::Version next;
+    next.stamp = project::new_stamp();
+    next.brought = m.pending.brought;
+    h.add(std::move(next), io::JsonModelIO::to_json_string(settled(self)));
+    return h;
+}
+
+/// The same as merge(), from the last version that both have in common. None if there isn't any.
+PyObject* study_bring_in(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        PyObject *other = nullptr, *chosen = nullptr;
+        parse(args, "O!O!", Py_TYPE(self), &other, &PyDict_Type, &chosen);
+        const project::History mine = history_of(self), theirs = history_of(other);
+        const auto common = project::common_version(mine, theirs);
+        if (!common) return none();
+        const Study base = io::JsonModelIO::from_json_string(common->text);
+        return merged(Py_TYPE(self), base, self, other, chosen, project::brought_from(theirs, project::file_name(model(other).path), mine));
+    });
+}
+
+/// [(id, by, at, what, name, [files that it has changes from], cleared, since)], the newest first
+PyObject* study_history(PyObject* self, PyObject*) {
+    return guarded([&] {
+        const project::History h(model(self).file.text);
+        return list_of(h.versions(), [](const project::Version& v) {
+            return tuple(v.stamp.id, v.stamp.by, v.stamp.at, v.what, v.name, list_of(v.brought, [](const project::Brought& b) { return to_py(b.file); }), static_cast<int>(v.cleared), v.since);
+        });
+    });
+}
+
+PyObject* study_version(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        const char* id = nullptr;
+        parse(args, "s", &id);
+        const project::History h(model(self).file.text);
+        const auto at = h.find(id);
+        if (!at) throw StudyError("The file has no such version.");
+        return wrap(Py_TYPE(self), io::JsonModelIO::from_json_string(h.text_of(*at)));
+    });
+}
+
+PyObject* study_export(PyObject* self, PyObject* args) {
+    return guarded([&] {
+        const char* path = nullptr;
+        parse(args, "s", &path);
+        const Model& m = model(self);
+        const std::string text = io::JsonModelIO::to_json_string(settled(self));
+        const project::History h(m.file.text);
+        if (h.versions().empty() || h.text() != text) throw StudyError("Save the study first. Only a saved version can be exported.");
+        if (same_file(m.path, path)) throw StudyError("This is the file of the study itself. Export to another one.");
+        project::export_version(path, h.versions().front(), text);
+        return none();
+    });
+}
+
+PyObject* study_clear_history(PyObject* self, PyObject*) {
+    return guarded([&] {
+        model(self).pending.clear = true;
+        return none();
     });
 }
 
@@ -2117,6 +2205,11 @@ PyMethodDef study_methods[] = {
     {"restore", study_restore, METH_VARARGS, nullptr},
     {"compare", study_compare, METH_VARARGS, nullptr},
     {"merge", study_merge, METH_VARARGS, nullptr},
+    {"bring_in", study_bring_in, METH_VARARGS, nullptr},
+    {"history", study_history, METH_NOARGS, nullptr},
+    {"version", study_version, METH_VARARGS, nullptr},
+    {"export", study_export, METH_VARARGS, nullptr},
+    {"clear_history", study_clear_history, METH_NOARGS, nullptr},
     {"place_missing", study_place_missing, METH_NOARGS, nullptr},
     {"to_text", study_to_text, METH_NOARGS, nullptr},
     {"save", study_save, METH_VARARGS, nullptr},

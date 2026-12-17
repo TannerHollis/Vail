@@ -242,6 +242,8 @@ void test_adding() {
         if (l.name.starts_with("Load ")) VAIL_CHECK(b.study.network.buses()[*b.study.network.bus_index(l.bus_id)].name == l.name.substr(5));
     }
     VAIL_CHECK(std::any_of(b.notes.begin(), b.notes.end(), [](const auto& n) { return n.find("71") != std::string::npos; }));
+    const auto at_home = Merge(base, my_bus, with_bus("T"), Side::Mine).resolve();
+    VAIL_CHECK(at_home.study.network.buses()[*at_home.study.network.bus_index(70)].name == "M" && at_home.notes.front().find("T") != std::string::npos);
     // Leaving out their bus leaves out what is on it.
     const auto their_bus = std::find_if(buses.decisions().begin(), buses.decisions().end(), [](const auto& d) { return d.name == "70 T" && d.kind == RecordKind::Bus; });
     VAIL_CHECK(their_bus != buses.decisions().end());
@@ -350,6 +352,9 @@ void test_random_edits() {
             VAIL_CHECK(as_chosen);
             ++plain;
         }
+
+        // With the same home, it is the very same study.
+        VAIL_CHECK(equal(Merge(base, theirs, mine, Side::Mine).resolve(swapped(choices)).study, r.study));
 
         // It doesn't matter who reviews, apart from numbers, names that had to differ, orders, and places.
         const Merge turned(base, theirs, mine);

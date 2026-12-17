@@ -598,6 +598,13 @@ version and compares again 300 milliseconds after your last change. The panel on
 longer in the study, so the scene draws it from the other version, with the same class `EquipmentItem`, and puts the picture behind
 everything else. It can't be selected. [Study files](14-study-files.md#compare) explains how to use the panel.
 
+### Version History
+
+The **Version History** panel lists the [versions in the file](14-study-files.md#history). `Document` keeps the text of the file as it was
+opened or last saved, and reads the list from it when the panel is open. Clearing the history, naming a version, and bringing in changes
+don't touch the file. They go into a small record of type `Pending`, which is part of each undo step, and the next save carries it out. This
+is why you can undo all three.
+
 ## Coordination window {#coordination-window}
 
 **Study > Relay Coordination** (**F7**) opens the coordination window. At its left is the study: every pair, its checks, and their worst
@@ -819,6 +826,8 @@ The following table lists the main files of this chapter. [Source map](C-source-
 | `src/app/relays_panel.cpp`, `coordination_panel.cpp` | Relay settings, and the charts of the coordination window |
 | `src/app/study_results.cpp`, `pair_cases.cpp` | `StudyRunner`, `SearchRunner`, and the tables with their results |
 | `src/app/compare_panel.cpp` | The list of changes, and what to mark for it |
+| `src/app/history_panel.cpp` | The versions in the file |
+| `src/app/main_window_versions.cpp` | What the window does with versions: review, export, bring in, and clear |
 | `src/app/review_panel.cpp` | Your changes and those of someone else, with the choice between them |
 | `src/app/script_host.cpp`, `script_editor.cpp` | The Python process, and the editor |
 | `src/app/theme.cpp` | All colors, the style sheet, and icons |

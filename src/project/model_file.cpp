@@ -56,7 +56,7 @@ Stamp stamp_in(std::string_view head) {
             const auto* s = v ? std::get_if<std::string>(&v->data) : nullptr;
             return s ? *s : std::string();
         };
-        return {text("id"), text("by"), text("at")};
+        return {text("id"), text("by"), text("at"), text("file"), text("exported")};
     } catch (const std::runtime_error&) {
         return {};
     }
@@ -67,6 +67,8 @@ std::string stamped(const std::string& text, const Stamp& stamp) {
     const auto end = version == std::string::npos ? version : text.find('\n', version + 1);
     if (end == std::string::npos) throw std::runtime_error("This is not the text of a study.");
     io::json::Object o{{"id", {stamp.id}}, {"by", {stamp.by}}, {"at", {stamp.at}}};
+    if (!stamp.file.empty()) o.emplace_back("file", io::json::Value{stamp.file});
+    if (!stamp.exported.empty()) o.emplace_back("exported", io::json::Value{stamp.exported});
     std::string out = text.substr(0, end) + kSaved;
     io::json::write(out, io::json::Value{std::move(o)});
     out += ",";
@@ -235,6 +237,18 @@ std::string sha256(std::string_view bytes) {
     return out;
 }
 
+Stamp new_stamp() { return {new_identity().text, user_name(), now_text(), {}, {}}; }
+
+Stamp stamp_of(std::string_view text) { return stamp_in(text.substr(0, kHead)); }
+
+std::string without_stamp(const std::string& text) {
+    const auto at = std::string_view(text).substr(0, kHead).find(kSaved);
+    const auto end = at == std::string::npos ? at : text.find('\n', at + 1);
+    return end == std::string::npos ? text : text.substr(0, at) + text.substr(end);
+}
+
+std::string file_name(const std::string& path) { return to_text(to_path(path).filename()); }
+
 FileState glance(const std::string& path) {
     const fs::path file = to_path(path);
     FileState state;
@@ -276,16 +290,37 @@ std::optional<FileState> changed_since(const std::string& path, const FileState&
     return now;
 }
 
-FileState save_model(const std::string& path, const std::string& study_text, const FileState* expected, std::string* written) {
+std::vector<OtherCopy> other_copies(const std::string& path) {
+    constexpr int kLook = 50; // on a slow server, each takes time
+    std::vector<OtherCopy> found;
+    try {
+        const fs::path file = fs::absolute(to_path(path));
+        const std::string stem = to_text(file.stem()), name = to_text(file.filename());
+        int looked = 0;
+        for (const auto& entry : fs::directory_iterator(file.parent_path())) {
+            const std::string other = to_text(entry.path().filename());
+            if (other == name || !other.starts_with(stem) || entry.path().extension() != file.extension()) continue;
+            if (++looked > kLook) break;
+            const Stamp stamp = stamp_in(read_bytes(entry.path(), kHead));
+            if (stamp.file == name && stamp.exported.empty() && !stamp.id.empty()) found.push_back({to_text(entry.path()), stamp});
+        }
+    } catch (const std::exception&) {
+        // The folder can't be read just now.
+    }
+    return found;
+}
+
+FileState save_model(const std::string& path, const std::string& study_text, const FileState* expected, std::string* written, const Stamp* as) {
     const fs::path target = fs::absolute(to_path(path));
-    const Stamp stamp{new_identity().text, user_name(), now_text()};
+    Stamp stamp = as ? *as : new_stamp();
+    stamp.file = to_text(target.filename());
     std::string text = stamped(study_text, stamp);
     const SavingMark mark(target);
     if (expected) {
         if (auto now = changed_since(path, *expected)) throw FileChanged(std::move(*now));
     }
     fs::path finished = target;
-    finished += "." + stamp.id + ".tmp";
+    finished += "." + new_identity().text + ".tmp";
     try {
         write_bytes(finished, text);
     } catch (...) {
@@ -334,6 +369,8 @@ void ModelCache::keep(const std::string& path, const ModelText& model) const {
                                  {"id", {model.state.stamp.id}},
                                  {"by", {model.state.stamp.by}},
                                  {"at", {model.state.stamp.at}},
+                                 {"file", {model.state.stamp.file}},
+                                 {"exported", {model.state.stamp.exported}},
                                  {"size", {std::to_string(model.state.size)}},
                                  {"modified", {std::to_string(model.state.modified)}}, // more digits than a number in JSON keeps
                                  {"sha256", {model.state.sha256}}};
@@ -369,7 +406,7 @@ ModelText ModelCache::open(const std::string& path, bool* from_copy) const {
                 return s ? *s : std::string();
             };
             ModelText copy;
-            copy.state = {{field("id"), field("by"), field("at")}, std::stoull(field("size")), std::stoll(field("modified")), field("sha256")};
+            copy.state = {{field("id"), field("by"), field("at"), field("file"), field("exported")}, std::stoull(field("size")), std::stoll(field("modified")), field("sha256")};
             if (looks_same(copy.state, glance(path))) {
                 copy.text = read_bytes(text, std::string::npos);
                 if (sha256(copy.text) == copy.state.sha256) {

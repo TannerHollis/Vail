@@ -10,6 +10,7 @@ while it does, and what the other file formats in the program keep and lose.
 > - Explain how one list of fields serves the file, the window, and Python.
 > - Predict what Vail does with a key that is missing, misspelled, or wrong.
 > - Say what happens to a file from an earlier version.
+> - Find, compare, and restore the versions that a file keeps, and bring the changes of a copy back.
 > - Choose a format for an exchange with another program, and know what gets lost.
 
 ## What a study file is
@@ -21,7 +22,7 @@ following sample is the start of the file for the 6-bus study. Long records are 
 ```json six-bus.json
 {
   "format": "vail-study",
-  "version": 6,
+  "version": 7,
   "base_mva": 100,
   "frequency_hz": 60,
   "substations": [
@@ -85,7 +86,7 @@ the following table, and it accepts them in any order.
 
 | Part | Holds | How others name a record |
 |---|---|---|
-| `format`, `version` | `"vail-study"` and 6 | |
+| `format`, `version` | `"vail-study"` and 7 | |
 | `saved` | Who saved this version, and when. See [When someone else saved the file](#newer-version). | |
 | `base_mva`, `frequency_hz` | The base for every per-unit value, and the system frequency | |
 | `substations` | Name and coordinates | `substation_id` in a bus |
@@ -294,7 +295,7 @@ The output is as follows:
 
 <!-- output: ch14_follow_line.py -->
 ```output
-28,579 characters, 63 lines, version 6
+28,893 characters, 67 lines, version 7
 
 Line 1, LINE_2_3_CKT1: bus 2 to bus 3, 25 miles
 Bus 2, SUBA_138: 138 kV, so 1 pu is 190.44 ohm
@@ -525,7 +526,7 @@ unknown key. Each message after that says what is wrong and where, so you can fi
 
 ## Files from earlier versions
 
-The `version` says which parts a file can have. Vail opens versions 1 to 6, and always saves version 6. The following table lists what
+The `version` says which parts a file can have. Vail opens versions 1 to 7, and always saves version 7. The following table lists what
 each version brought and what Vail converts.
 
 | Version | What a file holds | What Vail does when it opens one |
@@ -536,6 +537,7 @@ each version brought and what Vail converts.
 | 4 | Also studies, contingencies, pairs, and coverage | Sets the role of each element in a pilot scheme from its name, as earlier versions of Vail did. Versions 2 and 3 get the same. |
 | 5 | Also roles in pilot schemes, breakers of transformers, and what an inverter does at low voltage | Works out an [identity](#identities) for each record. Versions 1 to 4 get the same. |
 | 6 | Also identities | Reads it as it is |
+| 7 | Also the [history](#history) | Reads it as it is |
 
 Two more conversions don't depend on the version, but on the keys that are there:
 
@@ -562,9 +564,9 @@ The last line of the output in the previous section is a version 2 relay after b
 and both elements got the CT of 1200 to 5.
 
 A file can also have the format name `vale-study`, an older spelling, which opens the same way. A file without a `format` opens if it
-has `buses`. A file with a version above 6 is refused, because this version can't know what its fields mean.
+has `buses`. A file with a version above 7 is refused, because this version can't know what its fields mean.
 
-> **Important:** Opening an old file doesn't change it. Saving does: the file becomes version 6, and an earlier version of Vail can't
+> **Important:** Opening an old file doesn't change it. Saving does: the file becomes version 7, and an earlier version of Vail can't
 > open it any more. Use **File > Save As** if you need both.
 
 ## How saving protects your work
@@ -598,11 +600,11 @@ If you have no unsaved changes, the message offers **Open Newer Version** instea
 To recognize a version, Vail gives each save a line of its own near the top of the file:
 
 ```json six-bus.json
-  "version": 6,
-  "saved": {"id": "x2v6nd0k3mqa81hfrt5c", "by": "ana", "at": "2026-12-17T08:32:10Z"},
+  "version": 7,
+  "saved": {"id": "x2v6nd0k3mqa81hfrt5c", "by": "ana", "at": "2026-12-17T08:32:10Z", ...},
 ```
 
-The `id` is random, so no two saves share one. `by` is the name of the user in Windows, and `at` is the time in UTC. The line isn't part of
+The `id` is random, so no two saves share one. `by` is the name of the user in Windows, `at` is the time in UTC, and `file` is the name that the file had. The line isn't part of
 the study, so it doesn't count as a difference. `save_model()` compares this line, the size, and the time of the file. If all of them are the
 same, so is the file. If one differs, then the contents decide, because a sync program can change the time of a file without changing
 anything in it:
@@ -620,8 +622,8 @@ saves, Vail therefore puts a hidden file beside the study, whose name starts wit
 In a script, `study.save()` follows the same rule. It raises a `StudyError` if someone else saved the file since the script opened it.
 
 > **Limitation:** OneDrive and similar programs copy files between computers with a delay. If two people save within that delay, Vail can't
-> see the other save. The sync program then keeps one of the two files under another name. Look for such a file beside the study, and use
-> **File > Compare with File** to see what it contains. A review isn't possible there, because Vail doesn't know which version both came from.
+> see the other save. The sync program then keeps one of the two files under another name. Vail looks for such files beside the study every
+> five minutes. If one has changes that the study doesn't have, a message in the status bar offers to [bring them in](#bring-in).
 
 ### Review the changes of both {#review}
 
@@ -688,7 +690,80 @@ work in `unsaved`.
 > **Important:** The copies contain whole studies. If your company doesn't allow its models on your computer, then delete the folder
 > `models` when you're done.
 
-> **Limitation:** Vail keeps no earlier versions of a study. A save replaces the version before it. To keep one, use **File > Save As**.
+## The history of a study {#history}
+
+Every save adds a version to the study, and the earlier ones stay in the file. A save without changes adds nothing. To see the versions,
+click **File > Version History**.
+
+![The main window with the Version History panel at the bottom. Four versions are listed with the time, the user, a name, and what changed.](images/14-history.png "The **Version History** panel. The first row is the version in the file.")
+
+Vail writes the descriptions itself, from [the comparison](#compare) with the version before. Select a version, and then click one of these:
+
+- **Compare** lists what is different in the open study, and marks it on the diagram.
+- **Open** puts the version into the window. You can undo this step. The file only changes when you save, which makes the version the newest
+  one. The versions between stay in the list.
+- **Export...** writes the version to another file, without the history.
+- **Name...** gives the version a name, such as "As sent to the utility". The name gets into the file with the next save. **Only Named** hides
+  all other versions.
+
+> **Important:** A file with its history contains everything that was ever saved in it, also what you deleted. To send a study to someone
+> outside your company, export it.
+
+### Export a study
+
+**File > Export Study...** writes the saved version to a new file that has no history. The file knows when it was exported, and the title bar
+shows that when you open it. Vail doesn't save over such a file, so it stays as you sent it. **Save** asks for another name instead.
+
+### Bring the changes of a copy back {#bring-in}
+
+To try something without touching the study, use **File > Save As**. The new file has the same history up to that point. When the work is
+done, do the following:
+
+1. Open the study that the changes go into.
+2. Click **File > Bring In Changes...** and choose the copy.
+3. In the **Review** panel, leave out what was only a trial. The panel works as in the [review](#review) of two versions.
+4. Click **Bring In**, and look at the result. You can undo it.
+5. Save the study.
+
+Vail finds the last version that both files have in common, and takes what changed in the copy since then. This still works if you renamed or
+moved a file, or got it by mail. The history shows from which file the changes came. If you go on with the copy and bring it in again, only
+what is new since then counts. What you left out isn't offered again.
+
+Here the open study comes first: if both have a new bus 70, then the bus from the copy gets another number.
+
+Two files without a version in common can only be compared. This is the case for an export from before the copy was made, for files that were
+made separately, and after someone cleared the history.
+
+### Clear the history {#clear-history}
+
+**Clear History...** in the **Version History** panel removes all earlier versions from the file. Use it if the file has become too large, or if
+nobody may see the earlier data. Vail says first how many versions you lose. Nothing changes until you save, and until then you can undo it.
+
+The next save leaves one line in the list, such as *History cleared: 214 versions since 5/3/2026 9:12 AM*, with the user and the time. The line
+stays, also when someone clears the history again.
+
+> **Caution:** After the save, nobody can get the versions back from this file. Copies of the file from before still have them.
+
+### How the versions are stored
+
+The study of today stays at the start of the file as readable text. The last key, `history`, has one line for each version:
+
+```json six-bus.json
+  "history": [
+    {"id": "x2v6nd0k3mqa81hfrt5c", "by": "ana", "what": "Bus 4 SUBB changed", ...},
+    ...
+  ]
+```
+
+A version is stored as the difference between its text and the text of the next newer one. To restore it, Vail starts from the study of today
+and goes back step by step. When the differences add up to an eighth of the study, Vail stores a whole version, so that the way back
+stays short. The `sha256` of each version proves that the restored text is exactly the one that was saved. If a part of the history is damaged,
+the study of today still opens, and the panel says how many versions are lost.
+
+For a study with 3,000 buses and no relays, 1,000 saves with small changes made the file grow from 4.2 to 4.7 MB. The 6-bus study grew from 57 to
+578 KB, because the description and the difference of each save weigh more there.
+
+> **Limitation:** The history is a record, not proof. Anyone can change a text file, and the name is the user name in Windows.
 
 ## The same text inside the program
 
@@ -871,12 +946,15 @@ The following table lists the files behind this chapter.
 | `src/app/compare_panel.cpp` | The **Changes** panel |
 | `src/project/merge.cpp` | Bringing the changes of two people together |
 | `src/app/review_panel.cpp` | The **Review** panel |
+| `src/project/history.cpp`, `src/project/delta.cpp` | The versions in a file, and the differences between texts |
+| `src/app/history_panel.cpp` | The **Version History** panel |
 | `src/study/search_common.cpp` | The fingerprint of the network and the relays |
 | `src/app/document.cpp` | Opening and saving in the window, and the undo history |
 | `tests/test_study_file.cpp` | Round trips, old versions, and damaged files |
 | `tests/test_model_file.cpp` | Newer versions, copies, and four programs that save one file at once |
 | `tests/test_compare.cpp` | Identities, and 300 random pairs of studies that are compared and then made equal |
 | `tests/test_merge.cpp` | Each row of the table of results, and 600 random rounds of edits on two sides |
+| `tests/test_history.cpp` | Every version after 150 random saves, damage at random places, and copies that find their common version |
 | `tests/test_exchange.cpp` | PSS/E data by hand and in round trips, equipment text, and waveforms |
 
 ## What to remember
@@ -889,6 +967,7 @@ The following table lists the files behind this chapter.
 - A save writes a second file and renames it, so the earlier version survives a failure.
 - A save never replaces a version that you haven't seen. If someone else saved the file, you review the changes of both.
 - Unsaved work is kept on your computer, so it survives a crash.
+- Every save stays in the file as a version. Export a study to send it out without them.
 - The exchange formats are partial. Read the messages of an import before you rely on it.
 
 The next chapter, [The desktop app](15-desktop-app.md), shows how the window is built around this study.

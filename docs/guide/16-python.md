@@ -310,6 +310,50 @@ def relays_from_me(conflict):
 Each of the three can also be a file. If `theirs` is `"north.json"`, then
 `result.study.save("north.json")` replaces that file only if nobody has saved it since.
 
+### Versions and copies {#history}
+
+Each `study.save()` adds a version to the [history in the file](14-study-files.md#history), as in the window. The method `study.history()` returns
+them, the newest first:
+
+```python
+import tempfile
+from pathlib import Path
+
+import vail
+
+folder = Path(tempfile.mkdtemp())
+study = vail.sample("6-bus")
+study.save(folder / "north.json")
+study.lines[1].rate_a_mva = 200
+study.save(name="As sent out")
+
+study.save(folder / "north - trial.json")
+study.loads[1].p_mw = 95
+study.save()
+
+north = vail.open(folder / "north.json")
+for version in north.history():
+    print(version.name or "-", "|", version.what or "First version")
+print(north.history()[-1].study().lines[1].rate_a_mva)
+
+result = vail.bring_in(north, folder / "north - trial.json")
+result.study.save()
+print(result.study.history()[0].brought, vail.open(folder / "north.json").loads[1].p_mw)
+```
+
+The output is as follows:
+
+```output
+As sent out | Line LINE_2_3_CKT1 changed
+- | First version
+150.0
+('north - trial.json',) 95.0
+```
+
+The function `vail.bring_in` finds the last version that both files have in common, and returns the same kind of result as `vail.merge`. It also
+takes the argument `choose`. `study.export(path)` writes the saved version without its history, and `study.clear_history()` removes the earlier
+versions with the next save.
+
 ## Seven tasks
 
 The first six of the following scripts are complete. They use the sample studies, so you can run them as they are. In the window, replace

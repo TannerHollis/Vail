@@ -178,6 +178,8 @@ To save, press **Ctrl+S**. The study goes into one `.json` file with the network
 Others can open the same file while you work. If someone else saves it first, Vail never overwrites their version. It
 lists the changes of both of you, and [saves them together](14-study-files.md#review). If the computer stops before you save, Vail offers your unsaved work the next time it starts.
 
+Each save also keeps the version before it. **File > Version History** lists them all, and you can [compare with them or go back](14-study-files.md#history).
+
 ## What to remember
 
 - Draw with the letter keys, press **R** to turn what you place, and press **Esc** when you're done.

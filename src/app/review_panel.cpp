@@ -34,7 +34,8 @@ QString did(const std::optional<What>& what, const std::optional<What>& other) {
 
 ReviewPanel::ReviewPanel(QWidget* parent)
     : QWidget(parent), title_(titled({})), summary_(muted()), notes_(strip()), all_mine_(new QPushButton(tr("Use Mine for the Rest"))),
-      all_theirs_(new QPushButton(tr("Use Theirs for the Rest"))), save_(new QPushButton(tr("Save Both"))), tree_(new QTreeWidget) {
+      all_theirs_(new QPushButton(tr("Use Theirs for the Rest"))), save_(new QPushButton(tr("Save Both"))),
+      save_as_(new QPushButton(tr("Save As..."))), tree_(new QTreeWidget) {
     QHBoxLayout* row = nullptr;
     auto* top = bar(row);
     row->setSpacing(12);
@@ -49,10 +50,9 @@ ReviewPanel::ReviewPanel(QWidget* parent)
     all_theirs_->setToolTip(tr("Choose the other version wherever you haven't chosen yet"));
     save_->setObjectName("save_both");
     save_->setDefault(true);
-    auto* save_as = new QPushButton(tr("Save As..."));
-    save_as->setToolTip(tr("Save only your version, as another file"));
+    save_as_->setToolTip(tr("Save only your version, as another file"));
     auto* stop = new QPushButton(tr("Cancel"));
-    for (auto* b : {all_mine_, all_theirs_, save_, save_as, stop}) row->addWidget(b);
+    for (auto* b : {all_mine_, all_theirs_, save_, save_as_, stop}) row->addWidget(b);
 
     tree_->setObjectName("roomy");
     tree_->setAlternatingRowColors(true);
@@ -105,17 +105,20 @@ ReviewPanel::ReviewPanel(QWidget* parent)
         });
     }
     connect(save_, &QPushButton::clicked, this, &ReviewPanel::save_requested);
-    connect(save_as, &QPushButton::clicked, this, &ReviewPanel::save_as_requested);
+    connect(save_as_, &QPushButton::clicked, this, &ReviewPanel::save_as_requested);
     connect(stop, &QPushButton::clicked, this, &ReviewPanel::stop_requested);
 }
 
-void ReviewPanel::show_review(const QString& title, const QString& who, const project::Merge& merge, const project::Merged& result) {
+void ReviewPanel::show_review(const QString& title, const QString& who, bool file, const project::Merge& merge, const project::Merged& result) {
     merge_ = &merge;
     result_ = &result;
     who_ = who;
+    file_ = file;
+    save_->setText(file ? tr("Bring In") : tr("Save Both"));
+    save_as_->setVisible(!file);
     title_->setText(title);
     title_->setToolTip(title);
-    tree_->setHeaderLabels({tr("Item"), tr("Before"), tr("Mine"), who.isEmpty() ? tr("Theirs") : who});
+    tree_->setHeaderLabels({tr("Item"), tr("Before"), file ? tr("This study") : tr("Mine"), who.isEmpty() ? tr("Theirs") : who});
     fill();
 }
 
@@ -137,7 +140,8 @@ void ReviewPanel::fill() {
     const Theme& theme = ThemeManager::instance().current();
 
     enum Section { kAsked, kTheirChanges, kMyChanges, kQuiet };
-    const std::array<QString, 4> titles{tr("Choose one"), who_.isEmpty() ? tr("Their changes") : tr("Changes by %1").arg(who_), tr("My changes"), tr("Drawing and results")};
+    const std::array<QString, 4> titles{tr("Choose one"), who_.isEmpty() ? tr("Their changes") : file_ ? tr("Changes in %1").arg(who_) : tr("Changes by %1").arg(who_),
+                                       file_ ? tr("Changes in this study") : tr("My changes"), tr("Drawing and results")};
     std::array<QTreeWidgetItem*, 4> sections{};
     std::size_t together = 0;
     const auto& decisions = merge_->decisions();
@@ -202,9 +206,9 @@ void ReviewPanel::fill() {
 
     const int open = static_cast<int>(result_->open);
     const QString fits = together == 1 ? tr("1 change fits together") : tr("%1 changes fit together").arg(together);
-    summary_->setText(open == 0 ? tr("Ready to save. %1.").arg(fits) : open == 1 ? tr("1 left to choose. %1.").arg(fits) : tr("%1 left to choose. %2.").arg(open).arg(fits));
+    summary_->setText(open == 0 ? (file_ ? tr("Ready. %1.") : tr("Ready to save. %1.")).arg(fits) : open == 1 ? tr("1 left to choose. %1.").arg(fits) : tr("%1 left to choose. %2.").arg(open).arg(fits));
     save_->setEnabled(open == 0);
-    save_->setToolTip(open ? tr("Choose a version for everything under Choose One first") : tr("Save the file with the ticked changes of both"));
+    save_->setToolTip(open ? tr("Choose a version for everything under Choose One first") : file_ ? tr("Make the ticked changes in this study") : tr("Save the file with the ticked changes of both"));
     all_mine_->setVisible(open > 1);
     all_theirs_->setVisible(open > 1);
     QStringList notes;

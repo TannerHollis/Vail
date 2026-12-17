@@ -6,6 +6,7 @@ import json
 import math
 import subprocess
 import sys
+import os
 import tempfile
 import threading
 import unittest
@@ -1840,6 +1841,60 @@ class Merge(unittest.TestCase):
             vail.merge(base, mine, path).study.save(path)
             self.assertEqual([vail.open(path).buses[n].name for n in (4, 5)], ["A", "C"])
 
+    def test_history(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path, copy, sent = (os.path.join(folder, f) for f in ("north.json", "copy.json", "sent.json"))
+            study = vail.sample("6-bus")
+            first = study.buses[1].name
+            self.assertEqual(study.history(), ())
+            study.save(path)
+            study.buses[1].name = "ONE"
+            study.save(name="As sent out")
+            study.save()
+            versions = study.history()
+            self.assertEqual([v.name for v in versions], ["As sent out", ""])
+            self.assertIn("ONE", versions[0].what)
+            self.assertIn("As sent out", str(versions[0]))
+            self.assertIsNotNone(versions[0].at.tzinfo)
+            self.assertEqual(versions[1].study().buses[1].name, first)
+            self.assertEqual(len(vail.compare(versions[0].study(), study)), 0)
+
+            # A copy goes its own way, and comes back.
+            study.save(copy)
+            study.buses[2].name = "COPY"
+            study.save()
+            mine = vail.open(path)
+            mine.buses[3].name = "MINE"
+            mine.save()
+            both = vail.bring_in(mine, copy).study
+            self.assertEqual([both.buses[n].name for n in (1, 2, 3)], ["ONE", "COPY", "MINE"])
+            both.save()
+            self.assertEqual(both.history()[0].brought, ("copy.json",))
+            self.assertEqual(len(both.history()), 4)
+            with self.assertRaisesRegex(vail.StudyError, "in common"):
+                vail.bring_in(mine, vail.sample("14-bus"))
+
+            # Export the saved version, and only that.
+            both.buses[1].name = "LATER"
+            with self.assertRaisesRegex(vail.StudyError, "Save"):
+                both.export(sent)
+            both.save()
+            with self.assertRaisesRegex(vail.StudyError, "itself"):
+                both.export(path)
+            both.export(sent)
+            out = vail.open(sent)
+            self.assertEqual((out.buses[1].name, len(out.history())), ("LATER", 1))
+            out.buses[1].name = "AGAIN"
+            with self.assertRaisesRegex(vail.StudyError, "exported"):
+                out.save()
+
+            both.clear_history()
+            self.assertEqual(len(both.history()), 5)
+            both.save()
+            left = vail.open(path).history()
+            self.assertEqual([v.cleared for v in left], [0, 5])
+            with open(path, encoding="utf-8") as file:
+                self.assertNotIn("As sent out", file.read())
 
 class Generated(unittest.TestCase):
     def test_equipment_classes_are_up_to_date(self):

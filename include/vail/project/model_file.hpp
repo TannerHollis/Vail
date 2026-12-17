@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 /// Model files that several people open and save. See docs/PROJECTS.md. Paths are UTF-8.
 namespace vail::project {
@@ -14,6 +15,8 @@ struct Stamp {
     std::string id; // random, so no two versions share one. Empty for files that were saved without
     std::string by;
     std::string at; // in UTC, such as 2026-12-17T08:32:10Z
+    std::string file{};     // the name that it was saved under. A sync program can have renamed it since
+    std::string exported{}; // when it was written to send it out. Empty for a model that people work on
     bool operator==(const Stamp&) const = default;
 };
 
@@ -44,6 +47,14 @@ private:
 
 [[nodiscard]] std::string sha256(std::string_view bytes);
 
+/// A new version by the user of this computer, now.
+[[nodiscard]] Stamp new_stamp();
+/// The stamp in the text of a file, and the text without it.
+[[nodiscard]] Stamp stamp_of(std::string_view file_text);
+[[nodiscard]] std::string without_stamp(const std::string& file_text);
+/// The last part of a path.
+[[nodiscard]] std::string file_name(const std::string& path);
+
 /// Throws std::runtime_error if the file can't be read.
 [[nodiscard]] ModelText read_model(const std::string& path);
 /// Reads the first lines only, which is quick also over a slow network. Throws like read_model().
@@ -54,10 +65,20 @@ private:
 /// if it looks the same. Throws like read_model().
 [[nodiscard]] std::optional<FileState> changed_since(const std::string& path, const FileState& before, bool thorough = false);
 
+/// A file beside this one that was saved under its name and is called something else now, as OneDrive does it if two people save at about
+/// the same time.
+struct OtherCopy {
+    std::string path;
+    Stamp stamp;
+};
+/// Never throws. Only looks at files whose name starts alike.
+[[nodiscard]] std::vector<OtherCopy> other_copies(const std::string& path);
+
 /// Write the text of a study with a new stamp. The finished file takes the place of the old one in one step, so a failure leaves that
 /// as it was. With `expected`, throws FileChanged if the file is no longer that one. Others who save it at the same moment wait.
-/// Throws std::runtime_error if it can't be written. `written` gets the text with its stamp.
-FileState save_model(const std::string& path, const std::string& study_text, const FileState* expected = nullptr, std::string* written = nullptr);
+/// Throws std::runtime_error if it can't be written. `written` gets the text with its stamp, which is a new one unless it is given.
+FileState save_model(const std::string& path, const std::string& study_text, const FileState* expected = nullptr, std::string* written = nullptr,
+                     const Stamp* as = nullptr);
 
 /// The name of the user on this computer.
 [[nodiscard]] std::string user_name();

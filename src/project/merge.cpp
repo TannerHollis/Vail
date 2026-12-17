@@ -178,7 +178,7 @@ std::string id_of(const Item& item) { return std::to_string(static_cast<int>(ite
 std::string title(RecordKind kind, const std::string& name) { return std::string(kind_text(kind)) + " " + name; }
 
 /// Elements and relays go by their names within a group. Two people who each add a "51P" mean two elements, so one gets another name.
-void separate_names(const Study& base, Study& mine, const Study& theirs, std::vector<std::string>& notes) {
+void separate_names(const Study& base, Study& mine, const Study& theirs, const std::string& whose, std::vector<std::string>& notes) {
     const auto with_uid = [](const auto& all, const Identity& uid) -> decltype(&all[0]) {
         const auto it = std::find_if(all.begin(), all.end(), [&uid](const auto& e) { return e.uid == uid; });
         return it == all.end() ? nullptr : &*it;
@@ -215,7 +215,7 @@ void separate_names(const Study& base, Study& mine, const Study& theirs, std::ve
                 renames.push_back({rg.id, name, free, device});
                 if (device) all.devices.push_back({free, "", "", "", "", "", "", "", true, {}});
                 else all.oc_elements.emplace_back().id = free;
-                notes.push_back("Both sides have " + std::string(device ? "a relay" : "an element") + " called " + name + " in " + rg.name + ". Yours is now called " + free + ".");
+                notes.push_back("Both sides have " + std::string(device ? "a relay" : "an element") + " called " + name + " in " + rg.name + ". " + whose + " is now called " + free + ".");
             }
         };
         const auto devices = [](const protection::RelayGroup& relay) {
@@ -235,6 +235,7 @@ void separate_names(const Study& base, Study& mine, const Study& theirs, std::ve
 } // namespace
 
 struct Merge::Parts {
+    Side home{Side::Theirs};
     Study base;
     std::array<Study, 2> own; // with their own numbers
     Version before; // the base
@@ -470,14 +471,15 @@ struct Merge::Parts {
     }
 };
 
-Merge::Merge(const Study& base, const Study& mine, const Study& theirs) {
+Merge::Merge(const Study& base, const Study& mine, const Study& theirs, Side home) {
     auto p = std::make_unique<Parts>();
     p->base = base;
     edit::derive_identities(p->base);
     auto& own = p->own;
     own = {mine, theirs};
     for (auto& s : own) edit::derive_identities(s);
-    separate_names(p->base, own[0], own[1], p->notes);
+    p->home = home;
+    separate_names(p->base, own[at(other(home))], own[at(home)], home == Side::Theirs ? "Yours" : "The other one", p->notes);
 
     // Numbers that all three share: those of the base, and new ones for the rest.
     const Keys base_keys = keys_of(p->base);
@@ -495,7 +497,7 @@ Merge::Merge(const Study& base, const Study& mine, const Study& theirs) {
     // Their own numbers where possible, because people see them in what names them.
     std::set<std::pair<RecordKind, int>> used;
     for (const auto& [item, number] : p->shared) used.insert({item.first, number});
-    for (const Side s : {Side::Theirs, Side::Mine}) {
+    for (const Side s : {home, other(home)}) {
         for (const auto& [kind, numbers] : keys[at(s)]) {
             for (const auto& [number, key] : numbers) {
                 if (kind == RecordKind::Coverage || p->shared.contains({kind, key})) continue;
@@ -529,7 +531,7 @@ Merge::Merge(const Study& base, const Study& mine, const Study& theirs) {
     }
     // As the panel lists them: by kind, with the parts of relay groups right after these. Within a kind by number.
     std::map<Item, std::size_t> place; // in the files, which is the order that the elements of a relay are shown in
-    for (const Side s : {Side::Theirs, Side::Mine}) {
+    for (const Side s : {home, other(home)}) {
         for (const auto& c : p->changes[at(s)].items) place.emplace(Item{c.kind, c.key}, place.size());
     }
     const auto rank = [&p, &place](const Item& item) { return std::tuple{numbered(item.first) == RecordKind::RelayGroup ? RecordKind::RelayGroup : item.first, p->shared_number(item), item.first, place.contains(item) ? place.at(item) : 0, item.second}; };
@@ -617,11 +619,11 @@ Merged Merge::resolve(const Choices& choices) const {
     for (std::size_t i = 0; i < state.size(); ++i) {
         const Decision& d = p.decisions[i];
         State& s = state[i];
-        s.side = d.theirs ? Side::Theirs : Side::Mine;
+        s.side = d.mine && d.theirs ? p.home : d.theirs ? Side::Theirs : Side::Mine;
         const Item item{d.kind, d.key};
         if (!d.system && !d.label.empty() && d.mine && d.theirs && !d.both) {
             const std::string group = d.id.substr(id_of(item).size() + 1);
-            if (p.cleared(Side::Theirs, item, group)) s.side = Side::Mine;
+            if (p.cleared(p.home, item, group)) s.side = other(p.home);
         }
         const auto kept_by = !d.system && d.label.empty() ? holder(item) : std::nullopt;
         if (d.asks && kept_by) s.side = *kept_by; // for now, so that nothing disappears
@@ -632,7 +634,7 @@ Merged Merge::resolve(const Choices& choices) const {
                 const auto values = p.about.find(link.to);
                 if (link.to.first != RecordKind::Pair || values == p.about.end() || !values->second.contains("results")) continue;
                 const Decision& search = p.decisions[values->second.at("results")];
-                if (search.mine && search.theirs && !search.both && d.topic == Topic::Results) s.side = Side::Theirs;
+                if (search.mine && search.theirs && !search.both && d.topic == Topic::Results) s.side = p.home;
             }
         }
         if (const auto chosen = choices.find(d.id); chosen != choices.end() && !d.both) {
@@ -827,7 +829,7 @@ Merged Merge::resolve(const Choices& choices) const {
         result.items.push_back(std::move(c));
     }
 
-    // Numbers. Theirs are in a file already, so they come first; then what never changed; then mine.
+    // Numbers. Those of the home side come first, then what never changed, and then the others.
     struct Wish {
         int rank;
         int number;
@@ -841,10 +843,10 @@ Merged Merge::resolve(const Choices& choices) const {
         if (!built(item)) continue;
         const auto only = holder(item);
         const auto d = value_decision(item, "number");
-        const Side side = only ? *only : d ? state[*d].side : Side::Theirs;
+        const Side side = only ? *only : d ? state[*d].side : p.home;
         const int number = p.sides[at(side)].own_number(item);
         const auto base = p.base_numbers.find(item);
-        const int rank = !present(item) ? 3 : side == Side::Theirs && (base == p.base_numbers.end() || base->second != number) ? 0 : base != p.base_numbers.end() && base->second == number ? 1 : 2;
+        const int rank = !present(item) ? 3 : side == p.home && (base == p.base_numbers.end() || base->second != number) ? 0 : base != p.base_numbers.end() && base->second == number ? 1 : 2;
         wishes[item.first].push_back({rank, number, item});
     }
     std::map<Item, int> final_numbers;

@@ -12,6 +12,7 @@ from . import _core, _pairs, equipment
 from ._base import (CHANGEABLE, USUAL_PHASES, CaseBase, Changes, Collection, DistanceZoneBase, Equipment, FaultType, LinePoint, Method, OvercurrentBase,
                     RelayBase, RelayElement)
 from ._core import StudyError
+from ._history import Version
 from ._pairs import Pairs
 from .results import (Asked, BranchFault, BranchFlow, BusFault, BusFlow, Coordination, Coverage, ElementFault, Fault, FaultPoint, NeutralFault, Phasors, PowerFlow,
                       RelayFault, Results, SourceFault, StudyFlowResult, StudyResults, Sweep)
@@ -207,13 +208,28 @@ class Study:
         """An independent copy, for trying something without changing this study."""
         return Study(self._core.copy())
 
-    def save(self, path: str | os.PathLike[str] | None = None) -> None:
-        """Save to a file, or to the file it was opened from. The window opens the same files."""
+    def save(self, path: str | os.PathLike[str] | None = None, name: str = "") -> None:
+        """Save to a file, or to the file it was opened from. The window opens the same files.
+
+        Each save adds a version to the history in the file, unless nothing changed. The version can get a name, such as "As sent out".
+        """
         target = os.fspath(path) if path is not None else self.path
         if not target:
             raise StudyError("This study has no file yet. Give save() a path.")
-        self._core.save(target)
+        self._core.save(target, name)
         self.path = target
+
+    def history(self) -> tuple[Version, ...]:
+        """The versions in the file, as it was opened or last saved here. The newest comes first."""
+        return tuple(Version._from(self._core, row) for row in self._core.history())
+
+    def export(self, path: str | os.PathLike[str]) -> None:
+        """Write the saved version to another file without its history, to send it out."""
+        self._core.export(os.fspath(path))
+
+    def clear_history(self) -> None:
+        """Remove the earlier versions with the next save. The history then says who cleared it, and how many versions it had."""
+        self._core.clear_history()
 
     def find(self, text: str) -> list[Equipment]:
         """Equipment of any kind whose name contains the text. * and ? match anything."""

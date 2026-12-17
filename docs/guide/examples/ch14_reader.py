@@ -16,7 +16,7 @@ def attempt(what: str, text: str) -> None:
 
 
 # The smallest useful file: every key that is missing takes its default.
-small = """{"format": "vail-study", "version": 6,
+small = """{"format": "vail-study", "version": 7,
   "buses": [{"id": 1, "name": "A", "type": 2}, {"id": 2, "name": "B"}],
   "lines": [{"id": 7, "bus_from": 1, "bus_to": 2, "x1_pu": 0.1, "owner": "North"}]}"""
 study = vail.from_text(small)
@@ -28,14 +28,14 @@ print(f"The key \"owner\" is still there after saving: {'owner' in path.read_tex
 
 attempt("A bus that does not exist", small.replace('"bus_to": 2', '"bus_to": 9'))
 attempt("Text in place of a number", small.replace("0.1", '"0.1"'))
-attempt("A missing comma", small.replace('"version": 6,\n ', '"version": 6\n '))
+attempt("A missing comma", small.replace('"version": 7,\n ', '"version": 7\n '))
 attempt("The same number twice", small.replace('"id": 2, "name": "B"', '"id": 1, "name": "B"'))
 attempt("A bus type that does not exist", small.replace('"type": 2', '"type": 9'))
-attempt("Saved by a later version", small.replace('"version": 6', '"version": 7'))
+attempt("Saved by a later version", small.replace('"version": 7', '"version": 8'))
 attempt("Another kind of file", json.dumps({"format": "other"}))
 
 # A version 2 file: one set of ratios for the whole relay, and the place of the relay in two keys.
-old = small.replace('"version": 6', '"version": 2').rstrip("}") + """,
+old = small.replace('"version": 7', '"version": 2').rstrip("}") + """,
   "relay_groups": [{"id": 1, "name": "R", "branch_id": 7, "at_from_terminal": false,
     "transformers": {"ct_primary_amps": 1200, "ct_secondary_amps": 5},
     "oc_elements": [{"id": "51P"}, {"id": "51N"}]}]}"""

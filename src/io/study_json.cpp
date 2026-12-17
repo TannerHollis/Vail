@@ -29,7 +29,7 @@ using json::Value;
 
 constexpr const char* kFormat = "vail-study";
 constexpr const char* kOldFormat = "vale-study"; // the name was once misspelled
-constexpr int kVersion = 6; // 2: everything in the model; 3: cases; 4: studies; 5: roles in pilot schemes; 6: identities
+constexpr int kVersion = 7; // 2: everything in the model; 3: cases; 4: studies; 5: roles in pilot schemes; 6: identities; 7: history
 
 // ---------------------------------------------------------------------------
 
@@ -414,8 +414,15 @@ study::Cases JsonModelIO::cases_from_json_string(const std::string& json_text) {
     return cases;
 }
 
+std::string JsonModelIO::study_text(const std::string& file_text) {
+    auto at = file_text.find("\n  \"history\": ["); // a line break in a name is written as \n, so this is the key itself
+    if (at == std::string::npos) return file_text;
+    while (at > 0 && (file_text[at - 1] == '\r' || file_text[at - 1] == ',')) --at;
+    return file_text.substr(0, at) + "\n}\n";
+}
+
 SystemStudyBundle JsonModelIO::from_json_string(const std::string& json_text) {
-    const Value doc = json::parse(json_text);
+    const Value doc = json::parse(study_text(json_text));
     if (!doc.object()) throw std::runtime_error("This is not a Vail study file.");
     Reader r{*doc.object(), ""};
 

@@ -20,6 +20,9 @@ The following table lists the keys of the **File** and **Edit** menus.
 | **File > Save As...** | **Ctrl+Shift+S** | Saves the study under another name |
 | **File > Compare with Saved Version** | | Lists and marks what you changed since the last save |
 | **File > Compare with File...** | | Lists and marks what differs from another file |
+| **File > Version History** | | Lists every saved version, to compare, open, export, or name it |
+| **File > Bring In Changes...** | | Reviews the changes of a copy, and puts them into the open study |
+| **File > Export Study...** | | Writes the saved version to another file, without the history |
 | **File > Exit** | **Alt+F4** | |
 | **Edit > Undo** | **Ctrl+Z** | |
 | **Edit > Redo** | **Ctrl+Y**, **Ctrl+Shift+Z** | |

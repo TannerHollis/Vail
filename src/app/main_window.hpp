@@ -3,6 +3,7 @@
 #include "cases.hpp"
 #include "compare_panel.hpp"
 #include "coordination_panel.hpp"
+#include "history_panel.hpp"
 #include "one_line_scene.hpp"
 #include "pair_cases.hpp"
 #include "panels.hpp"
@@ -32,6 +33,8 @@ class QTabWidget;
 
 namespace vail::app {
 
+inline constexpr const char* kFilter = QT_TRANSLATE_NOOP("MainWindow", "Vail studies (*.json)"); // in the file dialogs
+
 class MainWindow : public Window {
     Q_OBJECT
 
@@ -41,6 +44,10 @@ public:
 
     /// Open a study, reporting any problem to the user.
     bool open_file(const QString& path);
+    /// Review the changes of a file that was made from this one with Save As, or that a sync program renamed.
+    bool start_bringing_in(const QString& path);
+    /// Write one version as a file without the history. Asks where to, without a path.
+    bool export_version(const QString& id, QString path = {});
     /// Ask about work that a crash left behind. True if it is open now.
     bool offer_recovery();
     void load_sample(Study study);
@@ -85,8 +92,25 @@ private:
     void check_model();
     /// List and mark what differs from the version in a file, until the user stops it or opens another study.
     void compare_with(const QString& path);
+    void compare_to(Study other, const QString& name, bool other_file);
     /// Bring together what you and someone else changed in the open file.
     bool start_review();
+    bool open_review();
+    // The versions in the file: main_window_versions.cpp
+    struct OldVersion {
+        project::Version version;
+        std::string text;
+        Study study;
+    };
+    /// Tells the user if it can't be restored.
+    [[nodiscard]] std::optional<OldVersion> version(const QString& id);
+    void update_history();
+    void update_copies();
+    void compare_version(const QString& id);
+    void open_version(const QString& id);
+    void export_study();
+    void name_version(const QString& id);
+    void clear_history();
     void update_review();
     void show_review();
     void stop_review();
@@ -246,9 +270,14 @@ private:
     QDockWidget* compare_dock_;
     ReviewPanel* review_;
     QDockWidget* review_dock_;
+    HistoryPanel* history_;
+    QDockWidget* history_dock_;
+    QToolButton* copies_;
     QTimer review_wait_;
     std::shared_ptr<const Study> theirs_; // the version to review; null without a review
-    project::FileState theirs_file_;
+    project::ModelText theirs_file_;
+    std::shared_ptr<const Study> review_base_; // where both started from
+    std::optional<project::Brought> bringing_; // another file than the open one
     int review_open_{-1}; // see Document::opened()
     QString review_path_;
     project::Choices choices_;
@@ -295,6 +324,8 @@ private:
     QActionGroup* tool_group_{nullptr};
     QAction* copy_{nullptr};
     QAction* compare_saved_{nullptr};
+    QAction* history_action_{nullptr};
+    QAction* bring_in_{nullptr};
     QAction* delete_{nullptr};
     QAction* rotate_{nullptr};
     QAction* unbend_{nullptr};

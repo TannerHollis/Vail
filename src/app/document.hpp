@@ -3,7 +3,7 @@
 #include "local_copies.hpp"
 
 #include <vail/edit/study_edit.hpp>
-#include <vail/project/model_file.hpp>
+#include <vail/project/history.hpp>
 
 #include <QObject>
 #include <QString>
@@ -47,6 +47,8 @@ public:
 
     /// Replace the current study with an edited copy of it, as one undo step.
     void commit(const QString& description, Study edited, Change change = Change::Network);
+    /// The same, also with something else that the next save has to do.
+    void commit(const QString& description, Study edited, project::Pending pending, Change change);
 
     /// Start over with another study. Anything not yet drawn is given a position.
     void reset(Study study, const QString& path = {});
@@ -66,7 +68,15 @@ public:
     [[nodiscard]] std::shared_ptr<const Study> base() const { return base_; }
     /// Go on with the changes of someone else in the study, who saved this version of the file. Undo can't go back behind that, because it
     /// would take their changes out again.
-    void bring_in(Study result, std::shared_ptr<const Study> theirs, const project::FileState& file);
+    void bring_in(Study result, std::shared_ptr<const Study> theirs, project::ModelText file);
+
+    /// The versions in the open file, as it was opened or last saved here.
+    [[nodiscard]] const project::History& history() const;
+    [[nodiscard]] const project::Pending& pending() const { return pending_; }
+    /// With what the next save adds to them, to find out what another file has in common with this study.
+    [[nodiscard]] project::History history_to_come() const;
+    /// Copies of the file that a sync program made, with changes that this study doesn't have.
+    [[nodiscard]] const std::vector<project::OtherCopy>& copies() const { return copies_; }
     /// Go on with work that a crash left behind. It counts as not saved.
     void recover(const WorkCopy::Left& left);
     [[nodiscard]] WorkCopy& work_copy() { return work_; }
@@ -77,14 +87,22 @@ signals:
     void path_changed();
     /// newer() is another one.
     void newer_changed();
+    void copies_changed();
 
 private:
     friend class StudyCommand;
     void show(std::shared_ptr<const Study> study, Change change);
+    void set_text(std::shared_ptr<const std::string> text);
+    void check_copies();
     void follow(const QString& path, const project::FileState& file, bool thorough);
 
     std::shared_ptr<const Study> study_;
     std::shared_ptr<const Study> base_;
+    std::shared_ptr<const std::string> text_; // of the file that base_ is from
+    mutable std::optional<project::History> history_; // read when someone asks for it
+    project::Pending pending_;
+    std::vector<project::OtherCopy> found_; // all copies, and those with something new
+    std::vector<project::OtherCopy> copies_;
     WorkCopy work_; // before the undo list, which still reports to it when it goes
     QUndoStack undo_;
     QString path_;

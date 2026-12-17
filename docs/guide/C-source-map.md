@@ -35,15 +35,15 @@ The following table counts all lines, with comments and blank lines. Icons and o
 
 | Folder | What it is | Files | Lines |
 | --- | --- | ---: | ---: |
-| `include/vail` | Declarations of the core library | 35 | 4,323 |
-| `src` without `src/app`, `src/python`, `src/c_api`, `src/cli` | The core library | 37 | 14,341 |
-| `src/app` | The desktop application | 70 | 21,531 |
-| `src/python` | The compiled Python module | 1 | 2,200 |
-| `src/c_api`, `src/cli` | C interface and command-line program | 2 | 777 |
-| `python/vail` | The Python package | 15 | 8,508 |
+| `include/vail` | Declarations of the core library | 36 | 4,449 |
+| `src` without `src/app`, `src/python`, `src/c_api`, `src/cli` | The core library | 40 | 14,975 |
+| `src/app` | The desktop application | 73 | 22,171 |
+| `src/python` | The compiled Python module | 1 | 2,293 |
+| `src/c_api`, `src/cli` | C interface and command-line program | 2 | 795 |
+| `python/vail` | The Python package | 16 | 8,610 |
 | `python/pyvail`, `python/tools` | Older package, and a tool | 3 | 1,391 |
-| `tests`, `python/tests`, `python/test_pyvail.py` | Tests | 24 | 11,040 |
-| **All** | | | **64,111** |
+| `tests`, `python/tests`, `python/test_pyvail.py` | Tests | 25 | 11,750 |
+| **All** | | | **66,434** |
 
 ## Core library {#core}
 
@@ -209,17 +209,21 @@ The following headers are in `include/vail/project`.
 | File | Lines | What it holds |
 | --- | ---: | --- |
 | `compare.hpp` | 76 | What differs between two versions of a study, and how to apply it |
-| `merge.hpp` | 79 | Brings the changes of two people together |
-| `model_file.hpp` | 85 | Opening and saving files that several people use, and copies of them on this computer |
+| `merge.hpp` | 80 | Brings the changes of two people together |
+| `history.hpp` | 102 | The versions in a file, export, and the common version of two files |
+| `model_file.hpp` | 106 | Opening and saving files that several people use, and copies of them on this computer |
 
 The following files are in `src/project`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
 | `compare.cpp` | 531 | Matches items by identity, lists what differs, and applies such a list |
-| `merge.cpp` | 908 | What each side changed, what fits together, and what needs a choice |
+| `merge.cpp` | 910 | What each side changed, what fits together, and what needs a choice |
 | `records.hpp` | 21 | What the comparison and the merge both need |
-| `model_file.cpp` | 405 | Stamps, the check before a save, and the copies |
+| `history.cpp` | 390 | Reads, writes, clears, and describes the versions |
+| `delta.cpp` | 180 | The exact difference between two texts, and how to apply it |
+| `delta.hpp` | 18 | Its functions |
+| `model_file.cpp` | 442 | Stamps, the check before a save, and the copies |
 | `words.cpp` | 215 | Writes values as the dialogs show them |
 | `words.hpp` | 20 | Its functions |
 | `field_names.cpp` | 175 | The label and unit of every field |
@@ -234,7 +238,7 @@ The following headers are in `include/vail/io`.
 | File | Lines | What it holds |
 | --- | ---: | --- |
 | `json.hpp` | 31 | A small JSON reader and writer that keeps every digit |
-| `model_io.hpp` | 115 | Study files, equipment text, PSS/E data, and COMTRADE |
+| `model_io.hpp` | 117 | Study files, equipment text, PSS/E data, and COMTRADE |
 
 The following files are in `src/io`.
 
@@ -242,7 +246,7 @@ The following files are in `src/io`.
 | --- | ---: | --- |
 | `json.cpp` | 238 | The JSON reader and writer |
 | `study_fields.hpp` | 306 | The list of fields of every type, written once for the study file and for Python |
-| `study_json.cpp` | 509 | Reads and writes study files, with checks of numbers and references |
+| `study_json.cpp` | 516 | Reads and writes study files, with checks of numbers and references |
 | `model_io.cpp` | 313 | Equipment text and COMTRADE |
 | `psse.cpp` | 861 | PSS/E raw and sequence data |
 | `records.hpp` | 88 | Lines of text with fields in them |
@@ -254,12 +258,14 @@ The following files are in `src/app`. A row with two names has a header and a so
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `local_copies.hpp`, `.cpp` | 300 | Unsaved work that survives a crash, and the look for newer versions |
-| `review_panel.hpp`, `.cpp` | 278 | The **Review** panel: the changes of two people, and the choice between them |
+| `local_copies.hpp`, `.cpp` | 336 | Unsaved work that survives a crash, and the look for newer versions |
+| `history_panel.hpp`, `.cpp` | 214 | The **Version History** panel: the versions in the file |
+| `main_window_versions.cpp` | 378 | What the window does with versions: review, export, bring in, and clear |
+| `review_panel.hpp`, `.cpp` | 285 | The **Review** panel: the changes of two people, and the choice between them |
 | `compare_panel.hpp`, `.cpp` | 400 | The **Changes** panel, and what it marks on the diagram |
 | `main.cpp` | 30 | Start of the program |
-| `document.hpp`, `.cpp` | 231 | The open study, undo, opening, and saving |
-| `main_window.hpp`, `.cpp` | 1,903 | Main window: panels, menus, files, faults, and requests from scripts |
+| `document.hpp`, `.cpp` | 326 | The open study, undo, opening, and saving |
+| `main_window.hpp`, `.cpp` | 1,813 | Main window: panels, menus, files, faults, and requests from scripts |
 | `main_window_cases.cpp` | 541 | The part of the main window for contingencies, cases, and power flow studies |
 | `main_window_pairs.cpp` | 581 | The part of the main window for coordination pairs and their searches |
 | `case_tools.hpp` | 37 | Small helpers for lists of cases |
@@ -302,14 +308,14 @@ The compiled module is one file in `src/python`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `core_module.cpp` | 2,200 | The compiled module `vail._core`: the calculations and edits that the Python package calls |
+| `core_module.cpp` | 2,293 | The compiled module `vail._core`: the calculations and edits that the Python package calls |
 
 The package `vail` in `python/vail` is what scripts import. Names with an underscore are internal: scripts reach them through `vail`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `__init__.py` | 76 | The names that `import vail` gives you |
-| `_study.py` | 436 | `Study`: opening, saving, editing, and running power flows and faults |
+| `__init__.py` | 77 | The names that `import vail` gives you |
+| `_study.py` | 452 | `Study`: opening, saving, editing, and running power flows and faults |
 | `_base.py` | 1,096 | What every kind of equipment, and every list of equipment, can do |
 | `equipment.py` | 3,548 | One class for each kind of equipment. A tool writes this file |
 | `_pairs.py` | 591 | Coordination pairs and their cases |
@@ -317,8 +323,9 @@ The package `vail` in `python/vail` is what scripts import. Names with an unders
 | `table.py` | 96 | `Table`: results that print, sort, and save |
 | `_xlsx.py` | 99 | Writes Excel files |
 | `_plots.py` | 401 | Ready-made plots, with matplotlib |
+| `_history.py` | 56 | The versions that a file keeps |
 | `_compare.py` | 97 | What differs between two studies |
-| `_merge.py` | 111 | The changes of two studies in one |
+| `_merge.py` | 140 | The changes of two studies in one |
 | `_live.py` | 252 | The study and the diagram in the window, for scripts that run there |
 | `_host.py` | 329 | Runs your script for the window, and exchanges messages with it |
 | `_assist.py` | 452 | Answers the questions of the editor, with the library Jedi |
@@ -346,7 +353,7 @@ The following table is `src/c_api`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `vail_c_api.cpp` | 610 | The C functions |
+| `vail_c_api.cpp` | 628 | The C functions |
 
 The package `pyvail` in `python/pyvail` uses the C interface.
 
@@ -367,12 +374,13 @@ The following tests are in C++, in the folder `tests`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `test_main.cpp` | 62 | Runs all groups of core tests, and counts failures |
-| `test_harness.hpp` | 48 | `VAIL_CHECK` and the other checks that the core tests use |
-| `test_app.cpp` | 3,425 | The window, with mouse and keyboard events |
+| `test_main.cpp` | 65 | Runs all groups of core tests, and counts failures |
+| `test_harness.hpp` | 49 | `VAIL_CHECK` and the other checks that the core tests use |
+| `test_app.cpp` | 3,652 | The window, with mouse and keyboard events |
 | `test_model_file.cpp` | 272 | Newer versions, copies, and several programs that save one file at once |
 | `test_compare.cpp` | 360 | Identities, and random pairs of studies that are compared and made equal |
-| `test_merge.cpp` | 390 | The changes of two people, by hand and at random |
+| `test_history.cpp` | 419 | The versions in a file, damage, and copies |
+| `test_merge.cpp` | 395 | The changes of two people, by hand and at random |
 | `random_edits.hpp` | 15 | Random edits of a study, for the tests of the comparison and the merge |
 | `test_cases.cpp` | 142 | Cases: file, editing, and solving |
 | `test_coordination.cpp` | 516 | Curves, zones, load blocking, enabling conditions, and damage curves |
@@ -393,7 +401,7 @@ The following tests are in Python. The first is in `python/tests`.
 
 | File | Lines | What it holds |
 | --- | ---: | --- |
-| `test_vail.py` | 1,854 | Tests of the package `vail` |
+| `test_vail.py` | 1,909 | Tests of the package `vail` |
 | `data/version_5.json` | 129 | A study that an earlier version saved |
 
 The second is in `python`.

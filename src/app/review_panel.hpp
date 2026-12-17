@@ -24,7 +24,8 @@ public:
     explicit ReviewPanel(QWidget* parent = nullptr);
 
     /// `who` is the other person, or empty if that isn't known. Both objects have to outlast the next call, or clear().
-    void show_review(const QString& title, const QString& who, const project::Merge& merge, const project::Merged& result);
+    /// With `file`, `who` is the name of another file, whose changes go into the open study.
+    void show_review(const QString& title, const QString& who, bool file, const project::Merge& merge, const project::Merged& result);
     void clear();
     [[nodiscard]] QPushButton* save_button() const { return save_; }
 
@@ -50,8 +51,10 @@ private:
     QPushButton* all_mine_;
     QPushButton* all_theirs_;
     QPushButton* save_;
+    QPushButton* save_as_;
     QTreeWidget* tree_;
     bool filling_{false};
+    bool file_{false};
 };
 
 } // namespace vail::app

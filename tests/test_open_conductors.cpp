@@ -303,7 +303,7 @@ void roles_in_a_scheme() {
         return PilotRole::Automatic;
     };
     VAIL_CHECK(role(io::JsonModelIO::from_json_string(text), "Z2P") == PilotRole::None);
-    text.replace(text.find("\"version\": 6"), 12, "\"version\": 4");
+    text.replace(text.find("\"version\": 7"), 12, "\"version\": 4");
     const auto older = io::JsonModelIO::from_json_string(text);
     VAIL_CHECK(role(older, "Z2P") == PilotRole::Overreaching && role(older, "Z1P") == PilotRole::Underreaching);
 }

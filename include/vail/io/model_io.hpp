@@ -32,6 +32,8 @@ public:
         const study::Cases& cases = {});
 
     [[nodiscard]] static SystemStudyBundle from_json_string(const std::string& json_text);
+    /// The text of a file without the history at its end, so that damage there can't keep the study from opening.
+    [[nodiscard]] static std::string study_text(const std::string& file_text);
 
     static bool save_file(
         const std::string& filepath,
