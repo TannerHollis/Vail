@@ -680,6 +680,25 @@ private slots:
         QVERIFY(!window.grab().isNull());
     }
 
+    void windows_open_where_they_were() {
+        // In a format of its own, so that Qt doesn't move the window down by a frame that it doesn't have.
+        const WindowPlace was{{1280, 0, 2560, 1392}, true};
+        const auto read = read_place(place_bytes(was));
+        QVERIFY(read && read->normal == was.normal && read->maximized);
+        QVERIFY(!read_place(QWidget().saveGeometry())); // what earlier versions saved
+        QVERIFY(!read_place("place 1 2 0 4 0"));
+
+        // On the screens, it stays where it was, also at the top edge and across two screens.
+        const QList<QRect> wide{{0, 0, 5120, 1392}};
+        QCOMPARE(fit_on_screens(was.normal, wide), was.normal);
+        const QList<QRect> two{{0, 0, 1920, 1040}, {1920, 0, 1920, 1040}};
+        QCOMPARE(fit_on_screens({1500, 0, 1000, 800}, two), QRect(1500, 0, 1000, 800));
+        // Off them, as after a screen is gone, it comes back to the screen with the most of it.
+        QCOMPARE(fit_on_screens({3000, 100, 1200, 700}, {{0, 0, 1920, 1040}}), QRect(720, 100, 1200, 700));
+        QCOMPARE(fit_on_screens({1700, -50, 1000, 800}, two), QRect(1920, 0, 1000, 800));
+        QCOMPARE(fit_on_screens({100, 100, 3000, 2000}, {{0, 0, 1920, 1040}}), QRect(0, 0, 1920, 1040));
+    }
+
     void windows_have_a_bar_of_their_own() {
 #ifndef Q_OS_WIN
         QSKIP("Only on Windows");

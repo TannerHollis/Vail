@@ -8,6 +8,7 @@
 #include <QHBoxLayout>
 #include <QMenuBar>
 #include <QPainter>
+#include <QScreen>
 #include <QTimer>
 
 #include <algorithm>
@@ -274,21 +275,66 @@ void Window::set_maximized(bool on) {
     setWindowState(on ? windowState() | Qt::WindowMaximized : windowState() & ~Qt::WindowMaximized);
 }
 
-// Behind what Qt saves for the normal place of a maximized window. Qt itself would take off a frame that this one doesn't have.
+// Saved by an earlier version behind what Qt saves for the normal place of a maximized window.
 static const QByteArray kMaximized = "maximized";
+static const QByteArray kPlace = "place ";
 
+QByteArray place_bytes(const WindowPlace& place) {
+    const QRect& r = place.normal;
+    return kPlace + QString("%1 %2 %3 %4 %5").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()).arg(place.maximized ? 1 : 0).toLatin1();
+}
+
+std::optional<WindowPlace> read_place(const QByteArray& bytes) {
+    if (!bytes.startsWith(kPlace)) return std::nullopt;
+    const auto parts = bytes.mid(kPlace.size()).split(' ');
+    if (parts.size() != 5) return std::nullopt;
+    int n[5];
+    for (int i = 0; i < 5; ++i) {
+        bool ok = false;
+        n[i] = parts[i].toInt(&ok);
+        if (!ok) return std::nullopt;
+    }
+    if (n[2] <= 0 || n[3] <= 0) return std::nullopt;
+    return WindowPlace{{n[0], n[1], n[2], n[3]}, n[4] != 0};
+}
+
+QRect fit_on_screens(QRect place, const QList<QRect>& screens) {
+    if (screens.isEmpty()) return place;
+    const auto on_a_screen = [&](QPoint p) { return std::any_of(screens.begin(), screens.end(), [p](const QRect& s) { return s.contains(p); }); };
+    if (on_a_screen(place.topLeft()) && on_a_screen(place.topRight()) && on_a_screen(place.bottomLeft()) && on_a_screen(place.bottomRight())) return place;
+    const QRect* best = &screens.front();
+    long long most = -1;
+    for (const QRect& s : screens) {
+        const QRect both = s.intersected(place);
+        const long long area = both.isEmpty() ? 0 : static_cast<long long>(both.width()) * both.height();
+        if (area > most) {
+            most = area;
+            best = &s;
+        }
+    }
+    place.setSize(place.size().boundedTo(best->size()));
+    place.moveLeft(std::clamp(place.left(), best->left(), best->right() - place.width() + 1));
+    place.moveTop(std::clamp(place.top(), best->top(), best->bottom() - place.height() + 1));
+    return place;
+}
+
+// Qt's own saveGeometry() and restoreGeometry() count on a frame from Windows above the window. This one has none, so Qt would
+// move it down by the height of that frame each time it opens.
 QByteArray Window::save_place() const {
 #ifdef Q_OS_WIN
-    if (native_windows() && normal_.isValid() && (isMaximized() || isMinimized())) {
-        QWidget normal;
-        normal.setGeometry(normal_);
-        return isMaximized() ? normal.saveGeometry() + kMaximized : normal.saveGeometry();
-    }
+    if (native_windows()) return place_bytes({(isMaximized() || isMinimized()) && normal_.isValid() ? normal_ : geometry(), isMaximized()});
 #endif
     return saveGeometry();
 }
 
 void Window::restore_place(const QByteArray& saved) {
+    if (const auto place = read_place(saved)) {
+        QList<QRect> screens;
+        for (const QScreen* s : QGuiApplication::screens()) screens.push_back(s->availableGeometry());
+        setGeometry(fit_on_screens(place->normal, screens));
+        if (place->maximized) set_maximized(true);
+        return;
+    }
     if (!restoreGeometry(saved)) return;
     const bool maximized = isMaximized() || saved.endsWith(kMaximized);
     if (isMaximized()) setWindowState(windowState() & ~Qt::WindowMaximized);

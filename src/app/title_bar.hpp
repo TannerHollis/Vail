@@ -1,7 +1,11 @@
 #pragma once
 
 #include <QAbstractButton>
+#include <QList>
 #include <QMainWindow>
+#include <QRect>
+
+#include <optional>
 
 class QMenuBar;
 
@@ -87,6 +91,18 @@ private:
     bool maximize_when_shown_{false};
     QRect normal_; // where it is when it isn't maximized
 };
+
+/// Where a window was, and whether it was maximized. `normal` is where it goes back to.
+struct WindowPlace {
+    QRect normal;
+    bool maximized{false};
+};
+[[nodiscard]] QByteArray place_bytes(const WindowPlace& place);
+/// Nothing if the bytes are in another format, such as that of saveGeometry().
+[[nodiscard]] std::optional<WindowPlace> read_place(const QByteArray& bytes);
+/// The same place if it is all on the screens, which are given by what windows can use of them. Otherwise the place moves onto the
+/// screen that has the most of it, and shrinks to fit there.
+[[nodiscard]] QRect fit_on_screens(QRect place, const QList<QRect>& screens);
 
 /// Give every dialog and message box such a bar from now on. The title bars that Windows still draws, as for a floating panel, get the
 /// colors of the theme, which needs Windows 11.
