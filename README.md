@@ -8,14 +8,16 @@
 
 Power flow, short circuit, and relay coordination for Windows, macOS, and Linux, with Python built in.
 
-[Guided tour](docs/guide/03-guided-tour.md) &nbsp;·&nbsp; [Get started](#get-started) &nbsp;·&nbsp; [Guide](docs/guide/README.md) &nbsp;·&nbsp; [Python reference](docs/guide/B-scripting-reference.md)
+**[Read the guide (PDF)](docs/guide/Vail-Guide.pdf)** &nbsp;·&nbsp; [Get started](#get-started)
 
 <br>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/window-dark.png">
-  <img src="docs/images/window-light.png" alt="The Vail window with a ground fault on a line. Currents and voltages are written on the one-line diagram.">
-</picture>
+<a href="docs/guide/Vail-Guide.pdf">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/window-dark.png">
+    <img src="docs/images/window-light.png" alt="The Vail window with a ground fault on a line. Currents and voltages are written on the one-line diagram. Opens the guide.">
+  </picture>
+</a>
 
 </div>
 
@@ -68,7 +70,7 @@ sweep.plot().figure.savefig("sweep.png")
   <img src="docs/images/plot-light.png" alt="Fault current along the line for three types of fault.">
 </picture>
 
-Write scripts in the built-in editor with completion, or [run them without the window](docs/guide/17-build-test-extend.md#use-the-package-outside-the-window). Tables go to CSV and Excel.
+Write scripts in the built-in editor with completion, or run them without the window, as [chapter 17 of the guide](docs/guide/Vail-Guide.pdf) shows. Tables go to CSV and Excel.
 
 ## Never lose a version
 
@@ -86,23 +88,28 @@ cmake --build build --config Release
 ./build/Release/vail_studio
 ```
 
-Then choose **File > Open Sample > 6-Bus Protection System**, and follow the [guided tour](docs/guide/03-guided-tour.md).
+Then choose **File > Open Sample > 6-Bus Protection System**, and follow the guided tour in [chapter 3 of the guide](docs/guide/Vail-Guide.pdf).
 
 Vail is tested on Windows and Linux, and has not been tried on macOS yet. See [Known issues](docs/KNOWN_ISSUES.md#platforms).
 
-If CMake can't find Qt, see [Build the program](docs/guide/17-build-test-extend.md#build-the-program).
+If CMake can't find Qt, see "Build the program" in [chapter 17 of the guide](docs/guide/Vail-Guide.pdf).
 
 ## Learn more
 
-| If you want to | Read |
+To learn how Vail works and how to use it, read [the Vail guide (PDF)](docs/guide/Vail-Guide.pdf). The following table shows where to start:
+
+| If you want to | Go to |
 | --- | --- |
-| Understand how Vail works, from the equations to the code | [The guide](docs/guide/README.md), or its [PDF](docs/guide/Vail-Guide.pdf) |
-| Follow one complete study by hand | [Full walkthrough](docs/guide/18-full-walkthrough.md) |
-| Build, test, or extend Vail | [Build, test, and extend](docs/guide/17-build-test-extend.md) |
-| Know what is missing | [Known issues](docs/KNOWN_ISSUES.md) |
+| Find your way around, and place your first fault | Chapter 3, A guided tour |
+| Understand the equations and the solvers | Chapters 4 to 9, from Per unit to Short circuit |
+| Set and coordinate relays | Chapters 10 to 12, from Relays and overcurrent elements to Coordination |
+| Write scripts | Chapter 16, Python, and appendix B, Scripting reference |
+| Build, test, or extend Vail | Chapter 17, Build, test, and extend Vail |
+| Follow one complete study by hand | Chapter 18, A complete study, step by step |
+| Know what Vail leaves out | Chapter 19, Limits and assumptions |
 
 > [!IMPORTANT]
-> Vail is at version 0.1 and hasn't been compared with a commercial short circuit program on a large real network. Before a result decides a setting or a rating, calculate it a second way, and read [Limits and assumptions](docs/guide/19-limits.md).
+> Vail is at version 0.1 and hasn't been compared with a commercial short circuit program on a large real network. Before a result decides a setting or a rating, calculate it a second way, and read "Limits and assumptions", [chapter 19 of the guide](docs/guide/Vail-Guide.pdf).
 
 ## License
 
