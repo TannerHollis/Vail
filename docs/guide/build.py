@@ -1,6 +1,7 @@
-"""Build the Vail guide: the Markdown files in this folder become one HTML file and one PDF.
+"""Build the Vail guide: the Markdown files in this folder become a PDF and a website.
 
-    python docs/guide/build.py            # writes Vail-Guide.html and Vail-Guide.pdf
+    python docs/guide/build.py            # writes Vail-Guide.html, Vail-Guide.pdf, and the website in build/site
+    python docs/guide/build.py --web      # only the website, which needs nothing but Python 3.12
     python docs/guide/build.py --html     # only the HTML
     python docs/guide/build.py --check 05 # parse one chapter and report problems, without writing anything
 
@@ -19,8 +20,11 @@ import sys
 import tempfile
 from pathlib import Path
 
+from web import make
+
 HERE = Path(__file__).resolve().parent
 NAME = "Vail-Guide"
+SITE = HERE.parents[1] / "build" / "site"
 problems: list[str] = []
 
 
@@ -560,13 +564,15 @@ document.fonts.ready.then(() => {
 """
 
 
-def assemble(chapters: list[Chapter], pages: dict[str, int]) -> str:
+def check_links(chapters: list[Chapter]) -> None:
     known = {c.key for c in chapters} | {a for c in chapters for *_, a in c.headings}
     for c in chapters:
         for to, link in c.links:
             if to not in known:
                 problem(c.where(), f"the link {link} goes nowhere")
 
+
+def assemble(chapters: list[Chapter], pages: dict[str, int]) -> str:
     def page(anchor: str) -> str:
         return f'<span class="dots"></span><span class="page">{pages.get(anchor, "")}</span>'
 
@@ -647,7 +653,12 @@ def main() -> None:
                 number = int(name[:2])
                 label = str(number)
             chapters.append(Chapter(HERE / name, label, part))
+    check_links(chapters)
     page, pdf = HERE / f"{NAME}.html", HERE / f"{NAME}.pdf"
+    if "--web" in options:
+        make.write(chapters, SITE, pdf, problem)
+        print("\n".join(dict.fromkeys(problems)) or "no problems")
+        raise SystemExit(1 if problems else 0)
     page.write_text(assemble(chapters, {}), encoding="utf-8")
     if "--html" not in options:
         anchors = re.findall(r'<h[1-6] id="([^"]+)"', page.read_text(encoding="utf-8"))
@@ -660,6 +671,7 @@ def main() -> None:
                 break
             pages = found
         print(f"{pdf.name}: {pdf.stat().st_size / 1e6:.1f} MB, {len(anchors)} bookmarks, last heading on page {max(pages.values())}")
+        make.write(chapters, SITE, pdf, problem)
     print("\n".join(dict.fromkeys(problems)) or "no problems")
 
 

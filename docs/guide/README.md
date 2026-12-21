@@ -2,9 +2,9 @@
 
 This folder holds the guide to how Vail works. Read it as Markdown, starting with
 [About this guide](01-about-this-guide.md), or download `Vail-Guide.pdf`, which has the same content with bookmarks and page
-numbers.
+numbers. The same files also make a website with a search.
 
-## Build the PDF
+## Build the PDF and the website
 
 After you change a chapter, run the following command from the top of the repository:
 
@@ -12,8 +12,8 @@ After you change a chapter, run the following command from the top of the reposi
 python docs/guide/build.py
 ```
 
-The script writes `Vail-Guide.html` and `Vail-Guide.pdf` next to itself. It uses Microsoft Edge or Google Chrome to make the
-PDF, and the `pypdfium2` package to find page numbers. The following table lists the files in this folder.
+The script writes `Vail-Guide.html` and `Vail-Guide.pdf` next to itself, and the website to `build/site`. It uses Microsoft Edge or
+Google Chrome to make the PDF, and the `pypdfium2` package to find page numbers. The following table lists the files in this folder.
 
 | Path | What it holds |
 | --- | --- |
@@ -23,6 +23,27 @@ PDF, and the `pypdfium2` package to find page numbers. The following table lists
 | `images/` | Screenshots, in the light theme |
 | `examples/` | Scripts that the worked examples run |
 | `style.css`, `cover.html` | Look of the PDF |
+| `web/` | The website: `make.py` writes the pages, `site.css` has the look, and `site.js` has the search and the menus |
+
+To build only the website, which needs nothing but Python 3.12 or later, run the following command. Then open
+`build/site/index.html`:
+
+```shell
+python docs/guide/build.py --web
+```
+
+The generated pages aren't in the repository. After each merge into `main` that changes the guide, the workflow
+`.github/workflows/guide.yml` builds the website and publishes it on GitHub Pages. The website offers the PDF from the repository,
+so rebuild the PDF and commit it with the chapters.
+
+The following rules hold for the website:
+
+- The address of a page is the name of its file without the number, so `09-short-circuit.md` becomes `short-circuit.html`. You can
+  renumber a chapter, but if you rename it, links from other places stop working.
+- The search finds every heading, every table row in the appendixes, and each table row in a chapter that starts with code.
+- In the dark theme, `site.css` replaces each color of `figures/kit.py`. If you add a color there, add it to `site.css` too.
+  A filter turns screenshots dark. If a screenshot is dark already, add it to `DARK` in `make.py`.
+- The build fails if a link goes nowhere, or if a page has the same id twice.
 
 ## Style
 
