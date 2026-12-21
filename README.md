@@ -8,7 +8,7 @@
 
 Power flow, short circuit, and relay coordination for Windows, macOS, and Linux, with Python built in.
 
-**[Read the guide (PDF)](docs/guide/Vail-Guide.pdf)** &nbsp;·&nbsp; [Get started](#get-started)
+**[Read the guide online](https://tannerhollis.github.io/Vail/)** &nbsp;·&nbsp; [Guide (PDF)](docs/guide/Vail-Guide.pdf) &nbsp;·&nbsp; [Get started](#get-started)
 
 <br>
 
